@@ -1,0 +1,55 @@
+<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>WRTPanel</title>
+<style>
+:root{--bg:#f6f4f1;--c:#fff;--t:#1a1a1a;--m:#777;--a:#1d5fd1;--g:#1a9e5c;--gb:#e3f4ea;--r:#d33;--l:#8882}
+@media(prefers-color-scheme:dark){:root{--bg:#141414;--c:#202020;--t:#eee;--m:#999;--gb:#143826}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--t);font:15px Tahoma,sans-serif}
+#app{display:flex;min-height:100vh}
+aside{width:220px;background:var(--c);border-inline-end:1px solid var(--l);padding:12px;position:sticky;top:0;height:100vh;overflow:auto;flex:none}
+.brand{display:flex;align-items:center;gap:10px;padding:6px 6px 14px}.logo{width:36px;height:36px;border-radius:10px;background:var(--a);color:#fff;display:grid;place-items:center;font-weight:700}
+aside button.it{display:block;width:100%;text-align:start;margin:3px 0;padding:10px;background:none}
+aside button.it small{display:block;color:var(--m);font-size:11px}
+button.on{background:var(--l)!important;color:var(--a);box-shadow:inset -3px 0 var(--a)}
+button{border:0;border-radius:10px;padding:9px 12px;background:var(--bg);color:var(--t);font:inherit;cursor:pointer}
+button.p{background:var(--a);color:#fff}
+main{flex:1;max-width:820px;margin:auto;padding:14px;min-width:0}#login{max-width:420px;margin:auto;padding:10px}
+.card{background:var(--c);border:1px solid var(--l);border-radius:14px;padding:14px;margin:10px 0}
+.hero{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.chip{background:var(--gb);color:var(--g);border-radius:10px;padding:8px 12px;font-size:13px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.grid .card{margin:0}
+.acts{display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:8px}.acts button{border:1px solid var(--l);background:var(--c);padding:16px 6px}
+.tabs{display:flex;background:var(--l);border-radius:10px;padding:3px;margin:10px 0}.tabs button{flex:1;background:none}.tabs .on{background:var(--c);box-shadow:none}
+input,textarea{width:100%;padding:8px;border-radius:8px;border:1px solid #8884;background:var(--bg);color:var(--t);font:inherit}
+.row{display:flex;justify-content:space-between;align-items:center;gap:6px;padding:6px 0}
+.big{font-size:22px;font-weight:700}.m{color:var(--m);font-size:13px}.ok{color:var(--g)}.bad{color:var(--r)}
+@media(max-width:700px){#app{flex-direction:column}aside{width:auto;height:auto;position:static;display:flex;overflow:auto;gap:4px;padding:6px}.brand{display:none}aside button.it small{display:none}aside button.it{white-space:nowrap;width:auto}}
+</style>
+<div id=login><div class=card><b>ورود به پنل روتر</b><p class=m>رمز عبور روتر (root)</p><input id=pw type=password onkeydown="event.key=='Enter'&&login()"><br><br><button class=p onclick=login()>ورود</button><p id=err class=bad></p></div></div>
+<div id=app hidden><aside><div class=brand><div class=logo>W</div><div><b>WRTPro</b><div class=m>پنل مدیریت روتر</div></div></div><nav>
+<button class=it data-p=home onclick="go('home')">خانه<small>نمای کلی و وضعیت</small></button>
+<button class=it data-p=filter onclick="go('filter')">فیلترشکن<small>Xray و کانفیگ‌ها</small></button>
+<button class=it data-p=dev onclick="go('dev')">دستگاه‌ها<small>کنترل و محدودیت</small></button>
+<button class=it data-p=wifi onclick="go('wifi')">وای‌فای<small>نام و رمز شبکه</small></button>
+<button class=it onclick=logout()>خروج<small>خروج از پنل</small></button></nav></aside><main id=v></main></div>
+<script>
+const $=s=>document.querySelector(s),H=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+let S=sessionStorage.sid||'',T,last;
+async function api(a,p={},b){const u='/cgi-bin/api?a='+a+'&sid='+S+Object.entries(p).map(([k,v])=>'&'+k+'='+encodeURIComponent(v)).join('');const r=await(await fetch(u,b==null?{}:{method:'POST',body:b})).json();if(r.err=='auth'){logout();throw 0}return r}
+async function login(){const r=await(await fetch('/ubus',{method:'POST',body:JSON.stringify({jsonrpc:'2.0',id:1,method:'call',params:['0'.repeat(32),'session','login',{username:'root',password:$('#pw').value,timeout:3600}]})})).json(),d=r.result&&r.result[1];if(!d)return $('#err').textContent='رمز اشتباه است';S=sessionStorage.sid=d.ubus_rpc_session;start()}
+function logout(){sessionStorage.sid=S='';clearInterval(T);$('#app').hidden=true;$('#login').hidden=false}
+function start(){$('#login').hidden=true;$('#app').hidden=false;go('home')}
+function go(p){document.querySelectorAll('aside button[data-p]').forEach(b=>b.classList.toggle('on',b.dataset.p==p));clearInterval(T);last=0;R[p]();if(p=='home')T=setInterval(()=>document.hidden||R.home(),4000)}
+const fmt=b=>b>1e6?(b/1e6).toFixed(1)+' MB/s':(b/1e3).toFixed(1)+' KB/s';
+const tg=async v=>{await api('toggle',{v});setTimeout(R.home,1500)};
+async function imp(){$('#im').textContent='...';await api('import',{},$('#ln').value);$('#im').textContent='ارسال شد؛ چند ثانیه بعد صفحه را دوباره باز کنید'}
+const dv=async(t,mac,v)=>{await api('dev',{t,mac,v});go('dev')};
+async function wset(){const r=await api('wifiset',{ssid:$('#ss').value,key:$('#kk').value});alert(r.err?'رمز حداقل ۸ کاراکتر':'ذخیره شد؛ وای‌فای چند ثانیه قطع می‌شود')}
+const R={
+async home(){const s=await api('status'),n=Date.now(),d=last?(n-last.t)/1e3:0,dn=d?fmt((s.rx-last.rx)/d):'-',up=d?fmt((s.tx-last.tx)/d):'-';last={t:n,rx:s.rx,tx:s.tx};
+$('#v').innerHTML=`<div class=card><div class=hero><div><div class=big>${s.pw?'<span class=ok>اینترنت بین‌الملل متصل است</span>':'<span class=bad>فیلترشکن خاموش است</span>'}</div><div class=m>ترافیک جهانی از فیلترشکن عبور می‌کند</div></div><div class=m>↓ ${dn} &nbsp; ↑ ${up}</div></div><div class=chips><span class=chip>مودم · ${location.hostname}</span><span class=chip>اینترنت بین‌الملل</span></div></div>
+<div class=grid><div class=card><div class=m>دستگاه متصل</div><div class=big>${s.dev}</div></div><div class=card><div class=m>بار پردازنده</div><div class=big>${s.load}</div></div><div class=card><div class=m>رم آزاد</div><div class=big>${s.mema/1024|0}/${s.memt/1024|0} MB</div></div><div class=card><div class=m>فیلترشکن</div><div class=big>${s.pw?'روشن':'خاموش'}</div></div></div>
+<div class=card><b>کارهای پرکاربرد</b><div class=m>آنچه بیشتر لازم می‌شود، یک کلیک دورتر</div><br><div class=acts><button onclick="tg(${s.pw?0:1})">روشن/خاموش فیلترشکن</button><button onclick="go('wifi')">رمز وای‌فای</button><button onclick="go('dev')">دستگاه‌ها</button><button onclick="go('home')">بازخوانی</button></div></div>`},
+async filter(){const n=await api('nodes'),s=await api('status');$('#v').innerHTML=`<div class=tabs><button class=on>محافظ</button><button onclick="document.getElementById('ln').focus()">Xray</button></div><div class=card><b>افزودن کانفیگ یا لینک ساب</b><textarea id=ln rows=5 placeholder="vless:// vmess:// trojan:// ss:// یا لینک اشتراک (هر کدام یک خط)"></textarea><br><br><button class=p onclick=imp()>افزودن</button><div id=im class=m></div></div><div class=card>`+(n.map(x=>`<label class=row><span>${H(x.n)}</span><input type=radio name=nd style=width:auto ${x.id==s.node?'checked':''} onchange="api('setnode',{id:'${x.id}'})"></label>`).join('')||'<span class=m>هنوز سروری اضافه نشده</span>')+'</div>'},
+async dev(){const d=await api('devices');$('#v').innerHTML=d.map(x=>`<div class=card><b>${H(x.n||x.ip)}</b><div class=m>${x.ip} · ${x.mac}</div><div class=row><button class="${x.d?'on':''}" onclick="dv('direct','${x.mac}',${x.d?0:1})">مستقیم (بدون فیلترشکن)</button><button class="${x.b?'on':''}" onclick="dv('block','${x.mac}',${x.b?0:1})">قطع اینترنت</button></div></div>`).join('')||'<div class=card>دستگاهی نیست</div>'},
+async wifi(){const w=await api('wifi');$('#v').innerHTML=`<div class=card><label>نام شبکه (۲.۴ گیگاهرتز)</label><input id=ss value="${H(w.ssid)}"><br><br><label>رمز (حداقل ۸ کاراکتر)</label><input id=kk value="${H(w.key)}"><br><br><button class=p onclick=wset()>ذخیره</button></div>`}};
+if(S)start();
+</script></html>
