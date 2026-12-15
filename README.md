@@ -1,7 +1,85 @@
-# WRTPanel
-Lightweight Persian panel for OpenWrt + Passwall (uhttpd + shell CGI + one HTML file). Tested target: GL-AR300M16 (128MB RAM).
+<div dir="rtl" align="center">
 
-1. Upload this repo to GitHub (public).
-2. On the router (SSH, internet required, ~12MB free flash):
-   `wget -O /tmp/install.sh https://raw.githubusercontent.com/USER/REPO/main/install.sh && sh /tmp/install.sh https://raw.githubusercontent.com/USER/REPO/main`
-3. Open `http://<router-ip>:8080`, login as root.
+# 🛡️ Passwall Pro
+
+**پنل فارسی، سبک و زیبا برای OpenWrt + Passwall**
+
+بدون سرویس اضافه ⚡ · کم‌مصرف برای رم ۱۲۸ مگابایتی 🪶 · فارسی با فونت وزیرمتن 🇮🇷
+
+</div>
+
+<div dir="rtl">
+
+## ✨ چرا Passwall Pro؟
+
+مدیریت Passwall از طریق LuCI سنگین و شلوغ است. Passwall Pro یک پنل تمیز و فارسی است که همه‌ی کارهای روزمره را در چند کلیک انجام می‌دهد، آن هم روی روترهای کم‌رم مثل **GL-AR300M16** 📡
+
+## 🪶 سبک بودن (مهم‌ترین ویژگی)
+
+- 🚫 هیچ daemon یا سرویس دائمی اضافه نمی‌شود؛ فقط `uhttpd` + اسکریپت shell + یک فایل HTML
+- ⏱️ یک cron یک‌دقیقه‌ای برای سنجش کیفیت خط
+- 🧠 حداکثر ۲ درخواست همزمان به روتر
+- 🔄 صفحه فقط وقتی باز و دیده می‌شود از روتر داده می‌گیرد
+- 📦 کل پنل کمتر از ۱۰۰ کیلوبایت است (با فونت)
+
+## 🧩 امکانات
+
+| | |
+|---|---|
+| 🏠 **خانه** | وضعیت فیلترشکن، سرعت لحظه‌ای، تأخیر مودم و شبکه ملی و بین‌الملل، رم، پردازنده، عیب‌یابی |
+| 🌍 **اینترنت** | نمودار کیفیت خط (۲۴ ساعت و هفته) و تست سرعت |
+| 📶 **وای‌فای** | تغییر نام و رمز، پنهان‌کردن شبکه، **شبکه مهمان** جدا (با فیلترشکن یا مستقیم) |
+| 📱 **دستگاه‌ها** | لیست دستگاه‌ها، سرعت هر دستگاه، قطع اینترنت، مستقیم‌کردن |
+| 🔐 **فیلترشکن** | انتخاب نود، وارد کردن اشتراک و کانفیگ، **Fragment**، **Mux**، کلید قطع اضطراری، نگهبان اتصال، خاموش‌کردن IPv6 |
+| 🎮 **بازی** | وضعیت پینگ، UDP، UPnP |
+| 🧭 **DNS** | انتخاب DNS ریموت و تست DNS |
+| ⚙️ **سیستم** | منابع روتر، لاگ، ریستارت فیلترشکن و ریبوت |
+
+🌙 حالت تیره و روشن · 📱 سازگار با موبایل
+
+## 🚀 نصب
+
+روی روتر (با SSH) این دستور را اجرا کنید:
+
+```sh
+wget -O install.sh https://raw.githubusercontent.com/ArminKz79/passwall-pro/main/install.sh && sh install.sh
+```
+
+بعد یک منو می‌بینید:
+
+```
+1) Install Passwall Pro
+2) Remove it completely
+```
+
+عدد **1** را بزنید. بعد از پایان نصب، آدرس `http://<router-ip>:8080` را باز کنید و با کاربر `root` و رمز روتر وارد شوید 🔑
+
+## 🗑️ حذف کامل
+
+دوباره `sh install.sh` را اجرا کنید و عدد **2** را بزنید (یا مستقیم `sh install.sh 2`). پنل، تنظیمات، قانون‌های فایروال و شبکه مهمان پاک می‌شوند. بسته‌های خود Passwall و Xray نگه داشته می‌شوند.
+
+## ⚠️ قبل از نصب
+
+- 💾 از تنظیمات فعلی پشتیبان بگیرید: `sysupgrade -b /tmp/backup.tar.gz`
+- 📏 فضای خالی را ببینید: `df -h /overlay` (Xray و Passwall جای قابل‌توجهی می‌خواهند)
+- 🔧 نصب‌کننده `dnsmasq` را با `dnsmasq-full` عوض می‌کند و فایل `customfeeds.conf` را بازنویسی می‌کند
+- 🧪 روی GL.iNet با فریمور اصلی ممکن است نام بخش‌ها فرق کند؛ OpenWrt خالص توصیه می‌شود
+
+## 🙏 قدردانی
+
+- 🔤 فونت [وزیرمتن](https://github.com/rastikerdar/vazirmatn) با مجوز OFL
+- 🧱 [Passwall](https://github.com/xiaorouji/openwrt-passwall) و [Xray-core](https://github.com/XTLS/Xray-core)
+
+## 📂 ساختار ریپو
+
+```
+install.sh              نصب و حذف
+www/index.html          رابط کاربری
+www/vazirmatn.woff2     فونت
+www/cgi-bin/api         API سبک (shell)
+www/wp-collect          جمع‌آور کیفیت خط (cron)
+```
+
+⭐ اگر به کارتان آمد، به ریپو ستاره بدهید: [github.com/ArminKz79/passwall-pro](https://github.com/ArminKz79/passwall-pro)
+
+</div>
