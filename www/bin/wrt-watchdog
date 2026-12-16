@@ -1,9 +1,0 @@
-#!/bin/sh
-# Low-RAM guard for 128MB routers (run from cron every minute)
-A=$(awk '/^MemAvailable/{print int($2/1024)}' /proc/meminfo)
-if [ "$A" -lt 12 ]; then
-  sync; echo 3 > /proc/sys/vm/drop_caches
-  A=$(awk '/^MemAvailable/{print int($2/1024)}' /proc/meminfo)
-  if [ "$A" -lt 8 ]; then logger -t wrtpanel "low RAM ${A}MB, restarting passwall"; /etc/init.d/passwall restart >/dev/null 2>&1; fi
-fi
-rm -f /tmp/wrt_links
