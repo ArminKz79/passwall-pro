@@ -30,7 +30,7 @@ swnode(){
   fi
   nxt=; f=0; for i in "$@"; do [ $f = 1 ] && { nxt=$i; break; }; [ "$i" = "$cur" ] && f=1; done; [ -n "$nxt" ] || nxt=$1
   uci set $G.tcp_node=$nxt; uci set $G.udp_node=tcp; uci commit passwall
-  echo $((tried+1)) >$D/swn; touch $D/hunt; echo 0 >$D/tfail; echo 0 >$D/rn
+  echo $((tried+1)) >$D/swn; touch $D/hunt; echo 0 >$D/tfail; echo 0 >$D/rn; rm -f $D/tun_since
   nn=$(uci -q get passwall.$nxt.remarks); echo "$(date +%H:%M) $nn" >$D/aslast
   logger -t passwallpro "autoswitch: node down, switching to $nn"
   /etc/init.d/passwall restart >/dev/null 2>&1
@@ -40,8 +40,8 @@ bad=0
 if [ "$(uci -q get $G.enabled)" = 1 ]; then
   if pidof xray >/dev/null; then
     echo 0 >$D/xdown
-    if wget -q -T5 -O /dev/null http://connectivitycheck.gstatic.com/generate_204 2>/dev/null; then echo 0 >$D/tfail; echo 0 >$D/rn; echo 0 >$D/swn; rm -f $D/hunt; touch $D/tun_ok
-    else rm -f $D/tun_ok; n=$(( $(cat $D/tfail 2>/dev/null || echo 0) + 1 )); echo $n >$D/tfail; [ $n -ge 2 ] && bad=1
+    if wget -q -T5 -O /dev/null http://connectivitycheck.gstatic.com/generate_204 2>/dev/null; then echo 0 >$D/tfail; echo 0 >$D/rn; echo 0 >$D/swn; rm -f $D/hunt; [ -f $D/tun_since ] || date +%s >$D/tun_since; touch $D/tun_ok
+    else rm -f $D/tun_ok $D/tun_since; n=$(( $(cat $D/tfail 2>/dev/null || echo 0) + 1 )); echo $n >$D/tfail; [ $n -ge 2 ] && bad=1
       AS=0; [ "$(uci -q get $P.as)" != 0 ] && AS=1
       hs=$(cat $D/hstop 2>/dev/null || echo 0); [ $(( $(date +%s) - hs )) -lt 600 ] && AS=0
       if [ $nl -lt 100 ]; then
@@ -55,10 +55,10 @@ if [ "$(uci -q get $G.enabled)" = 1 ]; then
       fi
     fi
   else
-    rm -f $D/tun_ok; bad=1; n=$(( $(cat $D/xdown 2>/dev/null || echo 0) + 1 )); echo $n >$D/xdown
+    rm -f $D/tun_ok $D/tun_since; bad=1; n=$(( $(cat $D/xdown 2>/dev/null || echo 0) + 1 )); echo $n >$D/xdown
     [ $n -ge 2 ] && [ "$(uci -q get $P.wd)" = 1 ] && { logger -t passwallpro "watchdog: xray down, restarting"; /etc/init.d/passwall restart >/dev/null 2>&1; echo 0 >$D/xdown; }
   fi
-else rm -f $D/tun_ok; fi
+else rm -f $D/tun_ok $D/tun_since; fi
 # kill switch (default ON): armed at boot and whenever the tunnel is down, released only once the tunnel is verified
 if [ "$(uci -q get $P.ks)" != 0 ] && [ "$(uci -q get $G.enabled)" = 1 ]; then
   if [ -f $D/tun_ok ]; then /usr/bin/wp-ks disarm

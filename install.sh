@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro v1.1 installer / uninstaller (OpenWrt 24.10 = opkg, OpenWrt 25.12+ = apk).
+# Passwall Pro v1.4 installer / uninstaller (OpenWrt 24.10 = opkg, OpenWrt 25.12+ = apk).
 # Usage: sh install.sh        -> asks what to do
 #        sh install.sh 1      -> install      |  sh install.sh 2 -> remove completely
 REPO="https://raw.githubusercontent.com/ArminKz79/passwall-pro/main"
@@ -43,7 +43,7 @@ wget -q -T8 -O /dev/null https://raw.githubusercontent.com/ArminKz79/passwall-pr
 [ "$(free_kb /overlay)" -ge 3000 ] || die "less than 3 MB free flash. Free some space first (df -h /overlay)."
 # 1) download every panel file first: if anything is missing we stop before touching the system
 W=/tmp/wpdl; rm -rf $W; mkdir -p $W/cgi-bin
-fetch $REPO/www/index.html $W/index.html 20000 'Passwall Pro' || die "could not download www/index.html from $REPO (is the GitHub repo updated to v1.1?)"
+fetch $REPO/www/index.html $W/index.html 20000 'Passwall Pro' || die "could not download www/index.html from $REPO (is the GitHub repo updated to v1.4?)"
 fetch $REPO/www/vazirmatn.woff2 $W/vazirmatn.woff2 10000 || die "could not download www/vazirmatn.woff2"
 fetch $REPO/www/cgi-bin/api $W/cgi-bin/api 5000 '^#!/bin/sh' || die "could not download www/cgi-bin/api"
 fetch $REPO/www/wp-collect $W/wp-collect 500 '^#!/bin/sh' || die "could not download www/wp-collect"
@@ -142,6 +142,25 @@ for p in luci-app-passwall kmod-nft-socket kmod-nft-tproxy iw; do
 done
 [ -f /etc/init.d/passwall ] || die "Passwall install failed."
 pm_add luci-proto-relay >/dev/null 2>&1 || true   # optional; iptables packages are NOT installed (nftables mode, saves RAM and space)
+# Firewall for relay / repeater setups (no WAN zone): same as LuCI "Firewall - Zone Settings" -> Input/Output/Forward = accept, lan zone accept/accept/accept.
+# Routers that have a WAN zone (or masquerading) are NOT touched, opening them would expose the LAN to the internet.
+if [ -f /etc/config/firewall ] && command -v uci >/dev/null 2>&1; then
+  HASWAN=0; LANI=; i=0
+  while uci -q get firewall.@zone[$i] >/dev/null 2>&1; do
+    zn=$(uci -q get firewall.@zone[$i].name); zm=$(uci -q get firewall.@zone[$i].masq)
+    case "$zn" in wan*) HASWAN=1;; esac; [ "$zm" = 1 ] && HASWAN=1; [ "$zn" = lan ] && LANI=$i
+    i=$((i+1))
+  done
+  if [ $HASWAN = 1 ]; then echo "Firewall: a WAN zone exists, defaults left unchanged."
+  elif [ -z "$LANI" ]; then warn "firewall has no 'lan' zone, defaults left unchanged."
+  else
+    cp /etc/config/firewall /root/firewall.before-passwallpro 2>/dev/null
+    uci set firewall.@defaults[0].input=ACCEPT; uci set firewall.@defaults[0].output=ACCEPT; uci set firewall.@defaults[0].forward=ACCEPT
+    uci set firewall.@zone[$LANI].input=ACCEPT; uci set firewall.@zone[$LANI].output=ACCEPT; uci set firewall.@zone[$LANI].forward=ACCEPT
+    uci commit firewall && /etc/init.d/firewall reload >/dev/null 2>&1
+    echo "Firewall: no WAN zone, so Input/Output/Forward and the lan zone were set to accept (old file: /root/firewall.before-passwallpro)."
+  fi
+fi
 # Xray: installed on the normal storage only (your USB extroot counts). Never in RAM.
 if [ -x /usr/bin/xray ]; then echo "Xray already installed."
 else
@@ -168,10 +187,10 @@ G='passwall.@global[0]'; F='passwall.@global_forwarding[0]'
 uci set $G.tcp_proxy_mode=proxy; uci set $G.udp_proxy_mode=proxy; uci set $G.remote_dns=8.8.4.4
 uci set $G.dns_mode=udp; uci set $G.udp_node=tcp; uci set $G.chn_list=0; uci set $G.enabled=0; uci set $G.localhost_proxy=1
 uci set $F.tcp_no_redir_ports=disable; uci set $F.udp_no_redir_ports=disable; uci set $F.tcp_redir_ports='1:65535'; uci set $F.udp_redir_ports='1:65535'
-# Fragment and Mux stay OFF by default (set only if not configured yet, so re-installs keep your choice)
+# Fragment, Mux and Noise stay OFF by default (set only if not configured yet, so re-installs keep your choice)
 X='passwall.@global_xray[0]'
 if uci -q get $X >/dev/null; then
-  for o in fragment mux; do [ -z "$(uci -q get $X.$o)" ] && uci set $X.$o=0; done
+  for o in fragment mux noise; do [ -z "$(uci -q get $X.$o)" ] && uci set $X.$o=0; done
 fi
 uci commit passwall
 # allow these Iranian domains to resolve to private IPs (DNS rebind protection)
@@ -232,12 +251,12 @@ uci -q delete uhttpd.wrt; uci commit uhttpd; /etc/init.d/uhttpd restart >/dev/nu
 echo "[2/4] Removing settings created by the panel (guest WiFi, blocks, kill switch, subscriptions)"
 for s in $(uci -q show firewall | sed -n 's/^firewall\.\(wb_[0-9a-f]*\|wp_ks\|wpg_[a-z]*\)=.*/\1/p'); do uci -q delete firewall.$s; done
 for s in $(uci -q show passwall | sed -n "s/^passwall\.\(wd_[0-9a-f]*\|wp_guest\)=acl_rule$/\1/p; s/^passwall\.\([^.=]*\)\.remark='\(WRTPanel\|Passwall Pro\).*/\1/p"); do uci -q delete passwall.$s; done
-HAD_GUEST=$(uci -q get wireless.wp_guest)
-uci -q delete wireless.wp_guest; uci -q delete network.wpguest; uci -q delete dhcp.wpguest
+HAD_GUEST=$(uci -q get wireless.wp_guest)$(uci -q get wireless.wp_sta)
+uci -q delete wireless.wp_guest; uci -q delete wireless.wp_sta; uci -q delete network.wwan; uci -q delete network.wpguest; uci -q delete dhcp.wpguest
 uci commit firewall; uci commit passwall; uci commit wireless; uci commit network; uci commit dhcp
 echo "[3/4] Removing files"
 rm -f /usr/share/luci/menu.d/luci-app-passwallpro.json; rm -rf /www/luci-static/resources/view/passwallpro; rm -f /tmp/luci-indexcache*; rm -rf /tmp/luci-modulecache
-rm -rf /www/passwallpro /www/wrtpanel /www/cgi-bin/passwallpro-api /usr/bin/wp-collect /tmp/wp /etc/config/passwallpro /usr/share/passwallpro /etc/passwallpro-custom.ip /etc/passwallpro-custom.host /etc/passwallpro-blocked
+rm -rf /www/passwallpro /www/wrtpanel /www/cgi-bin/passwallpro-api /usr/bin/wp-collect /tmp/wp /etc/config/passwallpro /usr/share/passwallpro /etc/passwallpro-custom.ip /etc/passwallpro-custom.host /etc/passwallpro-blocked /etc/passwallpro-jcfg
 sed -i '/nf_conntrack_acct/d;/nf_conntrack_max/d' /etc/sysctl.conf 2>/dev/null
 echo "[4/4] Reloading services"
 /etc/init.d/firewall reload >/dev/null 2>&1; /etc/init.d/dnsmasq reload >/dev/null 2>&1
@@ -252,7 +271,7 @@ CH="$1"
 while :; do
   if [ -z "$CH" ]; then
     echo "=============================="
-    echo "  Passwall Pro v1.1"
+    echo "  Passwall Pro v1.4"
     echo "=============================="
     echo "1) Install Passwall Pro"
     echo "2) Remove it completely"
