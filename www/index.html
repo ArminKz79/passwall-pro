@@ -1,0 +1,240 @@
+<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Passwall Pro</title>
+<style>
+@font-face{font-family:Vazirmatn;src:url(/passwallpro/vazirmatn.woff2) format('woff2');font-weight:400 700;font-display:swap}
+:root{--bg:#f4f2ee;--c:#fff;--c2:#f7f5f2;--t:#1a1d24;--m:#7a7f8a;--ln:#e8e5df;--a:#1f5fd6;--as:#e6eefc;--g:#17915a;--gs:#e4f4ec;--o:#d98a0b;--os:#fbf0d9;--r:#d23b3b;--rs:#fbe4e4}
+:root[data-t=dark]{--bg:#111316;--c:#1b1e23;--c2:#23272d;--t:#eceef2;--m:#8d93a0;--ln:#2c3038;--a:#5b95f5;--as:#1e2b44;--g:#3ecf8e;--gs:#17302a;--o:#f0a830;--os:#38301a;--r:#f06b6b;--rs:#3b2020}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--t);font:14px/1.7 Vazirmatn,Tahoma,"Segoe UI",system-ui,sans-serif}
+button{border:0;border-radius:10px;padding:9px 14px;background:var(--c2);color:var(--t);font:inherit;cursor:pointer}
+button.p{background:var(--a);color:#fff}button.d{background:var(--rs);color:var(--r)}button:disabled{opacity:.5}
+input,textarea,select{width:100%;padding:9px 11px;border-radius:10px;border:1px solid var(--ln);background:var(--c);color:var(--t);font:inherit}
+textarea{min-height:130px;direction:ltr;font-family:monospace;font-size:12px}
+input.l{direction:ltr;text-align:left}
+svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+#login{max-width:340px;margin:12vh auto;padding:16px}
+#app{display:flex;min-height:100vh}
+aside{width:236px;background:var(--c);border-left:1px solid var(--ln);padding:14px 10px;position:sticky;top:0;height:100vh;display:flex;flex-direction:column;gap:4px;flex:none}
+.brand{display:flex;gap:10px;align-items:center;padding:6px 8px 14px}.brand b{font-size:16px;display:block}.brand span{color:var(--m);font-size:12px}
+.logo{width:38px;height:38px;border-radius:11px;background:var(--a);color:#fff;display:grid;place-items:center}
+.nv{display:flex;gap:10px;align-items:center;text-align:right;background:none;padding:9px 10px;width:100%;border-radius:12px}
+.nv small{display:block;color:var(--m);font-size:11px;line-height:1.3}.nv.on{background:var(--as);color:var(--a)}.nv.on small{color:var(--a);opacity:.8}
+.nv .ic{width:34px;height:34px;border-radius:10px;background:var(--c2);display:grid;place-items:center;flex:none}.nv.on .ic{background:var(--a);color:#fff}
+.sp{flex:1}.foot{display:flex;gap:6px}.foot button{flex:1;padding:8px}
+#main{flex:1;min-width:0}
+main{max-width:860px;margin:auto;padding:18px 16px 40px}
+h1{font-size:22px;margin:4px 0 2px}.sub{color:var(--m);margin:0 0 14px}
+.card{background:var(--c);border:1px solid var(--ln);border-radius:16px;margin:10px 0;overflow:hidden}
+.ch{display:flex;gap:10px;align-items:center;padding:13px 15px;border-bottom:1px solid var(--ln)}.ch b{display:block}.ch small{color:var(--m)}
+.ch .ic{width:36px;height:36px;border-radius:10px;background:var(--as);color:var(--a);display:grid;place-items:center;flex:none}.ch .x{margin-right:auto}
+.cb{padding:13px 15px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--ln)}.row:last-child{border:0}
+.row small{color:var(--m);display:block}
+.tabs{display:flex;gap:4px;background:var(--c2);border-radius:12px;padding:4px;margin:0 0 10px;overflow:auto}.tabs button{flex:1;background:none;white-space:nowrap}.tabs button.on{background:var(--c);box-shadow:0 1px 3px #0002}
+.grid{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+.tile{background:var(--c);border:1px solid var(--ln);border-radius:14px;padding:12px}.tile small{color:var(--m);display:flex;gap:6px;align-items:center}.tile b{font-size:21px;display:block;margin-top:2px}
+.bar{height:6px;background:var(--c2);border-radius:4px;margin-top:8px;overflow:hidden}.bar i{display:block;height:100%;background:var(--g);border-radius:4px}
+.hero{display:flex;gap:14px;align-items:center;padding:16px;flex-wrap:wrap}
+.sh{width:58px;height:58px;border-radius:50%;border:3px solid var(--m);display:grid;place-items:center;color:var(--m);flex:none}.sh svg{width:26px;height:26px}
+.sh.g{border-color:var(--g);color:var(--g)}.sh svg{width:34px;height:34px}.hero .sh{cursor:pointer;-webkit-tap-highlight-color:transparent}.hero .sh:active{transform:scale(.95)}.sh .ck{display:none}.sh.g svg path.shp{fill:currentColor}.sh.g svg path.ck{display:block;stroke:#fff;stroke-width:2.4;fill:none}.sh.o{border-color:var(--o);color:var(--o)}
+.hero h2{margin:0;font-size:18px}.hero p{margin:2px 0 0;color:var(--m)}.spd{width:100%;justify-content:center;display:flex;gap:48px;direction:ltr}.spd div{text-align:center;font-size:12px;color:var(--m)}.spd b{display:block;font-size:16px;color:var(--t)}
+.chips{display:flex;gap:8px;flex-wrap:nowrap;padding:0 16px 16px}.chip{flex:1 1 0;min-width:0;border-radius:12px;padding:8px 10px;background:var(--gs);display:flex;gap:7px;align-items:flex-start}.chip>div{min-width:0}.chip b{display:block;font-size:13px;line-height:1.5}.chip small{font-size:11px;overflow-wrap:anywhere}.chip .dot{margin-top:8px;flex:none}
+.chip.o{background:var(--os)}.chip.r{background:var(--rs)}.chip small{display:block;color:var(--m);direction:ltr;text-align:right}
+.acts{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));padding:13px}.acts button{display:flex;flex-direction:column;gap:4px;align-items:center;padding:12px 6px;background:var(--c);border:1px solid var(--ln);font-size:13px}
+.tag{display:inline-block;font-size:11px;padding:1px 8px;border-radius:7px;background:var(--c2);color:var(--m);margin:0 0 0 4px}.tag.g{background:var(--gs);color:var(--g)}.tag.r{background:var(--rs);color:var(--r)}.tag.o{background:var(--os);color:var(--o)}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--m);display:inline-block}.dot.g{background:var(--g)}.dot.r{background:var(--r)}
+.sw{position:relative;display:inline-block;width:44px;height:25px;flex:none}.sw input{opacity:0;width:0;height:0}.sw i{position:absolute;inset:0;background:var(--ln);border-radius:20px;transition:.2s;cursor:pointer}.sw i:before{content:"";position:absolute;width:19px;height:19px;right:3px;top:3px;background:#fff;border-radius:50%;transition:.2s}.sw input:checked+i{background:var(--a)}.sw input:checked+i:before{right:22px}
+.fld{margin:0 0 12px}.fld label{display:block;color:var(--m);font-size:12px;margin:0 0 4px}
+.lst{max-height:420px;overflow:auto}.nd{display:flex;gap:10px;align-items:center;padding:9px 15px;border-bottom:1px solid var(--ln);cursor:pointer}.nd:hover{background:var(--c2)}.nd.on{background:var(--as)}
+.sgrid{grid-template-columns:repeat(auto-fit,minmax(108px,1fr))}.st{text-align:center;padding:12px 6px}.st small{justify-content:center}.st .si{width:46px;height:46px;border-radius:16px;display:grid;place-items:center;color:#fff;margin:0 auto 8px}.st .si svg{width:26px;height:26px}.st b{display:block;font-size:18px;margin-top:2px}.st small{color:var(--m);font-size:13px}.lg2{display:flex;gap:16px;flex-wrap:wrap;font-size:14px;margin-top:8px}.lg2 i{display:inline-block;width:18px;height:4px;border-radius:2px;vertical-align:middle;margin-left:6px}.m{color:var(--m)}.ok{color:var(--g)}.bad{color:var(--r)}.ltr{direction:ltr;unicode-bidi:embed;display:inline-block}
+.dv{display:flex;gap:10px;align-items:center;padding:11px 15px;border-bottom:1px solid var(--ln)}.dv:last-child{border:0}.dv .ic{width:36px;height:36px;border-radius:10px;background:var(--c2);display:grid;place-items:center;position:relative;flex:none}.dv .ic .dot{position:absolute;bottom:-1px;right:-1px;border:2px solid var(--c);width:12px;height:12px}
+.dv .nm{flex:1;min-width:0}.dv .nm b{display:block;overflow:hidden;text-overflow:ellipsis}.dv .sp2{direction:ltr;font-size:11px;color:var(--m);text-align:left;min-width:74px}
+.dv .ab{display:flex;gap:6px}.dv .ab button{padding:6px 9px;font-size:12px}
+html.emb #bo{display:none}
+#toast{position:fixed;bottom:76px;left:50%;transform:translateX(-50%);background:#222;color:#fff;padding:9px 16px;border-radius:12px;opacity:0;transition:.25s;pointer-events:none;z-index:9;max-width:90vw}#toast.s{opacity:1}
+pre{direction:ltr;text-align:left;font-size:11px;margin:0;white-space:pre-wrap;word-break:break-all;max-height:300px;overflow:auto;color:var(--m)}
+@media(max-width:780px){
+ #app{display:block}
+ aside{position:fixed;top:auto;bottom:0;left:0;right:0;width:auto;height:auto;flex-direction:row;padding:4px;border:0;border-top:1px solid var(--ln);z-index:5;overflow:auto;gap:0}
+ .brand,.foot,.sp,.nv small{display:none}.nv{flex-direction:column;gap:2px;padding:4px 8px;font-size:11px;width:auto;min-width:64px;flex:1}.nv .ic{width:30px;height:30px}
+ main{padding-bottom:90px}.dv{flex-wrap:wrap}.spd{gap:36px}
+}
+</style>
+<div id=login><div class=card><div class=cb><div class=brand><div class=logo id=lg></div><div><b>Passwall Pro</b><span>پنل مدیریت روتر</span></div></div>
+<div class=fld><label>رمز عبور روتر (root)</label><input id=pw type=password class=l onkeydown="event.key=='Enter'&&login()"></div><button class=p style="width:100%" onclick=login()>ورود</button><p id=err class=bad></p></div></div></div>
+<div id=app hidden><aside><div class=brand><div class=logo id=lg2></div><div><b>Passwall Pro</b><span>پنل مدیریت روتر</span></div></div><div id=nav style="display:contents"></div><div class=sp></div><div class=foot><button onclick=logout() title=خروج id=bo></button><button onclick=theme() title="تیره/روشن" id=bt></button></div></aside>
+<div id=main><main id=v></main></div></div><div id=toast></div>
+<script>
+const $=s=>document.querySelector(s),H=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),fa=n=>String(n).replace(/\d/g,d=>'۰۱۲۳۴۵۶۷۸۹'[d]);
+const IC={home:'M3 11l9-8 9 8v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z',globe:'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20',wifi:'M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01',dev:'M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM12 18h.01',shield:'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z',game:'M6 12h4M8 10v4M15 13h.01M18 11h.01M17.3 5H6.7a4 4 0 0 0-3.9 3.2L1.6 15a3 3 0 0 0 5 2.6L8 16h8l1.4 1.6a3 3 0 0 0 5-2.6l-1.2-6.8A4 4 0 0 0 17.3 5z',lock:'M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4',cog:'M4 6h10M18 6h2M4 12h2M10 12h10M4 18h12M20 18h0M16 4v4M8 10v4M18 16v4',pwr:'M12 2v10M6.3 6.3a8 8 0 1 0 11.4 0',spd:'M12 14l4-4M3.3 17a10 10 0 1 1 17.4 0',out:'M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9',moon:'M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z',pulse:'M3 12h4l3-8 4 16 3-8h4',ram:'M4 7h16v10H4zM8 7v10M12 7v10M16 7v10M7 20v-3M17 20v-3',cpu:'M6 6h12v12H6zM9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4',clk:'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM12 6v6l4 2',srv:'M3 4h18v6H3zM3 14h18v6H3zM7 7h.01M7 17h.01',refresh:'M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5',disk:'M12 3c5 0 9 1.5 9 3.5v11c0 2-4 3.5-9 3.5s-9-1.5-9-3.5v-11C3 4.5 7 3 12 3zM3 6.5C3 8.5 7 10 12 10s9-1.5 9-3.5M3 12c0 2 4 3.5 9 3.5s9-1.5 9-3.5',up:'M12 19V5M5 12l7-7 7 7',down:'M12 5v14M19 12l-7 7-7-7',x:'M18 6L6 18M6 6l12 12',bt:'M2 12h6l2-5 4 10 2-5h6',search:'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.3-4.3',code:'M16 18l6-6-6-6M8 6l-6 6 6 6',send:'M22 2L11 13M22 2l-7 20-4-9-9-4z',cam:'M3 7a2 2 0 0 1 2-2h2l2-2h6l2 2h2a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z'};
+const shd=()=>`<svg class=i viewBox="0 0 24 24"><path class=shp d="${IC.shield}"/><path class=ck d="M8.3 12.2l2.7 2.7 4.8-5.4"/></svg>`;
+const ic=n=>`<svg class=i viewBox="0 0 24 24"><path d="${IC[n]||''}"/></svg>`;
+$('#lg').innerHTML=$('#lg2').innerHTML=ic('shield');$('#bo').innerHTML=ic('out');$('#bt').innerHTML=ic('moon');
+const NAV=[['home','خانه','نمای کلی و وضعیت','home'],['net','اینترنت','کیفیت خط و سرعت','globe'],['wifi','وای‌فای','اصلی و مهمان','wifi'],['dev','دستگاه‌ها','کنترل و مسدودسازی','dev'],['vpn','فیلترشکن','نود، اشتراک، حفاظت','shield'],['game','بازی','پینگ، UDP و UPnP','game'],['dns','دی‌ان‌اس','نوع اتصال و تست','lock'],['sys','سیستم','RAM، لاگ، ریبوت','cog']];
+$('#nav').innerHTML=NAV.map(n=>`<button class=nv data-p=${n[0]} onclick="go('${n[0]}')"><span class=ic>${ic(n[3])}</span><span>${n[1]}<small>${n[2]}</small></span></button>`).join('');
+let S='',T,PG,toastT;try{S=sessionStorage.sid||''}catch(e){}
+const toast=m=>{const t=$('#toast');t.textContent=m;t.className='s';clearTimeout(toastT);toastT=setTimeout(()=>t.className='',2600)};
+async function api(a,p={},b){const u='/cgi-bin/passwallpro-api?a='+a+'&sid='+S+Object.entries(p).map(([k,v])=>'&'+k+'='+encodeURIComponent(v)).join('');const r=await(await fetch(u,b==null?{}:{method:'POST',body:b})).json();if(r.err=='auth'){logout();throw 0}return r}
+async function login(){const r=await(await fetch('/ubus',{method:'POST',body:JSON.stringify({jsonrpc:'2.0',id:1,method:'call',params:['0'.repeat(32),'session','login',{username:'root',password:$('#pw').value,timeout:3600}]})})).json(),d=r.result&&r.result[1];if(!d)return $('#err').textContent='رمز اشتباه است';S=d.ubus_rpc_session;try{sessionStorage.sid=S}catch(e){}start()}
+function logout(){S='';try{sessionStorage.sid=''}catch(e){}clearInterval(T);$('#app').hidden=true;$('#login').hidden=false}
+function theme(){const d=document.documentElement.dataset.t=='dark'?'light':'dark';document.documentElement.dataset.t=d;try{localStorage.t=d}catch(e){}}
+try{document.documentElement.dataset.t=localStorage.t||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light')}catch(e){}
+function start(){$('#login').hidden=true;$('#app').hidden=false;go('home')}
+function go(p){PG=p;document.querySelectorAll('.nv').forEach(b=>b.classList.toggle('on',b.dataset.p==p));clearInterval(T);const m=NAV.find(n=>n[0]==p);$('#v').innerHTML=`<h1>${m[1]}</h1><p class=sub>${m[2]}</p><div id=pg></div>`;scrollTo(0,0);R[p]()}
+// polling only while this tab is visible and only for the open page: keeps router work minimal
+const poll=(f,ms)=>{clearInterval(T);T=setInterval(()=>{document.hidden||f()},ms)};
+const card=(ico,t,s,body,x='')=>`<div class=card><div class=ch><span class=ic>${ic(ico)}</span><div><b>${t}</b><small>${s||''}</small></div><span class=x>${x}</span></div>${body}</div>`;
+const sw=(id,on,fn)=>`<label class=sw><input type=checkbox id=${id} ${on?'checked':''} onchange="${fn}"><i></i></label>`;
+const tabs=(a,cur,fn)=>`<div class=tabs>${a.map(([k,l])=>`<button class="${k==cur?'on':''}" onclick="${fn}('${k}')">${l}</button>`).join('')}</div>`;
+const spd=b=>b>=1e6?fa((b/1e6).toFixed(1))+' MB/s':fa((b/1e3).toFixed(1))+' KB/s';
+const dur=s=>{const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return d?fa(d)+' روز '+fa(h)+' ساعت':h?fa(h)+' ساعت '+fa(m)+' دقیقه':fa(m)+' دقیقه'};
+const chip=(t,ms,loss,sub)=>{const k=loss>=100?'r':loss>0||ms>300?'o':'';return `<div class="chip ${k}"><span class="dot ${loss>=100?'r':'g'}"></span><div><b>${t}</b><small>${loss>=100?'بدون پاسخ':fa(ms)+' ms'}</small>${sub?`<small>${sub}</small>`:''}</div></div>`};
+const R={};let prev;
+// exit country + IP (what the router sees): through the tunnel when the filter is on, direct when it is off
+let IPI={k:'',cc:'',ip:'',t:0,l:0},CK='';
+const ipk=s=>s.en+'-'+s.tun+'-'+s.v6;
+const ipText=()=>{if(IPI.k!=CK||IPI.l&&!IPI.cc)return IPI.k==CK||!IPI.k?'در حال دریافت…':'…';if(!IPI.cc)return '—';let n=IPI.cc;try{n=new Intl.DisplayNames(['fa'],{type:'region'}).of(IPI.cc)||n}catch(e){}const f=String.fromCodePoint(...[...IPI.cc].map(c=>127397+c.charCodeAt(0)));return `${f} ${n} (<span class=ltr>${H(IPI.ip)}</span>)`};
+async function ipFill(s){const k=ipk(s);CK=k;if(IPI.l||(IPI.k==k&&Date.now()-IPI.t<60000))return;IPI.l=1;try{const r=await api('myip');IPI.k=k;IPI.cc=r.cc||'';IPI.ip=r.ip||'';IPI.t=IPI.cc?Date.now():Date.now()-45000}catch(e){}IPI.l=0;const e=$('#ipl');if(e&&PG=='home')e.innerHTML=ipText()}
+// ---------- Home
+R.home=async()=>{
+ const draw=async()=>{const s=await api('status'),now=Date.now();let dl=0,ul=0;if(prev&&s.rx>=prev.rx){const dt=(now-prev.t)/1000;dl=(s.rx-prev.rx)/dt;ul=(s.tx-prev.tx)/dt}prev={rx:s.rx,tx:s.tx,t:now};
+ const run=s.en&&s.pw,k=run?(s.tun||s.ksn?(s.ksn?'o':'g'):'o'):s.en?'o':'',ru=Math.round((s.memt-s.mema)/1024),rt=Math.round(s.memt/1024),rp=Math.round(100*(1-s.mema/s.memt)),fp=s.ft?Math.round(100*s.fu/s.ft):0,cl=Math.min(100,Math.round(100*s.load/s.cores));
+ $('#pg').innerHTML=`<div class=card><div class=hero><div class="sh ${k}" onclick="quickT(${s.en?0:1})" title="روشن / خاموش کردن فیلترشکن">${shd()}</div><div><h2>${!s.en?'فیلترشکن خاموش است':!s.pw?'فیلترشکن روشن است اما متصل نیست':s.ksn?'اتصال قطع است؛ کلید اضطراری فعال شد':'اینترنت بین‌الملل متصل است'}</h2><p id=ipl>${(CK=ipk(s),ipText())}</p></div>
+ <div class=spd><div>${ic('down')}<b>${spd(dl)}</b>دانلود</div><div>${ic('up')}<b>${spd(ul)}</b>آپلود</div></div></div>
+ <div class=chips>${chip('مودم',s.gm,s.gl,H(s.gw))}${chip('نت داخلی',s.nm,s.nl)}${chip('نت بین‌الملل',s.em,s.el,s.en?(s.tun?'تونل فعال':'تونل غیرفعال'):'')}</div></div>
+ <div class=grid><div class=tile><small>${ic('dev')} دستگاه متصل</small><b>${fa(s.dev)}</b></div>
+ <div class=tile><small>${ic('shield')} فیلترشکن</small><b>${s.en?'روشن':'خاموش'}</b></div>
+ <div class=tile><small>${ic('ram')} حافظه RAM</small><b><span class=ltr>${fa(ru)} / ${fa(rt)} MB</span></b><div class=bar><i style="width:${rp}%;background:${rp>85?'var(--r)':rp>70?'var(--o)':'var(--g)'}"></i></div></div>
+ <div class=tile><small>${ic('cpu')} بار پردازنده</small><b>${fa(cl)}٪</b><div class=bar><i style="width:${cl}%"></i></div></div>
+ <div class=tile><small>${ic('disk')} فضای ذخیره</small><b>${fa(fp)}٪</b><div class=bar><i style="width:${fp}%"></i></div></div>
+ <div class=tile><small>${ic('clk')} روشن از</small><b style="font-size:15px">${dur(s.up)}</b></div></div>
+ ${card('pulse','کارهای پرکاربرد','یک کلیک دورتر',`<div class=acts>
+ <button onclick="quickT(${s.en?0:1})"><span class=ic>${ic('pwr')}</span>${s.en?'خاموش کردن':'روشن کردن'} فیلترشکن</button>
+ <button onclick="go('net');setTimeout(()=>netTab('speed'),50)">${ic('spd')}تست سرعت</button>
+ <button onclick="go('wifi')">${ic('wifi')}رمز وای‌فای</button><button onclick="go('dev')">${ic('dev')}دستگاه‌ها</button>
+ <button onclick=diag()>${ic('pulse')}عیب‌یابی</button><button onclick=restartPw()>${ic('refresh')}راه‌اندازی مجدد فیلترشکن</button></div><div id=dg></div>`)}`;ipFill(s)};
+ await draw();poll(draw,4000)};
+const quickT=async v=>{await api('toggle',{v});toast(v?'فیلترشکن روشن شد':'فیلترشکن خاموش شد');setTimeout(()=>R.home(),1500)};
+const restartPw=async()=>{await api('restartpw');toast('در حال راه‌اندازی مجدد…')};
+const DG={modem:'ارتباط با مودم',dns:'پاسخگویی DNS',nat:'نت داخلی',ext:'نت بین‌الملل',tunnel:'تونل',time:'ساعت روتر'};
+async function diag(){$('#dg').innerHTML='<div class="cb m">در حال بررسی…</div>';const r=await api('diag');$('#dg').innerHTML='<div class=cb>'+r.map(x=>`<div class=row><span>${DG[x.k]}</span><b class=${x.ok?'ok':'bad'}>${x.ok?'سالم':'مشکل'} <small class=ltr>${H(x.d)}</small></b></div>`).join('')+'</div>'}
+// ---------- Internet
+let NT='q',QR='6h';
+const SITES=[['g','گوگل','search','#4285f4'],['gh','گیت‌هاب','code','#57606a'],['so','سونی','game','#0070d1'],['tg','تلگرام','send','#229ed9'],['ig','اینستاگرام','cam','#e1306c']];
+const pcol=(ms,ok)=>!ok?'var(--r)':ms<100?'var(--g)':ms<250?'var(--o)':'var(--r)';
+async function loadSites(){try{const r=await api('sites');if(NT!='q'||!$('#sg'))return;r.forEach(x=>{const e=$('#s_'+x.k);if(e)e.innerHTML=x.ok?`<span class=ltr>${fa(x.ms)} ms</span>`:'قطع';if(e)e.style.color=pcol(x.ms,x.ok)})}catch(e){}}
+R.net=()=>{NT='q';netTab('q')};
+window.netTab=async t=>{NT=t;$('#pg').innerHTML=tabs([['q','کیفیت خط'],['speed','تست سرعت']],t,'netTab')+'<div id=nb></div>';clearInterval(T);
+ if(t=='q'){const r=await api('quality',{r:QR}),n=r.length;
+  const ok=n?Math.round(100*r.filter(x=>x[2]<100).length/n):0,nk=n?Math.round(100*r.filter(x=>x[4]<100).length/n):0,v=r.filter(x=>x[2]<100),av=v.length?Math.round(v.reduce((a,x)=>a+x[1],0)/v.length):0,mx=Math.max(50,...r.map(x=>Math.max(x[2]<100?x[1]:0,x[4]<100?x[3]:0))),nice=Math.ceil(mx/50)*50;
+  const W=600,HH=340,L=48,RM=10,TP=14,BM=34,pw=W-L-RM,ph=HH-TP-BM,X=j=>L+j/Math.max(1,n-1)*pw,Y=v=>TP+ph-Math.min(v,nice)/nice*ph;
+  const segs=(i,li,col)=>{const o=[];let c=[];r.forEach((x,j)=>{if(x[li]<100)c.push([X(j),Y(x[i])]);else{if(c.length)o.push(c);c=[]}});if(c.length)o.push(c);return o.map(g=>g.length>1?`<polyline points="${g.map(p=>p[0].toFixed(1)+','+p[1].toFixed(1)).join(' ')}" fill=none stroke="${col}" stroke-width=3 stroke-linejoin=round stroke-linecap=round />`:`<circle cx="${g[0][0].toFixed(1)}" cy="${g[0][1].toFixed(1)}" r=3.5 fill="${col}" />`).join('')};
+  const grid=[0,1,2,3,4].map(k=>{const y=(TP+ph-k/4*ph).toFixed(1);return `<line x1=${L} x2=${W-RM} y1=${y} y2=${y} stroke="var(--ln)" stroke-width=1 /><text x=${L-6} y=${(+y+5).toFixed(1)} text-anchor=end font-size=15 fill="var(--m)">${fa(Math.round(k/4*nice))}</text>`}).join('');
+  const tm=ts=>{const d=new Date(ts*1000);return fa(String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0'))};
+  const xl=[0,1/3,2/3,1].map((f,k)=>{const j=Math.round(f*(n-1));return `<text x=${X(j).toFixed(1)} y=${HH-8} text-anchor=${k==0?'start':k==3?'end':'middle'} font-size=15 fill="var(--m)">${tm(r[j][0])}</text>`}).join('');
+  const lossbars=r.map((x,j)=>x[2]>=100?`<rect x=${(X(j)-1.5).toFixed(1)} y=${TP} width=3 height=${ph} fill="var(--r)" opacity=.18 />`:'').join('');
+  $('#nb').innerHTML=card('pulse','کیفیت شبکه','ثبت‌شده توسط خود روتر هر ۵ دقیقه (با خاموشی روتر پاک می‌شود)',`<div class=cb><div class=grid><div class=tile><small>تأخیر خارجی</small><b><span class=ltr>${fa(av)} ms</span></b></div><div class=tile><small>دسترسی خارجی</small><b>${fa(ok)}٪</b></div><div class=tile><small>دسترسی داخلی</small><b>${fa(nk)}٪</b></div></div>
+  ${n<2?'<p class=m>هنوز داده کافی ثبت نشده؛ چند دقیقه بعد دوباره سر بزنید.</p>':`<svg viewBox="0 0 ${W} ${HH}" style="width:100%;margin-top:14px;direction:ltr;display:block">${grid}${xl}${lossbars}${segs(3,4,'var(--g)')}${segs(1,2,'var(--a)')}</svg><div class=lg2><span><i style="background:var(--a)"></i>خارجی (اینترنت بین‌الملل)</span><span><i style="background:var(--g)"></i>داخلی (شبکه ملی)</span><span class=m>سقف نمودار ${fa(nice)} ms</span></div>`}</div>`,`<div class=tabs style="margin:0"><button class="${QR=='6h'?'on':''}" onclick="QR='6h';netTab('q')">۶ ساعت</button><button class="${QR!='6h'?'on':''}" onclick="QR='24h';netTab('q')">۲۴ ساعت</button></div>`)
+  +card('globe','پینگ سرویس‌ها','تأخیر لحظه‌ای روتر تا هر سرویس؛ هر ۱۵ ثانیه تازه می‌شود',`<div class=cb id=sg><div class="grid sgrid">${SITES.map(([k,n,i,c])=>`<div class="tile st"><div class=si style="background:${c}">${ic(i)}</div><small>${n}</small><b id=s_${k} class=m>…</b></div>`).join('')}</div></div>`);
+  loadSites();poll(loadSites,15000)}
+ else $('#nb').innerHTML=card('spd','تست سرعت دانلود','حداکثر ۱۰ ثانیه، از روی خود روتر',`<div class=cb><div id=sp class=big style="font-size:30px;text-align:center;padding:14px">—</div><button class=p style="width:100%" id=sb onclick=speedGo()>شروع تست</button><p class=m>اگر «فیلترشکن» روشن باشد، تست از مسیر همان نیز می‌گذرد. فقط دانلود سنجیده می‌شود تا فشاری روی روتر نیاید.</p></div>`)};
+async function speedGo(){$('#sb').disabled=true;$('#sp').textContent='در حال تست…';await api('speedstart');const t=setInterval(async()=>{const r=await api('speed');if(r.st!='run'){clearInterval(t);$('#sb').disabled=false;$('#sp').innerHTML=r.mbps>0?fa(r.mbps)+' <small class=m>Mbps</small>':'<span class=bad>ناموفق</span>'}},1500)}
+// ---------- WiFi
+let WT='main',WD;
+R.wifi=async()=>{WD=await api('wifi');wifiTab('main')};
+window.wifiTab=t=>{WT=t;const w=WD;$('#pg').innerHTML=tabs([['main','وای‌فای اصلی'],['guest','مهمان']],t,'wifiTab')+(t=='main'?card('wifi','وای‌فای اصلی','',`<div class=cb><div class=row><span>روشن باشد<small>خاموش کردن رادیو شما را هم از وای‌فای جدا می‌کند</small></span>${sw('wo',w.on,'')}</div>
+ <div class=fld><label>نام شبکه (SSID)</label><input id=ws value="${H(w.ssid)}" maxlength=32></div><div class=fld><label>رمز عبور (حداقل ۸ نویسه)</label><input id=wk type=password class=l value="${H(w.key)}"></div>
+ <div class=row><span>پنهان کردن نام شبکه</span>${sw('wh',w.hide,'')}</div><div class=row><span>نمایش رمز</span>${sw('wsh',0,"$('#wk').type=this.checked?'text':'password'")}</div><br><button class=p onclick=wifiSave()>ذخیره</button></div>`):
+ card('wifi','شبکه مهمان','جدا از شبکه اصلی و دستگاه‌های شما (۱۹۲٫۱۶۸٫۷۷٫۰/۲۴)',`<div class=cb><div class=row><span>روشن باشد</span>${sw('go',w.gon,'')}</div>
+ <div class=fld><label>نام شبکه</label><input id=gs value="${H(w.gssid||'Guest')}" maxlength=32></div><div class=fld><label>رمز عبور</label><input id=gk type=password class=l value="${H(w.gkey)}"></div>
+ <div class=fld><label>اینترنت مهمان</label><select id=gm><option value=filter ${w.gm=='filter'?'selected':''}>با فیلترشکن</option><option value=direct ${w.gm=='direct'?'selected':''}>بدون فیلترشکن (مستقیم)</option></select></div>
+ <button class=p onclick=guestSave()>ذخیره</button><p class=m>تنظیم «مستقیم» برای شبکه مهمان روی نسخه‌های مختلف Passwall متفاوت عمل می‌کند؛ بعد از ذخیره یک بار آزمایش کنید.</p></div>`))};
+async function wifiSave(){if(!$('#wo').checked&&!confirm('وای‌فای خاموش می‌شود. ادامه می‌دهید؟'))return;const r=await api('wifiset',{ssid:$('#ws').value,key:$('#wk').value,hide:$('#wh').checked?1:0,on:$('#wo').checked?1:0});toast(r.err=='short'?'رمز باید ۸ تا ۶۳ نویسه باشد':r.err?'نام شبکه نامعتبر است':'ذخیره شد؛ وای‌فای چند ثانیه قطع می‌شود');if(!r.err)WD=await api('wifi')}
+async function guestSave(){const r=await api('guest',{on:$('#go').checked?1:0,ssid:$('#gs').value,key:$('#gk').value,mode:$('#gm').value});toast(r.err?'نام و رمز (حداقل ۸ نویسه) لازم است':'ذخیره شد؛ اعمال تنظیمات چند ثانیه طول می‌کشد');if(!r.err)setTimeout(async()=>WD=await api('wifi'),1500)}
+// ---------- Devices
+let DF='all',DL=[],TR={},TP,DQ='';
+R.dev=async()=>{$('#pg').innerHTML=`<div class=tabs id=dt></div><input id=dq placeholder="جستجوی نام یا IP…" oninput="DQ=this.value;dr()"><div class=card id=dl></div><p class=m>سرعت لحظه‌ای هر دستگاه از روی جدول اتصال‌های روتر برآورد می‌شود (تقریبی) و فقط وقتی همین صفحه باز است محاسبه می‌شود.</p>`;DQ='';TP=null;await dget();await dtr();poll(async()=>{await dget(1);await dtr()},5000)};
+async function dget(q){DL=await api('devices');dr()}
+async function dtr(){const t=await api('traffic'),now=Date.now();if(TP){const dt=(now-TP.t)/1000;TR={};for(const ip in t){const p=TP.d[ip]||[0,0];TR[ip]=[Math.max(0,(t[ip][0]-p[0])/dt),Math.max(0,(t[ip][1]-p[1])/dt)]}}TP={d:t,t:now};dr()}
+function dr(){if(PG!='dev')return;const f=DL.filter(d=>(DF=='all'||(DF=='on'&&d.o)||(DF=='blk'&&d.b))&&(!DQ||(d.n+d.ip+d.mac).toLowerCase().includes(DQ.toLowerCase())));
+ $('#dt').innerHTML=[['all','همه'],['on','آنلاین'],['blk','مسدود']].map(([k,l])=>`<button class="${k==DF?'on':''}" onclick="DF='${k}';dr()">${l}</button>`).join('');
+ $('#dl').innerHTML=f.length?f.map(d=>{const t=TR[d.ip]||[0,0];return `<div class=dv><span class=ic>${ic('dev')}<span class="dot ${d.o?'g':''}"></span></span><div class=nm><b>${H(d.n)||'بدون نام'}</b><span class="tag ltr">${H(d.ip)}</span><span class=tag>${d.w?'وای‌فای':'کابل/نامشخص'}</span>${d.b?'<span class="tag r">مسدود</span>':''}${d.d?'<span class="tag g">مستقیم</span>':''}</div>
+ <div class=sp2>↓ ${spd(t[1])}<br>↑ ${spd(t[0])}</div><div class=ab><button class="${d.d?'p':''}" onclick="dv('${d.mac}','direct',${d.d?0:1})">مستقیم</button><button class="${d.b?'d':''}" onclick="dv('${d.mac}','block',${d.b?0:1})">${d.b?'رفع انسداد':'قطع'}</button></div></div>`}).join(''):'<div class="cb m">دستگاهی یافت نشد.</div>'}
+async function dv(mac,t,v){await api('dev',{mac,t,v});toast('انجام شد');dget()}
+// ---------- Filter
+let VT='node',ND,NQ='';
+R.vpn=async()=>{const s=await api('status');window.VS=s;ND=await api('nodes');vpnTab('node')};
+window.vpnTab=t=>{VT=t;const s=VS;$('#pg').innerHTML=`<div class=card><div class=hero style="padding:13px"><div class="sh ${s.en&&s.pw?'g':s.en?'o':''}" onclick="$('#ven').click()" title="روشن / خاموش کردن فیلترشکن">${shd()}</div><div><h2>${s.en?'فیلترشکن روشن است':'فیلترشکن خاموش است'}</h2><p>${H(s.node)}</p></div><div class=spd>${sw('ven',s.en,'vToggle(this.checked)')}</div></div></div>`+tabs([['node','نودها'],['imp','وارد کردن'],['ir','بایپس ایران'],['frag','فرگمنت و Mux'],['prot','حفاظت']],t,'vpnTab')+'<div id=vb></div>';
+ if(t=='node')nodeList();else if(t=='imp')$('#vb').innerHTML=card('lock','لینک اشتراک یا کانفیگ','هر خط یک لینک: vless، vmess، trojan، ss، hysteria2، tuic، آدرس http(s) اشتراک یا کانفیگ JSON کامل Xray (v2rayNG)',`<div class=cb><textarea id=imp placeholder="vless://…&#10;https://sub.example.com/…"></textarea><br><br><button class=p onclick=doImp()>ذخیره و به‌روزرسانی</button><p class=m>وارد کردن قبلی‌های همین پنل را جایگزین می‌کند. دریافت نودها در پس‌زمینه انجام می‌شود (ممکن است یک دقیقه طول بکشد).</p></div>`);
+ else if(t=='ir')irTab();
+ else if(t=='frag')fragTab();
+ else $('#vb').innerHTML=card('shield','حفاظت','',`<div class=cb><div class=row><span>کلید قطع اضطراری<small>پیش‌فرض روشن. از لحظه‌ی روشن‌شدن روتر تا وقتی سالم‌بودن تونل تأیید شود، و هر وقت تونل یا کانفیگ قطع شد، خروج مستقیم دستگاه‌ها به اینترنت مسدود می‌ماند تا IP ایران لو نرود (سایت‌های ایرانی هم تا برگشت اتصال باز نمی‌شوند). خود پنل در دسترس می‌ماند.</small></span>${sw('ks',s.ks,"opt('ks',this.checked)")}</div>
+ <div class=row><span>نگهبان اتصال<small>ترافیک واقعی را می‌سنجد و در صورت قطع شدن تونل، خودکار فیلترشکن را دوباره راه می‌اندازد</small></span>${sw('wd',s.wd,"opt('wd',this.checked)")}</div>
+ <div class=row><span>تعویض خودکار نود<small>اگر تونل قطع شد و ری‌استارت فایده نداشت، نودهای بعدی را یکی‌یکی امتحان می‌کند و روی اولین نودِ سالم می‌ماند${s.asl?' · آخرین تعویض: '+H(s.asl):''}</small></span>${sw('as',s.as,"opt('as',this.checked)")}</div>
+ <div class=row><span>IPv6 روشن باشد<small>برای جلوگیری از نشت آدرس واقعی، خاموش بودن پیشنهاد می‌شود</small></span>${sw('v6',s.v6,"setV6(this.checked)")}</div></div>`)};
+async function irTab(){const r=await api('ir');$('#vb').innerHTML=card('shield','بایپس ایران','سایت‌ها و برنامه‌های ایرانی مستقیم (بدون فیلترشکن) باز می‌شوند',`<div class=cb><div class=row><span>بایپس ایران روشن باشد<small>${fa(r.nip)} بازه IP و ${fa(r.nhost)} دامنه در لیست${r.upd?' · آخرین به‌روزرسانی '+H(r.upd):''}</small></span>${sw('iron',r.on,'irToggle(this.checked)')}</div><br><button class=p onclick=irUpd()>به‌روزرسانی لیست</button><p class=m>لیست از اینترنت دریافت می‌شود و در پس‌زمینه اعمال می‌شود (ممکن است یک دقیقه طول بکشد).</p></div>`)+card('lock','دامنه یا IP دلخواه','این موارد همیشه مستقیم می‌روند، حتی اگر بایپس ایران خاموش باشد',`<div class=cb><textarea id=irc placeholder="example.ir&#10;1.2.3.0/24">${H(r.c.replace(/\\n/g,'\n'))}</textarea><br><br><button class=p onclick=irSave()>ذخیره و اعمال</button><p class=m>هر خط یک مورد: دامنه (مثل bank.ir) یا IP/CIDR. موارد نامعتبر نادیده گرفته می‌شوند.</p></div>`)}
+async function irToggle(v){await api('irset',{v:v?1:0});toast(v?'بایپس ایران روشن شد':'بایپس ایران خاموش شد')}
+async function irUpd(){await api('irupd');toast('در حال دریافت لیست…؛ بعد از چند لحظه صفحه را تازه کنید')}
+async function irSave(){await api('irsave',{},$('#irc').value);toast('ذخیره و اعمال شد')}
+async function fragTab(){const f=await api('frag');$('#vb').innerHTML=card('shield','فرگمنت TLS','تکه‌تکه کردن هلوی TLS برای عبور از فیلتر (Xray)',`<div class=cb>${f.sup?'':'<p class=bad>به نظر می‌رسد نسخه Passwall نصب‌شده فرگمنت را پشتیبانی نمی‌کند؛ Passwall را به‌روز کنید.</p>'}${f.cfg?'<p class=ok>✅ کانفیگ وارد‌شده (JSON) خودش تنظیمات فرگمنت دارد؛ مقدارهای زیر از همان کانفیگ گرفته و فرگمنت روشن شد. با ذخیره‌ی دستی، مقدارها تغییر می‌کنند.</p>':''}
+ <div class=row><span>فرگمنت روشن باشد</span>${sw('ff',f.f,'')}</div>
+ <div class=fld><label>بسته‌ها</label><select id=fp>${[...new Set(['tlshello','1-3','1-1',f.pk||'tlshello'])].map(v=>`<option ${(f.pk||'tlshello')==v?'selected':''}>${v}</option>`).join('')}</select></div>
+ <div class=fld><label>طول تکه‌ها (بایت)</label><input class=l id=fl value="${H(f.len||'100-200')}"></div>
+ <div class=fld><label>فاصله زمانی (میلی‌ثانیه)</label><input class=l id=fi value="${H(f.iv||'10-20')}"></div>
+ <div class=fld><label>Fragment Max Split</label><input class=l id=fx value="${H(f.ms||'100-200')}"></div></div>`)+
+ card('refresh','Mux','چند اتصال روی یک اتصال TCP',`<div class=cb><div class=row><span>Mux روشن باشد<small>نودهایی که flow دارند (مثل xtls-rprx-vision) خودکار بدون Mux می‌مانند</small></span>${sw('fm',f.m,'')}</div>
+ <div class=fld><label>همزمانی (-۱ تا ۱۰۲۴)</label><input class=l id=fc type=number min=0 max=1024 value="${f.mc||8}"></div></div>`)+
+ `<div class=card><div class=cb><button class=p onclick=fragSave()>ذخیره و اعمال</button><p class=m>بعد از ذخیره، فیلترشکن دوباره راه می‌افتد. اگر نودی با فرگمنت یا Mux کند یا قطع شد، همین‌جا خاموش‌شان کنید.</p></div></div>`}
+async function fragSave(){const r=await api('fragset',{f:$('#ff').checked?1:0,pk:$('#fp').value,len:$('#fl').value,iv:$('#fi').value,ms:$('#fx').value,m:$('#fm').checked?1:0,mc:$('#fc').value});toast(r.err?'مقدارها نامعتبر است':r.n?'روی '+fa(r.n)+' نود اعمال شد':'نود Xray یافت نشد')}
+function nodeList(){const q=NQ.toLowerCase(),l=ND.list.filter(n=>!q||n.n.toLowerCase().includes(q)),sh=l.slice(0,80);$('#vb').innerHTML=`<input placeholder="جستجوی نود…" value="${H(NQ)}" oninput="NQ=this.value;nodeList();this.focus()" id=nq><div class="card lst">${sh.map(n=>`<div class="nd ${n.id==ND.cur?'on':''}" onclick="pick('${n.id}')"><span class="dot ${n.id==ND.cur?'g':''}"></span>${H(n.n)||n.id}</div>`).join('')||'<div class="cb m">نودی نیست. از «وارد کردن» اضافه کنید.</div>'}</div>${l.length>80?`<p class=m>${fa(l.length-80)} مورد دیگر؛ جستجو کنید.</p>`:''}`;const e=$('#nq');if(e){e.focus();e.setSelectionRange(e.value.length,e.value.length)}}
+async function pick(id){ND.cur=id;nodeList();await api('setnode',{id});toast('نود انتخاب شد؛ اتصال دوباره برقرار می‌شود')}
+async function vToggle(v){await api('toggle',{v:v?1:0});toast(v?'فیلترشکن روشن شد':'فیلترشکن خاموش شد')}
+function j2l(c){const o=(c.outbounds||[]).find(x=>x.tag=='proxy')||(c.outbounds||[]).find(x=>/^(vless|vmess|trojan|shadowsocks)$/.test(x.protocol));if(!o)return'';const st=o.streamSettings||{},net=st.network||'tcp',sec=st.security||'none',q=new URLSearchParams(),E=encodeURIComponent,nm=E(c.remarks||o.tag||'JSON'),S=o.settings||{};
+ const ws=st.wsSettings||{},gr=st.grpcSettings||{},xh=st.xhttpSettings||st.splithttpSettings||{},tc=st.tcpSettings||{},tl=st.tlsSettings||{},rl=st.realitySettings||{};
+ q.set('type',net);q.set('security',sec);
+ if(net=='ws'){q.set('path',ws.path||'/');const h=(ws.headers||{}).Host||ws.host;if(h)q.set('host',h)}
+ else if(net=='grpc'){q.set('serviceName',gr.serviceName||'');if(gr.multiMode)q.set('mode','multi')}
+ else if(net=='xhttp'||net=='splithttp'){q.set('type','xhttp');q.set('path',xh.path||'/');if(xh.host)q.set('host',xh.host);if(xh.mode)q.set('mode',xh.mode)}
+ else if(net=='tcp'&&(tc.header||{}).type=='http'){q.set('headerType','http');const r=(tc.header.request||{});if(r.path)q.set('path',[].concat(r.path)[0]);const h=((r.headers||{}).Host);if(h)q.set('host',[].concat(h)[0])}
+ if(sec=='tls'){if(tl.serverName)q.set('sni',tl.serverName);if(tl.fingerprint)q.set('fp',tl.fingerprint);if(tl.alpn)q.set('alpn',tl.alpn.join(','));if(tl.allowInsecure)q.set('allowInsecure','1')}
+ if(sec=='reality'){if(rl.serverName)q.set('sni',rl.serverName);q.set('fp',rl.fingerprint||'chrome');q.set('pbk',rl.publicKey||'');if(rl.shortId)q.set('sid',rl.shortId);if(rl.spiderX)q.set('spx',rl.spiderX)}
+ const v=(S.vnext||[])[0],sv=(S.servers||[])[0];
+ if(o.protocol=='vless'&&v){const u=v.users[0];if(u.flow)q.set('flow',u.flow);q.set('encryption',u.encryption||'none');return `vless://${u.id}@${v.address}:${v.port}?${q}#${nm}`}
+ if(o.protocol=='vmess'&&v){const u=v.users[0];return 'vmess://'+btoa(unescape(E(JSON.stringify({v:'2',ps:c.remarks||'JSON',add:v.address,port:v.port,id:u.id,aid:u.alterId||0,scy:u.security||'auto',net:net=='xhttp'?'tcp':net,type:'none',host:ws.headers?ws.headers.Host:ws.host||'',path:ws.path||gr.serviceName||'',tls:sec=='tls'?'tls':'',sni:tl.serverName||''}))))}
+ if(o.protocol=='trojan'&&sv)return `trojan://${E(sv.password)}@${sv.address}:${sv.port}?${q}#${nm}`;
+ if(o.protocol=='shadowsocks'&&sv)return 'ss://'+btoa(sv.method+':'+sv.password)+`@${sv.address}:${sv.port}#${nm}`;return''}
+function jfr(c){const os=c.outbounds||[],px=os.find(x=>x.tag=='proxy'),dp=px&&((px.streamSettings||{}).sockopt||{}).dialerProxy,fo=os.find(x=>x.tag==dp&&x.protocol=='freedom'&&(x.settings||{}).fragment)||os.find(x=>x.protocol=='freedom'&&(x.settings||{}).fragment);if(!fo)return'';const f=fo.settings.fragment,ok=v=>String(v==null?'':v).replace(/[^0-9a-z-]/g,'');return '#pwp '+JSON.stringify({pk:ok(f.packets)||'tlshello',len:ok(f.length)||'100-200',iv:ok(f.interval)||'10-20',ms:ok(f.maxSplit)||'100-200'})}
+function conv(t){t=t.trim();if(t[0]!='{'&&t[0]!='[')return t;try{const d=JSON.parse(t),A=Array.isArray(d)?d:[d],L=A.map(j2l).filter(Boolean);if(!L.length){toast('در JSON خروجی proxy پیدا نشد');return null}const fr=A.map(jfr).find(Boolean);return L.join('\n')+(fr?'\n'+fr:'')}catch(e){toast('JSON نامعتبر است');return null}}
+async function doImp(){const tx=conv($('#imp').value);if(tx===null)return;await api('import',{},tx);toast(tx.includes('#pwp ')?'ذخیره شد؛ فرگمنت کانفیگ هم اعمال می‌شود…':'ذخیره شد؛ در حال دریافت نودها…');setTimeout(async()=>{ND=await api('nodes')},20000)}
+async function opt(k,v){await api('opt',{k,v:v?1:0});VS[k]=v?1:0;toast('ذخیره شد')}
+async function setV6(v){await api('v6',{v:v?1:0});toast('اعمال شد؛ شبکه چند ثانیه قطع می‌شود')}
+// ---------- Game
+R.game=async()=>{const g=await api('game'),s=await api('status');$('#pg').innerHTML=`<div class=grid><div class=tile><small>${ic('spd')} تأخیر خارجی</small><b>${s.el>=100?'—':fa(s.em)+' ms'}</b></div><div class=tile><small>${ic('wifi')} از‌دست‌رفتن بسته</small><b>${fa(s.el)}٪</b></div></div>`+
+ card('game','آمادگی بازی','',`<div class=cb><div class=row><span>UDP از مسیر فیلترشکن<small>بازی‌ها و تماس‌ها معمولاً UDP استفاده می‌کنند؛ خاموش = UDP مستقیم و بدون تونل</small></span>${sw('ud',g.udp,"udp(this.checked)")}</div>
+ <div class=row><span>باز شدن خودکار پورت (UPnP)<small>${g.upi?'برای کنسول و بازی‌هایی که پورت لازم دارند':'بسته miniupnpd نصب نیست: opkg install miniupnpd'}</small></span>${sw('up',g.upo,"upnp(this.checked)").replace('<input','<input '+(g.upi?'':'disabled'))}</div></div>`)+'<p class=m>تشخیص نوع NAT و اولویت‌بندی دستگاه (QoS) در این نسخه نیست، چون نیازمند بسته‌های اضافه و RAM بیشتر است.</p>'};
+async function udp(v){await api('udpset',{v:v?1:0});toast('ذخیره شد؛ فیلترشکن دوباره راه می‌افتد')}
+async function upnp(v){const r=await api('upnpset',{v:v?1:0});toast(r.err?'miniupnpd نصب نیست':'ذخیره شد')}
+// ---------- DNS
+const DP=[['8.8.4.4','Google (8.8.4.4)'],['8.8.8.8','Google (8.8.8.8)'],['1.1.1.1','Cloudflare (1.1.1.1)'],['1.0.0.1','Cloudflare (1.0.0.1)'],['9.9.9.9','Quad9 (9.9.9.9)']];
+const DOH=[['https://1.1.1.1/dns-query','Cloudflare'],['https://dns.google/dns-query','Google'],['https://dns.quad9.net/dns-query','Quad9']];
+let DN;
+R.dns=async()=>{DN=await api('dnsget');if(!DN.doh)DN.doh=DOH[0][0];dnsView()};
+function dnsView(){const d=DN,isD=d.proto=='doh',list=isD?DOH:DP,cur=isD?d.doh:d.remote,known=list.some(x=>x[0]==cur);
+ $('#pg').innerHTML=tabs([['tcp','TCP'],['udp','UDP'],['doh','DoH']],d.proto,'dnsProto')+
+ card('lock',isD?'سرور DoH':'سرور دی‌ان‌اس','از مسیر فیلترشکن؛ تعیین می‌کند آدرس سایت‌های خارجی چطور پیدا شود',`<div class=cb>${list.map(([v,l],i)=>`<div class=row><label style="flex:1;cursor:pointer" for=r${i}>${l}${isD?` <small class="m ltr">${H(v)}</small>`:''}</label><input type=radio name=rd id=r${i} ${cur==v?'checked':''} style="width:auto" onchange="dnsPick(${i})"></div>`).join('')}<div class=fld style="margin-top:10px"><label>${isD?'آدرس DoH دلخواه (https://…)':'آدرس دلخواه'}</label><input class=l id=dc placeholder="${isD?'https://1.1.1.1/dns-query':'1.1.1.1'}" value="${known?'':H(cur)}"><br><br><button onclick="dnsCustom()">اعمال</button></div></div>`)+
+ card('spd','تست همه','TCP، UDP و DoH را با سرورهای انتخاب‌شده هم‌زمان امتحان می‌کند',`<div class=cb><button class=p style="width:100%" id=dab onclick=dnsAll()>تست سریع همه</button><div id=da></div><p class=m>سرور UDP و TCP: <span class=ltr>${H(d.remote)}</span><br>سرور DoH: <span class=ltr>${H(d.doh)}</span><br>حالت فعال: ${({tcp:'TCP',udp:'UDP',doh:'DoH'})[d.proto]}</p></div>`)+
+ card('pulse','تست دامنه','پاسخ‌گویی دی‌ان‌اس خود روتر',`<div class=cb><div style="display:flex;gap:8px"><input class=l id=dd value=example.com><button class=p onclick=dnsTest()>تست</button></div><p id=dr></p></div>`)}
+async function dnsApply(){const r=await api('dnsset',{p:DN.proto,v:DN.remote||'',u:DN.doh||''});toast(r.err?'مقدار نامعتبر':'ذخیره شد؛ فیلترشکن دوباره راه می‌افتد');dnsView()}
+function dnsProto(p){if(p==DN.proto)return;DN.proto=p;if(!DN.remote)DN.remote=DP[0][0];dnsApply()}
+function dnsPick(i){if(DN.proto=='doh')DN.doh=DOH[i][0];else DN.remote=DP[i][0];dnsApply()}
+function dnsCustom(){const v=$('#dc').value.trim();if(!v)return;if(DN.proto=='doh'){if(!/^https:\/\//.test(v))return toast('آدرس باید با https:// شروع شود');DN.doh=v}else DN.remote=v;dnsApply()}
+async function dnsAll(){$('#dab').disabled=true;$('#da').innerHTML='<p class=m>در حال تست… (تا چند ثانیه)</p>';try{const r=await api('dnsall',{ip:DN.remote||'8.8.4.4',u:DN.doh||DOH[0][0]}),N={udp:'UDP',tcp:'TCP',doh:'DoH'},okl=r.filter(x=>x.ok),best=okl.length?okl.reduce((a,x)=>x.ms<a.ms?x:a).k:'';
+ $('#da').innerHTML='<div style="margin-top:10px">'+r.map(x=>`<div class=row><span>${N[x.k]}${x.k==best?' <span class="tag g">سریع‌ترین</span>':''}${x.k==DN.proto?' <span class=tag>فعال</span>':''}</span><b class=${x.ok?'ok':'bad'}>${x.ok?`<span class=ltr>${fa(x.ms)} ms</span>`:'پاسخ نداد'}</b></div>`).join('')+'</div>'}catch(e){$('#da').innerHTML='<p class=bad>خطا در تست</p>'}$('#dab').disabled=false}
+async function dnsTest(){$('#dr').textContent='…';const r=await api('dnstest',{d:$('#dd').value});$('#dr').innerHTML=r.err?'<span class=bad>دامنه نامعتبر</span>':r.ip?`<span class=ok>${H(r.ip)}</span> <span class=m>در ${fa(r.ms)} ms</span>`:'<span class=bad>پاسخی دریافت نشد</span>'}
+// ---------- System
+R.sys=async()=>{const s=await api('status'),ru=Math.round((s.memt-s.mema)/1024),rt=Math.round(s.memt/1024);$('#pg').innerHTML=card('ram','منابع','',`<div class=cb><div class=row><span>RAM مصرفی</span><b>${fa(ru)} از ${fa(rt)} MB</b></div><div class=row><span>فضای ذخیره‌سازی</span><b>${fa(Math.round(s.fu/1024))} از ${fa(Math.round(s.ft/1024))} MB</b></div><div class=row><span>بار (۱ دقیقه)</span><b>${H(s.load)}</b></div><div class=row><span>روشن از</span><b>${dur(s.up)}</b></div></div>`)+
+ card('cog','عملیات','',`<div class=acts><button onclick=restartPw()>${ic('refresh')}راه‌اندازی مجدد فیلترشکن</button><button class=d onclick="confirm('روتر ریبوت شود؟')&&api('reboot').then(()=>toast('در حال ریبوت…'))">${ic('pwr')}ریبوت روتر</button></div>`)+
+ card('pulse','لاگ فیلترشکن','۴۰ خط آخر',`<div class=cb><button onclick=logs()>نمایش</button><pre id=lg3></pre></div>`)};
+async function logs(){$('#lg3').textContent=(await api('log')).join('\n')||'—'}
+try{const m=location.hash.match(/sid=([0-9a-f]{32})/);if(m){S=m[1];try{sessionStorage.sid=S}catch(e){}history.replaceState(null,'',location.pathname)}if(top!==self)document.documentElement.classList.add('emb')}catch(e){}
+try{S&&start()}catch(e){}
+</script>

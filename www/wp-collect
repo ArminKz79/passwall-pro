@@ -1,0 +1,66 @@
+#!/bin/sh
+# Passwall Pro collector - run by cron every minute (no daemon). State lives in /tmp/wp (a few KB).
+D=/tmp/wp; mkdir -p $D
+# single instance: a run that is still busy (e.g. restarting passwall) blocks the next cron run
+L=$D/lock
+if ! mkdir $L 2>/dev/null; then kill -0 "$(cat $L/pid 2>/dev/null)" 2>/dev/null && exit 0; rm -rf $L; mkdir $L 2>/dev/null || exit 0; fi
+echo $$ >$L/pid; trap 'rm -rf $L' EXIT
+ P=passwallpro.main; G='passwall.@global[0]'
+ping1(){ ping -c2 -W1 -q "$1" 2>/dev/null|awk '/packet loss/{for(i=1;i<=NF;i++)if($i~/%/)l=$i+0}/min\/avg\/max/{split($4,a,"/");m=a[2]}END{printf "%d %d",m+0.5,(l==""?100:l)}'; }
+EH=$(uci -q get $P.ext_host); EH=${EH:-1.1.1.1}; NH=$(uci -q get $P.nat_host); NH=${NH:-185.51.200.2}
+set -- $(ip route|awk '/^default/{print $3;exit}'); gw=$1
+set -- $(ping1 ${gw:-127.0.0.1}); gm=$1; gl=$2
+set -- $(ping1 $NH); nm=$1; nl=$2
+set -- $(ping1 $EH); em=$1; el=$2
+echo "$em $el $nm $nl $gm $gl" >$D/last
+# history sample every 5 minutes, capped at 7 days
+mi=$(date +%M); mi=${mi#0}; [ $(( ${mi:-0} % 5 )) = 0 ] && { echo "$(date +%s) $em $el $nm $nl" >>$D/hist; tail -n 2016 $D/hist >$D/hist.t && mv $D/hist.t $D/hist; }
+# auto switch: move to the next Xray node (wraps around), real HTTP test decides if it works
+swnode(){
+  cur=$(uci -q get $G.tcp_node); ids=
+  for i in $(uci -q show passwall|sed -n 's/^passwall\.\([^.=]*\)=nodes$/\1/p'); do
+    [ "$(uci -q get passwall.$i.type)" = Xray ] || continue
+    case "$(uci -q get passwall.$i.protocol)" in ""|_*) ;; *) ids="$ids $i";; esac
+  done
+  set -- $ids; tried=$(cat $D/swn 2>/dev/null || echo 0)
+  mx=$#; [ $mx -gt 5 ] && mx=5
+  if [ $# -lt 2 ] || [ $tried -ge $mx ]; then
+    rm -f $D/hunt; echo 0 >$D/swn; date +%s >$D/hstop
+    logger -t passwallpro "autoswitch: no working node found, pausing 10 min"; return
+  fi
+  nxt=; f=0; for i in "$@"; do [ $f = 1 ] && { nxt=$i; break; }; [ "$i" = "$cur" ] && f=1; done; [ -n "$nxt" ] || nxt=$1
+  uci set $G.tcp_node=$nxt; uci set $G.udp_node=tcp; uci commit passwall
+  echo $((tried+1)) >$D/swn; touch $D/hunt; echo 0 >$D/tfail; echo 0 >$D/rn
+  nn=$(uci -q get passwall.$nxt.remarks); echo "$(date +%H:%M) $nn" >$D/aslast
+  logger -t passwallpro "autoswitch: node down, switching to $nn"
+  /etc/init.d/passwall restart >/dev/null 2>&1
+}
+# tunnel health
+bad=0
+if [ "$(uci -q get $G.enabled)" = 1 ]; then
+  if pidof xray >/dev/null; then
+    echo 0 >$D/xdown
+    if wget -q -T5 -O /dev/null http://connectivitycheck.gstatic.com/generate_204 2>/dev/null; then echo 0 >$D/tfail; echo 0 >$D/rn; echo 0 >$D/swn; rm -f $D/hunt; touch $D/tun_ok
+    else rm -f $D/tun_ok; n=$(( $(cat $D/tfail 2>/dev/null || echo 0) + 1 )); echo $n >$D/tfail; [ $n -ge 2 ] && bad=1
+      AS=0; [ "$(uci -q get $P.as)" != 0 ] && AS=1
+      hs=$(cat $D/hstop 2>/dev/null || echo 0); [ $(( $(date +%s) - hs )) -lt 600 ] && AS=0
+      if [ $nl -lt 100 ]; then
+        # tunnel failing while the domestic network works
+        if [ $AS = 1 ] && [ -f $D/hunt ]; then swnode      # already hunting: test next node right away
+        elif [ $n -ge 3 ]; then
+          rn=$(cat $D/rn 2>/dev/null || echo 0)
+          if [ $AS = 1 ] && { [ $rn -ge 1 ] || [ "$(uci -q get $P.wd)" != 1 ]; }; then swnode   # restart did not help: switch node
+          elif [ "$(uci -q get $P.wd)" = 1 ]; then logger -t passwallpro "watchdog: restarting passwall"; /etc/init.d/passwall restart >/dev/null 2>&1; echo 0 >$D/tfail; echo $((rn+1)) >$D/rn; fi
+        fi
+      fi
+    fi
+  else
+    rm -f $D/tun_ok; bad=1; n=$(( $(cat $D/xdown 2>/dev/null || echo 0) + 1 )); echo $n >$D/xdown
+    [ $n -ge 2 ] && [ "$(uci -q get $P.wd)" = 1 ] && { logger -t passwallpro "watchdog: xray down, restarting"; /etc/init.d/passwall restart >/dev/null 2>&1; echo 0 >$D/xdown; }
+  fi
+else rm -f $D/tun_ok; fi
+# kill switch (default ON): armed at boot and whenever the tunnel is down, released only once the tunnel is verified
+if [ "$(uci -q get $P.ks)" != 0 ] && [ "$(uci -q get $G.enabled)" = 1 ]; then
+  if [ -f $D/tun_ok ]; then /usr/bin/wp-ks disarm
+  elif [ $bad = 1 ]; then /usr/bin/wp-ks arm; fi
+else /usr/bin/wp-ks disarm; fi

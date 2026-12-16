@@ -1,0 +1,44 @@
+#!/bin/sh
+# Passwall Pro kill switch + device blocking. Own nft tables (survive firewall/passwall reloads, nothing written to flash).
+# Kill switch (table wpks): while armed, LAN and guest -> outside forwarding is dropped (IPv4+IPv6). The router itself,
+#   the panel, DNS and the Passwall transparent proxy (redirected to the router) keep working.
+# Blocking (table wpblk): devices listed in /etc/passwallpro-blocked are dropped at the very first hook, so they are cut
+#   even when Passwall redirects their traffic to the router.
+T=wpks; D=/tmp/wp; BLF=/etc/passwallpro-blocked; mkdir -p $D
+arm(){ nft list table inet $T >/dev/null 2>&1 && return
+  nft -f - <<NFT && touch $D/ks_on
+table inet $T {
+  chain wpfwd {
+    type filter hook forward priority -10; policy accept;
+    iifname "br-lan" oifname != { "br-lan", "br-wpguest" } counter drop
+    ip saddr 192.168.77.0/24 counter drop
+  }
+}
+NFT
+}
+disarm(){ nft delete table inet $T >/dev/null 2>&1; rm -f $D/ks_on; }
+blk(){ nft delete table inet wpblk >/dev/null 2>&1
+  [ -s $BLF ] || return 0
+  set=$(grep -E '^([0-9a-f]{2}:){5}[0-9a-f]{2}$' $BLF | tr '\n' ',' | sed 's/,$//')
+  [ -n "$set" ] || return 0
+  nft -f - <<NFT
+table inet wpblk {
+  chain wppre {
+    type filter hook prerouting priority -300; policy accept;
+    ether saddr { $set } counter drop
+  }
+}
+NFT
+}
+case "$1" in
+  arm) command -v nft >/dev/null 2>&1 && arm;;
+  disarm) disarm;;
+  off) uci set passwallpro.main=main; uci set passwallpro.main.ks=0; uci commit passwallpro; disarm; echo "Kill switch is OFF (re-enable it from the panel: Filter -> Protection).";;   # emergency: disarm AND stop the collector from re-arming
+  blk) command -v nft >/dev/null 2>&1 && blk;;
+  unblk) nft delete table inet wpblk >/dev/null 2>&1;;
+  boot) # fail closed from the first second: stay armed until the collector confirms the tunnel works
+    uci -q get firewall.wp_ks >/dev/null && { uci -q delete firewall.wp_ks; uci commit firewall; }   # old (v1-v6) method
+    command -v nft >/dev/null 2>&1 && blk
+    [ "$(uci -q get passwallpro.main.ks)" != 0 ] && [ "$(uci -q get passwall.@global[0].enabled)" = 1 ] && command -v nft >/dev/null 2>&1 && arm;;
+esac
+exit 0

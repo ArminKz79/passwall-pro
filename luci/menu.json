@@ -1,0 +1,10 @@
+{
+	"admin/services/passwallpro": {
+		"title": "Passwall Pro",
+		"order": 59,
+		"action": {
+			"type": "view",
+			"path": "passwallpro/main"
+		}
+	}
+}
