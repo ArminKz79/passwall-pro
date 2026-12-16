@@ -1,0 +1,274 @@
+#!/bin/sh
+# Passwall Pro v1.1 installer / uninstaller (OpenWrt 24.10 = opkg, OpenWrt 25.12+ = apk).
+# Usage: sh install.sh        -> asks what to do
+#        sh install.sh 1      -> install      |  sh install.sh 2 -> remove completely
+REPO="https://raw.githubusercontent.com/ArminKz79/passwall-pro/main"
+IRURL="https://raw.githubusercontent.com/amirhosseinchoghaei/iran-iplist/main"
+IRD=/usr/share/passwallpro
+
+die(){ echo; echo "ERROR: $*"; echo "Installation stopped. Your settings backup is in /root (passwallpro-backup-*.tar.gz)."; exit 1; }
+warn(){ echo "WARNING: $*"; }
+free_kb(){ df -k "$1" 2>/dev/null | awk 'END{print $4+0}'; }
+mem_kb(){ awk '/^MemAvailable/{a=$2}/^MemFree/{f=$2}/^Buffers/{b=$2}/^Cached/{c=$2}END{print (a?a:f+b+c)+0}' /proc/meminfo; }
+# fetch URL DEST MINBYTES [MARKER]: download to a temp name, check size (and marker text), then move into place
+fetch(){ n=0
+  while [ $n -lt 3 ]; do n=$((n+1)); rm -f "$2.part"
+    if wget -qO "$2.part" "$1" 2>/dev/null && [ -s "$2.part" ] && [ "$(wc -c <"$2.part")" -ge "${3:-1}" ] && { [ -z "$4" ] || grep -q "$4" "$2.part"; }; then mv "$2.part" "$2"; return 0; fi
+    sleep 2
+  done; rm -f "$2.part"; return 1; }
+# ---- package manager abstraction: opkg (24.10 and older) or apk (25.12+) ----
+if command -v apk >/dev/null 2>&1 && [ ! -x /bin/opkg ] && ! command -v opkg >/dev/null 2>&1; then PM=apk
+elif command -v opkg >/dev/null 2>&1; then PM=opkg; else PM=; fi
+pm_has(){ if [ $PM = apk ]; then apk info -e "$1" >/dev/null 2>&1; else [ -f "/usr/lib/opkg/info/$1.control" ]; fi; }
+pm_add(){ if [ $PM = apk ]; then apk add "$@"; else opkg install "$@"; fi; }
+pm_del(){ if [ $PM = apk ]; then apk del "$@"; else opkg remove "$@"; fi; }
+# size (KB, installed) of a package from the package lists; empty if unknown
+pkg_kb(){
+  if [ $PM = apk ]; then
+    apk info -s "$1" 2>/dev/null | awk '/installed size:/{g=1;next} g&&NF{v=$1+0;u=$2; if(u~/^[Gg]/)v*=1048576; else if(u~/^[Mm]/)v*=1024; else if(u~/^[Kk]/)v=v; else v=v/1024; print int(v)+1; exit}'
+  else
+    cat /var/opkg-lists/* 2>/dev/null | awk -v p="$1" '$1=="Package:"{on=($2==p)} on&&$1=="Installed-Size:"{print int($2/1024)+1; exit}'
+  fi; }
+
+do_install() {
+echo "[0/6] Checks"
+[ "$(id -u)" = 0 ] || die "run as root"
+. /etc/openwrt_release
+grep -qs SNAPSHOT /etc/openwrt_release && die "SNAPSHOT builds are not supported."
+[ -n "$PM" ] || die "neither opkg nor apk found: this does not look like OpenWrt."
+command -v nft >/dev/null 2>&1 || warn "nft not found: the kill switch will not work (OpenWrt 24.10 normally has it)."
+RELEASE=${DISTRIB_RELEASE%.*}; ARCH=$DISTRIB_ARCH
+echo "OpenWrt $DISTRIB_RELEASE / $ARCH / package manager: $PM   storage free: $(free_kb /overlay) KB   RAM available: $(mem_kb) KB"
+wget -q -T8 -O /dev/null https://raw.githubusercontent.com/ArminKz79/passwall-pro/main/README.md 2>/dev/null || die "no internet (or GitHub is unreachable). Connect the router to the internet and try again."
+[ "$(free_kb /overlay)" -ge 3000 ] || die "less than 3 MB free flash. Free some space first (df -h /overlay)."
+# 1) download every panel file first: if anything is missing we stop before touching the system
+W=/tmp/wpdl; rm -rf $W; mkdir -p $W/cgi-bin
+fetch $REPO/www/index.html $W/index.html 20000 'Passwall Pro' || die "could not download www/index.html from $REPO (is the GitHub repo updated to v1.1?)"
+fetch $REPO/www/vazirmatn.woff2 $W/vazirmatn.woff2 10000 || die "could not download www/vazirmatn.woff2"
+fetch $REPO/www/cgi-bin/api $W/cgi-bin/api 5000 '^#!/bin/sh' || die "could not download www/cgi-bin/api"
+fetch $REPO/www/wp-collect $W/wp-collect 500 '^#!/bin/sh' || die "could not download www/wp-collect"
+fetch $REPO/www/wp-ks $W/wp-ks 500 '^#!/bin/sh' || die "could not download www/wp-ks"
+fetch $REPO/luci/menu.json $W/menu.json 20 || die "could not download luci/menu.json"
+fetch $REPO/luci/main.js $W/main.js 20 || die "could not download luci/main.js"
+for f in cgi-bin/api wp-collect wp-ks; do sh -n $W/$f || die "downloaded $f is damaged"; done
+echo "Panel files downloaded and verified."
+echo "Backing up current settings to /root/passwallpro-backup-$(date +%Y%m%d-%H%M).tar.gz"
+sysupgrade -b /root/passwallpro-backup-$(date +%Y%m%d-%H%M).tar.gz >/dev/null 2>&1 || warn "backup failed (continuing)"
+
+echo "[1/6] Passwall feeds"
+# Mirrors of the Passwall build repo (tried in order). Package signature checking is NEVER disabled.
+BASES="https://master.dl.sourceforge.net/project/openwrt-passwall-build https://ftp.iij.ad.jp/pub/sourceforge.jp/storage/g/o/op/openwrt-passwall-build"
+if [ $PM = opkg ]; then
+# 1a) public key: must download, look like a usign public key (comment line + "RW..." line), and be accepted by opkg-key
+KEYOK=0
+for B in $BASES; do
+  rm -f /tmp/passwall.pub
+  fetch $B/passwall.pub /tmp/passwall.pub 40 'untrusted comment' || { warn "key download failed from $B"; continue; }
+  [ "$(wc -c </tmp/passwall.pub)" -le 1000 ] && [ "$(sed -n 2p /tmp/passwall.pub | cut -c1-2)" = RW ] || { warn "file from $B is not a valid public key"; continue; }
+  opkg-key add /tmp/passwall.pub >/dev/null 2>&1 && { KEYOK=1; echo "Passwall signing key added (from $B)"; break; }
+  warn "opkg-key could not add the key from $B"
+done
+[ $KEYOK = 1 ] || die "could not download a valid passwall.pub from any mirror. Check the router's internet access (SourceForge may be blocked: use a VPN/hotspot for the install)."
+# 1b) feeds: pick a mirror whose feed (and signature file) is reachable, then require a clean signed 'opkg update'
+touch /etc/opkg/customfeeds.conf
+FEEDOK=0
+for B in $BASES; do
+  fetch $B/releases/packages-$RELEASE/$ARCH/passwall_luci/Packages.sig /tmp/wp.sig 40 || { warn "feed not reachable at $B"; continue; }
+  sed -i '/openwrt-passwall-build/d' /etc/opkg/customfeeds.conf   # keep any other custom feeds
+  for f in passwall_luci passwall_packages passwall2; do
+    echo "src/gz $f $B/releases/packages-$RELEASE/$ARCH/$f" >> /etc/opkg/customfeeds.conf
+  done
+  rm -f /var/opkg-lists/passwall_luci /var/opkg-lists/passwall_packages /var/opkg-lists/passwall2*
+  opkg update >/tmp/wp-update.log 2>&1; cat /tmp/wp-update.log
+  if grep -Eiq "signature check failed|bad signature" /tmp/wp-update.log; then warn "signature check failed for feeds from $B"; continue; fi
+  [ -s /var/opkg-lists/passwall_luci ] && [ -s /var/opkg-lists/passwall_packages ] && { FEEDOK=1; break; }
+  warn "feeds from $B could not be loaded"
+done
+rm -f /tmp/wp.sig
+else
+# apk (OpenWrt 25.12+): the repository key goes to /etc/apk/keys; --allow-untrusted is NEVER used
+KEYOK=0; mkdir -p /etc/apk/keys /etc/apk/repositories.d
+for B in $BASES; do
+  rm -f /tmp/passwall.apk.pub
+  fetch $B/apk.pub /tmp/passwall.apk.pub 40 'BEGIN PUBLIC KEY' || { warn "key download failed from $B"; continue; }
+  [ "$(wc -c </tmp/passwall.apk.pub)" -le 2000 ] || { warn "file from $B is not a valid public key"; continue; }
+  cp /tmp/passwall.apk.pub /etc/apk/keys/passwall.pub && { KEYOK=1; echo "Passwall signing key added (from $B)"; break; }
+done
+[ $KEYOK = 1 ] || die "could not download a valid apk.pub from any mirror. Check the router's internet access (SourceForge may be blocked: use a VPN/hotspot for the install)."
+touch /etc/apk/repositories.d/customfeeds.list
+FEEDOK=0
+for B in $BASES; do
+  fetch $B/releases/packages-$RELEASE/$ARCH/passwall_luci/packages.adb /tmp/wp.adb 40 || { warn "feed not reachable at $B"; continue; }
+  sed -i '/openwrt-passwall-build/d' /etc/apk/repositories.d/customfeeds.list   # keep any other custom feeds
+  for f in passwall_packages passwall_luci passwall2; do
+    echo "$B/releases/packages-$RELEASE/$ARCH/$f/packages.adb" >> /etc/apk/repositories.d/customfeeds.list
+  done
+  apk update >/tmp/wp-update.log 2>&1; cat /tmp/wp-update.log
+  if grep -Eiq "UNTRUSTED|bad signature|signature" /tmp/wp-update.log; then warn "signature check failed for feeds from $B"; continue; fi
+  grep -Eiq "^ERROR|unavailable|failed" /tmp/wp-update.log && { warn "feeds from $B could not be loaded"; continue; }
+  apk search -e luci-app-passwall 2>/dev/null | grep -q . && { FEEDOK=1; break; }
+  warn "feeds from $B could not be loaded"
+done
+rm -f /tmp/wp.adb
+fi
+[ $FEEDOK = 1 ] || die "Passwall feeds could not be loaded with a valid signature (check internet, DNS and the date: $(date)). If the clock is wrong, run: ntpd -q -p pool.ntp.org"
+# check space NOW (before touching dnsmasq or installing anything): Xray + LuCI app + dnsmasq-full + spare
+if [ ! -x /usr/bin/xray ]; then
+  NEED=$(pkg_kb xray-core); [ -n "$NEED" ] || NEED=40000
+  FREE=$(free_kb /overlay)
+  echo "Space check: xray-core ~$NEED KB + ~7000 KB for the other packages; storage free: $FREE KB"
+  [ "$FREE" -ge $((NEED + 7000)) ] || die "not enough storage (need about $(((NEED+7000)/1024)) MB, free: $((FREE/1024)) MB). Nothing was installed. Mount your USB/SD extroot first, then run the installer again."
+fi
+
+echo "[2/6] dnsmasq-full"
+# dnsmasq-full is required. DNS is down while dnsmasq is removed, so point the router at a public resolver meanwhile.
+if ! pm_has dnsmasq-full; then
+  printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' > /tmp/resolv.conf
+  pm_del dnsmasq
+  pm_add dnsmasq-full || pm_add dnsmasq-full
+  if ! pm_has dnsmasq-full; then
+    echo "dnsmasq-full could not be installed. Restoring dnsmasq."
+    pm_add dnsmasq || pm_add dnsmasq
+    /etc/init.d/dnsmasq restart >/dev/null 2>&1
+    die "dnsmasq-full could not be installed (original dnsmasq restored)."
+  fi
+  /etc/init.d/dnsmasq restart >/dev/null 2>&1
+fi
+
+echo "[3/6] Passwall + Xray"
+# required packages (nftables mode); the install stops if one of them fails
+for p in luci-app-passwall kmod-nft-socket kmod-nft-tproxy iw; do
+  pm_add $p || die "package $p could not be installed (probably no space left or no internet)."
+done
+[ -f /etc/init.d/passwall ] || die "Passwall install failed."
+pm_add luci-proto-relay >/dev/null 2>&1 || true   # optional; iptables packages are NOT installed (nftables mode, saves RAM and space)
+# Xray: installed on the normal storage only (your USB extroot counts). Never in RAM.
+if [ -x /usr/bin/xray ]; then echo "Xray already installed."
+else
+  NEED=$(pkg_kb xray-core); [ -n "$NEED" ] || NEED=40000
+  FREE=$(free_kb /overlay)
+  echo "xray-core needs about $NEED KB; storage free: $FREE KB"
+  [ "$FREE" -ge $((NEED + 2500)) ] || die "not enough storage for Xray (needs about $((NEED/1024)) MB + 3 MB spare, free: $((FREE/1024)) MB). Mount your USB extroot first, then run the installer again."
+  pm_add xray-core
+  [ -x /usr/bin/xray ] || { pm_del xray-core >/dev/null 2>&1; die "xray-core install failed (storage full or download error)."; }
+fi
+# keep RAM low: nothing extra is installed into /tmp, and the connection-tracking table is capped
+CM=$(cat /proc/sys/net/netfilter/nf_conntrack_max 2>/dev/null || echo 0)
+if [ "$CM" -gt 32768 ]; then
+  sed -i '/nf_conntrack_max/d' /etc/sysctl.conf; echo "net.netfilter.nf_conntrack_max=32768" >> /etc/sysctl.conf; sysctl -w net.netfilter.nf_conntrack_max=32768 >/dev/null 2>&1
+fi
+
+echo "[4/6] Iran direct lists"
+mkdir -p $IRD; R=/usr/share/passwall/rules; mkdir -p $R
+for f in ip host; do
+  if fetch $IRURL/direct_$f $IRD/iran_$f $([ $f = ip ] && echo 5000 || echo 100); then cp $IRD/iran_$f $R/direct_$f
+  else warn "could not download the Iran $f list (the old one is kept)"; [ -s $R/direct_$f ] && [ ! -s $IRD/iran_$f ] && cp $R/direct_$f $IRD/iran_$f; fi
+done
+G='passwall.@global[0]'; F='passwall.@global_forwarding[0]'
+uci set $G.tcp_proxy_mode=proxy; uci set $G.udp_proxy_mode=proxy; uci set $G.remote_dns=8.8.4.4
+uci set $G.dns_mode=udp; uci set $G.udp_node=tcp; uci set $G.chn_list=0; uci set $G.enabled=0; uci set $G.localhost_proxy=1
+uci set $F.tcp_no_redir_ports=disable; uci set $F.udp_no_redir_ports=disable; uci set $F.tcp_redir_ports='1:65535'; uci set $F.udp_redir_ports='1:65535'
+# Fragment and Mux stay OFF by default (set only if not configured yet, so re-installs keep your choice)
+X='passwall.@global_xray[0]'
+if uci -q get $X >/dev/null; then
+  for o in fragment mux; do [ -z "$(uci -q get $X.$o)" ] && uci set $X.$o=0; done
+fi
+uci commit passwall
+# allow these Iranian domains to resolve to private IPs (DNS rebind protection)
+for d in www.ebanksepah.ir my.irancell.ir; do uci -q del_list dhcp.@dnsmasq[0].rebind_domain=$d; uci add_list dhcp.@dnsmasq[0].rebind_domain=$d; done
+uci commit dhcp
+uci set system.@system[0].zonename='Asia/Tehran'; uci set system.@system[0].timezone='<+0330>-3:30'; uci commit system
+
+echo "[5/6] Panel files, settings, collector (cron, no daemon)"
+mkdir -p /www/passwallpro /www/cgi-bin
+cp $W/index.html /www/passwallpro/index.html
+cp $W/vazirmatn.woff2 /www/passwallpro/vazirmatn.woff2
+cp $W/cgi-bin/api /www/cgi-bin/passwallpro-api; chmod 755 /www/cgi-bin/passwallpro-api
+cp $W/wp-collect /usr/bin/wp-collect; chmod 755 /usr/bin/wp-collect
+cp $W/wp-ks /usr/bin/wp-ks; chmod 755 /usr/bin/wp-ks
+[ -f /etc/config/passwallpro ] || { touch /etc/config/passwallpro; uci set passwallpro.main=main; uci set passwallpro.main.wd=1; uci set passwallpro.main.ks=1; uci set passwallpro.main.ksv=2; uci commit passwallpro; }
+# kill switch is ON by default; switch existing installs from the old default (off) once
+[ "$(uci -q get passwallpro.main.ksv)" = 2 ] || { uci set passwallpro.main.ks=1; uci set passwallpro.main.ksv=2; uci commit passwallpro; }
+printf '#!/bin/sh /etc/rc.common\nSTART=19\nstart() { /usr/bin/wp-ks boot; }\nstop() { :; }\n' >/etc/init.d/wp-ks; chmod 755 /etc/init.d/wp-ks; /etc/init.d/wp-ks enable
+uci -q get firewall.wp_ks >/dev/null && { uci -q delete firewall.wp_ks; uci commit firewall; }
+# devices blocked from the old (v1-v7) firewall rules are moved to the new blocking list
+for s in $(uci -q show firewall | sed -n 's/^firewall\.\(wb_[0-9a-f]*\)=rule$/\1/p'); do
+  m=$(uci -q get firewall.$s.src_mac); [ -n "$m" ] && echo "$m" | tr 'A-F' 'a-f' >>/etc/passwallpro-blocked; uci -q delete firewall.$s
+done
+uci commit firewall; [ -s /etc/passwallpro-blocked ] && /usr/bin/wp-ks blk
+grep -q nf_conntrack_acct /etc/sysctl.conf || echo "net.netfilter.nf_conntrack_acct=1" >> /etc/sysctl.conf
+sysctl -w net.netfilter.nf_conntrack_acct=1 >/dev/null 2>&1
+grep -q wp-collect /etc/crontabs/root 2>/dev/null || echo "* * * * * /usr/bin/wp-collect" >> /etc/crontabs/root
+# older versions added an hourly drop_caches job; it only slows the router down, so remove it
+sed -i '/drop_caches/d' /etc/crontabs/root 2>/dev/null
+/etc/init.d/cron enable; /etc/init.d/cron restart
+
+echo "[6/6] Web panel (served by the system uhttpd, no extra process)"
+# remove the old separate uhttpd instance from earlier versions, if any
+uci -q delete uhttpd.wrt; uci commit uhttpd; rm -rf /www/wrtpanel
+/etc/init.d/uhttpd restart
+IP=$(uci get network.lan.ipaddr); IP=${IP%%/*}
+# LuCI menu entry: Services -> Passwall Pro (only if LuCI is installed)
+if [ -d /usr/share/luci ]; then
+  mkdir -p /usr/share/luci/menu.d /www/luci-static/resources/view/passwallpro
+  cp $W/menu.json /usr/share/luci/menu.d/luci-app-passwallpro.json
+  cp $W/main.js /www/luci-static/resources/view/passwallpro/main.js
+  rm -f /tmp/luci-indexcache*; rm -rf /tmp/luci-modulecache
+fi
+rm -rf $W
+echo
+echo "================ Done ================"
+echo "Panel : http://$IP/passwallpro/  (login: root + router password)"
+echo "Storage free: $(free_kb /overlay) KB | RAM available: $(mem_kb) KB"
+echo "Passwall is OFF now. Add your link in the panel (Filter -> Import), choose a node, then turn it on."
+echo "If you are ever locked out by the kill switch, run over SSH: /usr/bin/wp-ks off   (turns the kill switch off; turn it on again from the panel)"
+}
+
+do_uninstall() {
+echo "[1/4] Stopping collector and web panel"
+/usr/bin/wp-ks disarm 2>/dev/null; /usr/bin/wp-ks unblk 2>/dev/null; /etc/init.d/wp-ks disable 2>/dev/null; rm -f /etc/init.d/wp-ks /usr/bin/wp-ks
+sed -i '/wp-collect/d;/drop_caches/d' /etc/crontabs/root 2>/dev/null; /etc/init.d/cron restart >/dev/null 2>&1
+uci -q delete uhttpd.wrt; uci commit uhttpd; /etc/init.d/uhttpd restart >/dev/null 2>&1
+echo "[2/4] Removing settings created by the panel (guest WiFi, blocks, kill switch, subscriptions)"
+for s in $(uci -q show firewall | sed -n 's/^firewall\.\(wb_[0-9a-f]*\|wp_ks\|wpg_[a-z]*\)=.*/\1/p'); do uci -q delete firewall.$s; done
+for s in $(uci -q show passwall | sed -n "s/^passwall\.\(wd_[0-9a-f]*\|wp_guest\)=acl_rule$/\1/p; s/^passwall\.\([^.=]*\)\.remark='\(WRTPanel\|Passwall Pro\).*/\1/p"); do uci -q delete passwall.$s; done
+HAD_GUEST=$(uci -q get wireless.wp_guest)
+uci -q delete wireless.wp_guest; uci -q delete network.wpguest; uci -q delete dhcp.wpguest
+uci commit firewall; uci commit passwall; uci commit wireless; uci commit network; uci commit dhcp
+echo "[3/4] Removing files"
+rm -f /usr/share/luci/menu.d/luci-app-passwallpro.json; rm -rf /www/luci-static/resources/view/passwallpro; rm -f /tmp/luci-indexcache*; rm -rf /tmp/luci-modulecache
+rm -rf /www/passwallpro /www/wrtpanel /www/cgi-bin/passwallpro-api /usr/bin/wp-collect /tmp/wp /etc/config/passwallpro /usr/share/passwallpro /etc/passwallpro-custom.ip /etc/passwallpro-custom.host /etc/passwallpro-blocked
+sed -i '/nf_conntrack_acct/d;/nf_conntrack_max/d' /etc/sysctl.conf 2>/dev/null
+echo "[4/4] Reloading services"
+/etc/init.d/firewall reload >/dev/null 2>&1; /etc/init.d/dnsmasq reload >/dev/null 2>&1
+[ -n "$HAD_GUEST" ] && { ubus call network reload; wifi reload; } >/dev/null 2>&1
+[ -f /etc/init.d/passwall ] && /etc/init.d/passwall restart >/dev/null 2>&1
+echo "Passwall Pro removed completely."
+echo "Note: Passwall and Xray packages were kept (remove with: $([ "$PM" = apk ] && echo "apk del" || echo "opkg remove") luci-app-passwall xray-core)."
+echo "Note: if you turned IPv6 off from the panel, re-enable it in /etc/config/dhcp and network if needed."
+}
+
+CH="$1"
+while :; do
+  if [ -z "$CH" ]; then
+    echo "=============================="
+    echo "  Passwall Pro v1.1"
+    echo "=============================="
+    echo "1) Install Passwall Pro"
+    echo "2) Remove it completely"
+    printf "Choose 1 or 2: "
+    { read CH </dev/tty; } 2>/dev/null || read CH
+    ASKED=1
+  fi
+  case "$CH" in
+    1) do_install; break;;
+    2)
+      if [ -n "$ASKED" ]; then
+        printf "Everything will be removed. Type y to confirm: "
+        { read A </dev/tty; } 2>/dev/null || read A
+        case "$A" in y|Y) ;; *) echo "Cancelled."; exit 0;; esac
+      fi
+      do_uninstall; break;;
+    *) echo "Invalid choice."; CH=;;
+  esac
+done
