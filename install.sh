@@ -1,12 +1,12 @@
 #!/bin/sh
-# Passwall Pro v1.55 installer / uninstaller (OpenWrt 24.10 = opkg, OpenWrt 25.12+ = apk).
+# Passwall Pro v1.57 installer / uninstaller (OpenWrt 24.10 = opkg, OpenWrt 25.12+ = apk).
 # Usage: sh install.sh        -> asks what to do
 #        sh install.sh 1      -> install      |  sh install.sh 2 -> quick update (panel files only)
 #        sh install.sh 3      -> remove completely
 REPO="https://raw.githubusercontent.com/ArminKz79/passwall-pro/main"
 IRURL="https://raw.githubusercontent.com/amirhosseinchoghaei/iran-iplist/main"
 IRD=/usr/share/passwallpro
-VER=1.55
+VER=1.57
 VF=/etc/passwallpro-version
 clr(){ [ -t 1 ] && { clear 2>/dev/null || printf '\033[2J\033[H'; }; }
 is_inst(){ [ -f /www/passwallpro/index.html ] && [ -f /www/cgi-bin/passwallpro-api ]; }
@@ -42,7 +42,7 @@ dl_panel() {
 wget -q -T8 -O /dev/null https://raw.githubusercontent.com/ArminKz79/passwall-pro/main/README.md 2>/dev/null || die "no internet (or GitHub is unreachable). Connect the router to the internet and try again."
 # 1) download every panel file first: if anything is missing we stop before touching the system
 W=/tmp/wpdl; rm -rf $W; mkdir -p $W/cgi-bin
-fetch $REPO/www/index.html $W/index.html 20000 'Passwall Pro' || die "could not download www/index.html from $REPO (is the GitHub repo updated to v1.55?)"
+fetch $REPO/www/index.html $W/index.html 20000 'Passwall Pro' || die "could not download www/index.html from $REPO (is the GitHub repo updated to v1.57?)"
 fetch $REPO/www/vazirmatn.woff2 $W/vazirmatn.woff2 10000 || die "could not download www/vazirmatn.woff2"
 fetch $REPO/www/cgi-bin/api $W/cgi-bin/api 5000 '^#!/bin/sh' || die "could not download www/cgi-bin/api"
 fetch $REPO/www/wp-collect $W/wp-collect 500 '^#!/bin/sh' || die "could not download www/wp-collect"
@@ -94,6 +94,8 @@ dl_panel
 prog 50 "[2/3] Replacing panel files"
 put_panel
 fix_delay
+# v1.56+: default DNS is TCP (UDP DNS through the tunnel gives empty/poisoned answers for some sites); migrate once from older versions
+if [ "$OLD" != "$VER" ] && [ "$(uci -q get passwall.@global[0].dns_mode)" = udp ]; then uci set passwall.@global[0].dns_mode=tcp; uci set passwall.@global[0].remote_dns=8.8.8.8; uci commit passwall; /etc/init.d/passwall restart >/dev/null 2>&1; fi
 printf '#!/bin/sh /etc/rc.common\nSTART=19\nstart() { /usr/bin/wp-ks boot; }\nstop() { :; }\n' >/etc/init.d/wp-ks; chmod 755 /etc/init.d/wp-ks; /etc/init.d/wp-ks enable
 grep -q wp-collect /etc/crontabs/root 2>/dev/null || echo "* * * * * /usr/bin/wp-collect" >> /etc/crontabs/root
 sed -i '/drop_caches/d' /etc/crontabs/root 2>/dev/null
@@ -252,9 +254,9 @@ for f in ip host; do
 done
 G='passwall.@global[0]'; F='passwall.@global_forwarding[0]'
 uci set $G.tcp_proxy_mode=proxy; uci set $G.udp_proxy_mode=proxy; uci set $G.remote_dns=8.8.4.4
-uci set $G.dns_mode=udp; uci set $G.udp_node=tcp; uci set $G.chn_list=0; uci set $G.enabled=0; uci set $G.localhost_proxy=1
+uci set $G.dns_mode=tcp; uci set $G.udp_node=tcp; uci set $G.chn_list=0; uci set $G.enabled=0; uci set $G.localhost_proxy=1
 # default DNS + list settings (Passwall DNS and Mode tabs): ChinaDNS-NG shunt, direct DNS protocol Auto, Filter Mode = Requery DNS By UDP, Remote DNS 8.8.4.4 (Google), Filter Proxy Host IPv6 on; Direct List on, Proxy / Block / GFW lists off
-uci set $G.dns_shunt=chinadns-ng; uci -q delete $G.direct_dns_mode; uci set $G.dns_mode=udp; uci set $G.remote_dns=8.8.4.4; uci set $G.filter_proxy_ipv6=1
+uci set $G.dns_shunt=chinadns-ng; uci -q delete $G.direct_dns_mode; uci set $G.dns_mode=tcp; uci set $G.remote_dns=8.8.8.8; uci set $G.filter_proxy_ipv6=1
 uci set $G.use_direct_list=1; uci set $G.use_proxy_list=0; uci set $G.use_block_list=0; uci set $G.use_gfw_list=0
 uci set $F.tcp_no_redir_ports=disable; uci set $F.udp_no_redir_ports=disable; uci set $F.tcp_redir_ports='1:65535'; uci set $F.udp_redir_ports='1:65535'
 # Fragment, Mux and Noise stay OFF by default (set only if not configured yet, so re-installs keep your choice)

@@ -238,7 +238,7 @@ nping)
       t=$(curl -s -m 3 --connect-timeout 3 -o /dev/null -w '%{time_connect}' "telnet://$ad:$pt" 2>/dev/null|awk '$1>0{printf "%.0f",$1*1000}')
     fi
     if [ -z "$t" ] && command -v nc >/dev/null 2>&1; then   # last resort: plain TCP connect with nc
-      a=$(cut -d' ' -f1 /proc/uptime); if echo|timeout 3 nc -w 3 "$ad" "$pt" >/dev/null 2>&1; then b=$(cut -d' ' -f1 /proc/uptime); t=$(awk -v a=$a -v b=$b 'BEGIN{printf "%d",(b-a)*1000}'); fi
+      a=$(cut -d' ' -f1 /proc/uptime); if echo|timeout 3 nc "$ad" "$pt" >/dev/null 2>&1; then b=$(cut -d' ' -f1 /proc/uptime); t=$(awk -v a=$a -v b=$b 'BEGIN{printf "%d",(b-a)*1000}'); fi
     fi
     case "$t" in ""|*[!0-9.]*) ;; *) tcp=$(awk -v t="$t" 'BEGIN{printf "%d",t+0.5}'); [ "$tcp" -gt 0 ] || tcp=1;; esac
   fi
@@ -487,7 +487,7 @@ diag)
   r(){ printf '%s{"k":"%s","ok":%s,"d":"%s"}' "$s" "$1" "$2" "$3"; s=,; }
   printf '['; s=
   set -- $(ping1 ${RH:-127.0.0.1}); [ "$2" -lt 100 ] && r modem 1 "$1ms" || r modem 0 "no reply"
-  nslookup example.com 127.0.0.1 2>/dev/null|awk '/^Name:/{f=1}f&&/^Address/{o=1}END{exit !o}' && r dns 1 ok || r dns 0 fail
+  nslookup example.com 127.0.0.1 2>/dev/null|awk '/^Name:/{f=1}f&&/^Address/&&$NF!~/^10\.10\./{o=1}END{exit !o}' && r dns 1 ok || r dns 0 fail
   set -- $(ping1 $NH); [ "$2" -lt 100 ] && r nat 1 "$1ms" || r nat 0 "no reply"
   set -- $(ping1 $EH); [ "$2" -lt 100 ] && r ext 1 "$1ms" || r ext 0 "no reply"
   pidof xray >/dev/null && r tunnel 1 running || r tunnel 0 stopped
@@ -519,8 +519,8 @@ dnsall)
   case "$u" in https://*) case "$u" in *[!0-9a-zA-Z.:/_?=%-]*) echo '{"err":"bad"}';exit;; esac;; *) echo '{"err":"bad"}';exit;; esac
   now(){ cut -d' ' -f1 /proc/uptime; }
   ms(){ awk -v a="$1" -v b="$2" -v s="$3" 'BEGIN{m=(b-a-s)*1000; if(m<1)m=1; printf "%d",m}'; }
-  ( a=$(now); if timeout 6 nslookup example.com "$ip" 2>/dev/null|awk '/^Name:/{f=1}f&&/^Address/{o=1}END{exit !o}'; then echo "$(ms $a $(now) 0) 1"; else echo "0 0"; fi >$D/dt_udp ) >/dev/null 2>&1 &
-  ( a=$(now); n=$( (printf '\000\035\022\064\001\000\000\001\000\000\000\000\000\000\007example\003com\000\000\001\000\001'; sleep 1) | timeout 6 nc -w3 "$ip" 53 2>/dev/null | wc -c); if [ "${n:-0}" -ge 20 ]; then echo "$(ms $a $(now) 1) 1"; else echo "0 0"; fi >$D/dt_tcp ) >/dev/null 2>&1 &
+  ( a=$(now); if timeout 6 nslookup example.com "$ip" 2>/dev/null|awk '/^Name:/{f=1}f&&/^Address/&&$NF!~/^10\.10\./{o=1}END{exit !o}'; then echo "$(ms $a $(now) 0) 1"; else echo "0 0"; fi >$D/dt_udp ) >/dev/null 2>&1 &
+  ( a=$(now); n=$( (printf '\000\035\022\064\001\000\000\001\000\000\000\000\000\000\007example\003com\000\000\001\000\001'; sleep 1) | timeout 6 nc "$ip" 53 2>/dev/null | wc -c); if [ "${n:-0}" -ge 20 ]; then echo "$(ms $a $(now) 1) 1"; else echo "0 0"; fi >$D/dt_tcp ) >/dev/null 2>&1 &
   ( a=$(now); n=$(timeout 8 wget -q -T6 --header="Accept: application/dns-message" -O - "$u?dns=AAABAAABAAAAAAAAB2V4YW1wbGUDY29tAAABAAE" 2>/dev/null | wc -c); if [ "${n:-0}" -ge 20 ]; then echo "$(ms $a $(now) 0) 1"; else echo "0 0"; fi >$D/dt_doh ) >/dev/null 2>&1 &
   wait
   printf '['; s=
@@ -532,8 +532,8 @@ dnsping)
   case "$p" in udp|tcp) case "$sv" in ""|*[!0-9a-zA-Z.:_-]*) bad;; esac;; doh) case "$sv" in https://*) case "$sv" in *[!0-9a-zA-Z.:/_?=%-]*) bad;; esac;; *) bad;; esac;; *) bad;; esac
   a=$(cut -d' ' -f1 /proc/uptime); r=0; sl=0
   case "$p" in
-    udp) timeout 6 nslookup example.com "$sv" 2>/dev/null|awk '/^Name:/{f=1}f&&/^Address/{o=1}END{exit !o}' && r=1;;
-    tcp) sl=1; n=$( (printf '\000\035\022\064\001\000\000\001\000\000\000\000\000\000\007example\003com\000\000\001\000\001'; sleep 1) | timeout 6 nc -w3 "$sv" 53 2>/dev/null | wc -c); [ "${n:-0}" -ge 20 ] && r=1;;
+    udp) timeout 6 nslookup example.com "$sv" 2>/dev/null|awk '/^Name:/{f=1}f&&/^Address/&&$NF!~/^10\.10\./{o=1}END{exit !o}' && r=1;;
+    tcp) sl=1; n=$( (printf '\000\035\022\064\001\000\000\001\000\000\000\000\000\000\007example\003com\000\000\001\000\001'; sleep 1) | timeout 6 nc "$sv" 53 2>/dev/null | wc -c); [ "${n:-0}" -ge 20 ] && r=1;;
     doh) n=$(timeout 8 wget -q -T6 --header="Accept: application/dns-message" -O - "$sv?dns=AAABAAABAAAAAAAAB2V4YW1wbGUDY29tAAABAAE" 2>/dev/null | wc -c); [ "${n:-0}" -ge 20 ] && r=1;;
   esac
   b=$(cut -d' ' -f1 /proc/uptime)
