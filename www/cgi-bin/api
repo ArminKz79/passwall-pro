@@ -430,13 +430,24 @@ site)
   VON=0; [ "$(uci -q get $G.enabled)" = 1 ] && VON=1
   SP=$(uci -q get $G.tcp_node_socks_port); SP=${SP:-1070}
   pr(){ case "$1" in 10.*|192.168.*|172.1[6-9].*|172.2*|172.3[01].*|127.*|"") return 0;; esac; return 1; }
-  hc(){ curl -o /dev/null -I -sL --connect-timeout 3 -m 5 --max-redirs 3 $1 -w '%{http_code} %{time_total} %{remote_ip}' "$2" 2>/dev/null; }
-  c=000; ip=
-  if [ $VON = 1 ]; then o=$(hc "-x socks5h://127.0.0.1:$SP" "$u"); set -- $o; c=${1:-000}; t=${2:-0}; [ "$c" != 000 ] && ip=socks; fi
+  hc(){ curl -o /dev/null -I -sL --connect-timeout 3 -m 5 --max-redirs 3 $1 -w '%{http_code} %{time_starttransfer} %{remote_ip}' "$2" 2>/dev/null; }
+  c=000; ip=; via=0; tried=
+  if [ $VON = 1 ]; then
+    # Passwall keeps the address of its global SOCKS server in a cache variable; also try the configured port, the last working one and any local port owned by xray
+    SK=$(cat /tmp/etc/passwall_tmp/var/GLOBAL_TCP_SOCKS_server /tmp/etc/passwall/var/GLOBAL_TCP_SOCKS_server 2>/dev/null|head -n1)
+    XP=$(netstat -lntp 2>/dev/null|awk '$4 ~ /^127\.0\.0\.1:/ && /xray/{print $4}'|head -n 4)
+    for sv in $(cat $D/socks 2>/dev/null) $SK 127.0.0.1:$SP $XP; do
+      echo "$sv"|grep -qE '^127\.0\.0\.1:[0-9]+$' || continue
+      case " $tried " in *" $sv "*) continue;; esac; tried="$tried $sv"
+      o=$(hc "-x socks5h://$sv" "$u"); set -- $o; c=${1:-000}; t=${2:-0}
+      if [ "$c" != 000 ]; then ip=socks; echo "$sv" >$D/socks; break; fi
+    done
+    [ "$c" = 000 ] && via=1
+  fi
   if [ "$c" = 000 ]; then o=$(hc "" "$u"); set -- $o; c=${1:-000}; t=${2:-0}; ip=${3:-}; fi
   pr "$ip" && c=000
   case "$c" in *[!0-9]*) c=000;; esac
-  if [ "$c" != 000 ] && [ "$c" -lt 500 ]; then echo "{\"k\":\"$k\",\"ms\":$(awk -v t=$t 'BEGIN{v=t*1000+0.5;if(v<1)v=1;printf "%d",v}'),\"ok\":1}"; else echo "{\"k\":\"$k\",\"ms\":0,\"ok\":0}"; fi;;
+  if [ "$c" != 000 ] && [ "$c" -lt 500 ]; then echo "{\"k\":\"$k\",\"ms\":$(awk -v t=$t 'BEGIN{v=t*1000+0.5;if(v<1)v=1;printf "%d",v}'),\"ok\":1,\"d\":$via}"; else echo "{\"k\":\"$k\",\"ms\":0,\"ok\":0}"; fi;;
 diag)
   RH=$(uci -q get network.lan.ipaddr); RH=${RH%%/*}
   EH=$(uci -q get $P.ext_host); EH=${EH:-1.1.1.1}; NH=$(uci -q get $P.nat_host); NH=${NH:-185.51.200.2}
