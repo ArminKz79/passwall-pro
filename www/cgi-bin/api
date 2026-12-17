@@ -73,6 +73,11 @@ mgsubs(){ sh_=$(uci -q show passwall); case "$sh_" in *"remark='Passwall Pro Sub
     for n in $(printf '%s\n' "$sh_"|sed -n "s/^passwall\.\([^.=]*\)\.group='$old'$/\1/p"); do uci set passwall.$n.group=$new; done
     uci set passwall.$s.remark=$new
   done; uci commit passwall; }
+# subid: the subscription entry of a tab. The panel sends its id (and its name "r" as a second way to find it): an unnamed entry shows up as @subscribe_list[N], and an id that went stale is found again by name
+subid(){ i=$(q id); r=$(q r); case "$i" in ""|*[!]0-9a-zA-Z_@[]*) i=;; esac
+  [ -n "$i" ] && [ "$(uci -q get passwall.$i)" = subscribe_list ] && { echo "$i"; return 0; }
+  case "$r" in ""|*[!0-9a-zA-Z_\ -]*) return 1;; esac
+  for i in $(uci -q show passwall|sed -n "s/^passwall\.\([^.=]*\)\.remark='$r'$/\1/p"); do [ "$(uci -q get passwall.$i)" = subscribe_list ] && { echo "$i"; return 0; }; done; return 1; }
 # the entry for links / pasted configs is called "Default" (older versions: "Passwall Pro Links"); rename it together with the configs inside it
 mglinks(){ sh_=$(uci -q show passwall); case "$sh_" in *"='Passwall Pro Links'"*) ;; *) return 0;; esac
   for n in $(printf '%s\n' "$sh_"|sed -n "s/^passwall\.\([^.=]*\)\.group='Passwall Pro Links'$/\1/p"); do uci set passwall.$n.group=Default; done
@@ -148,23 +153,22 @@ nodes)
      for(i=1;i<=m;i++){u=su[sl[i]];rem=(index(u,"http://")==2||index(u,"https://")==2)&&!index(u,"/passwallpro/l-");printf "%s{\"id\":\"%s\",\"r\":\"%s\",\"nm\":\"%s\",\"u\":%d}",(i>1?",":""),sl[i],sr[sl[i]],nmv[sl[i]],rem?1:0};print "]}"}';;
 subname)
   # display name of a subscription tab (the Passwall entry itself is never renamed, so Passwall keeps recognising its configs)
-  id=$(q id); case "$id" in ""|*[!0-9a-zA-Z_]*) echo '{"err":"bad"}';exit;; esac
-  [ "$(uci -q get passwall.$id)" = subscribe_list ] || { echo '{"err":"bad"}';exit; }
+  id=$(subid) || { echo '{"err":"bad"}';exit; }
   v=$(q v|tr -d '\000-\037"\\'|sed 's/^ *//;s/ *$//')
   [ ${#v} -le 120 ] || { echo '{"err":"bad"}';exit; }
   uci set $P=main
-  if [ -n "$v" ]; then uci set $P.n_$id="$v"; else uci -q delete $P.n_$id; fi
+  k=$(printf %s "$id"|tr -c "0-9a-zA-Z_" _)
+  if [ -n "$v" ]; then uci set $P.n_$k="$v"; else uci -q delete $P.n_$k; fi
   uci commit passwallpro; ok;;
 delsub)
   # delete a subscription tab: its Passwall subscription entry, the configs that belong to it and its display name (if the active config was inside, another one is selected)
-  id=$(q id); case "$id" in ""|*[!0-9a-zA-Z_]*) echo '{"err":"bad"}';exit;; esac
-  [ "$(uci -q get passwall.$id)" = subscribe_list ] || { echo '{"err":"bad"}';exit; }
+  id=$(subid) || { echo '{"err":"notfound"}';exit; }
   rm_=$(uci -q get passwall.$id.remark)
   if [ -n "$rm_" ]; then
     for n in $(uci -q show passwall|awk -v g="$rm_" -v q="'" '/^passwall\.[^.=]+=nodes$/{split($0,a,/[.=]/);isn[a[2]]=1;next}/^passwall\.[^.=]+\.group=/{split($0,a,/[.=]/);v=substr($0,index($0,"=")+1);if(substr(v,1,1)==q)v=substr(v,2,length(v)-2);gr[a[2]]=v}END{for(k in gr)if(isn[k]&&gr[k]==g)print k}'); do uci delete passwall.$n; done
   fi
   uci delete passwall.$id; uci commit passwall; curfix
-  uci -q delete $P.n_$id; uci commit passwallpro; rm -f $D/si-$id
+  k=$(printf %s "$id"|tr -c "0-9a-zA-Z_" _); uci -q delete $P.n_$k; uci commit passwallpro; rm -f $D/si-$k
   printf '{"cur":"%s","en":%s}\n' "$(cur)" "$(bit "$(uci -q get $G.enabled)")";;
 subupd)
   # refresh the subscription link of one tab (or of every remote subscription when the Default tab is open) in the background
