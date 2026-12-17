@@ -8,8 +8,9 @@ echo $$ >$L/pid; trap 'rm -rf $L' EXIT
  P=passwallpro.main; G='passwall.@global[0]'
 ping1(){ ping -c2 -W1 -q "$1" 2>/dev/null|awk '/packet loss/{for(i=1;i<=NF;i++)if($i~/%/)l=$i+0}/min\/avg\/max/{split($4,a,"/");m=a[2]}END{printf "%d %d",m+0.5,(l==""?100:l)}'; }
 EH=$(uci -q get $P.ext_host); EH=${EH:-1.1.1.1}; NH=$(uci -q get $P.nat_host); NH=${NH:-185.51.200.2}
-set -- $(ip route|awk '/^default/{print $3;exit}'); gw=$1
-set -- $(ping1 ${gw:-127.0.0.1}); gm=$1; gl=$2
+# router = the router's own LAN address
+RH=$(uci -q get network.lan.ipaddr); RH=${RH%%/*}
+set -- $(ping1 ${RH:-127.0.0.1}); gm=$1; gl=$2
 set -- $(ping1 $NH); nm=$1; nl=$2
 set -- $(ping1 $EH); em=$1; el=$2
 echo "$em $el $nm $nl $gm $gl" >$D/last
@@ -20,7 +21,9 @@ swnode(){
   cur=$(uci -q get $G.tcp_node); ids=
   for i in $(uci -q show passwall|sed -n 's/^passwall\.\([^.=]*\)=nodes$/\1/p'); do
     [ "$(uci -q get passwall.$i.type)" = Xray ] || continue
-    case "$(uci -q get passwall.$i.protocol)" in ""|_*) ;; *) ids="$ids $i";; esac
+    case "$(uci -q get passwall.$i.protocol)" in ""|_*) continue;; esac
+    case "$(uci -q get passwall.$i.remarks)" in *[0-9]GB*|*[0-9]\ GB*|*[0-9]MB*|*[0-9]\ MB*|*اعتبار*|*xpire*|*emaining*|*⌛*) continue;; esac   # traffic/expiry info entries are not nodes
+    ids="$ids $i"
   done
   set -- $ids; tried=$(cat $D/swn 2>/dev/null || echo 0)
   mx=$#; [ $mx -gt 5 ] && mx=5

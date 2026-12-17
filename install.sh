@@ -1,13 +1,21 @@
 #!/bin/sh
-# Passwall Pro v1.4 installer / uninstaller (OpenWrt 24.10 = opkg, OpenWrt 25.12+ = apk).
+# Passwall Pro v1.14 installer / uninstaller (OpenWrt 24.10 = opkg, OpenWrt 25.12+ = apk).
 # Usage: sh install.sh        -> asks what to do
-#        sh install.sh 1      -> install      |  sh install.sh 2 -> remove completely
+#        sh install.sh 1      -> install      |  sh install.sh 2 -> quick update (panel files only)
+#        sh install.sh 3      -> remove completely
 REPO="https://raw.githubusercontent.com/ArminKz79/passwall-pro/main"
 IRURL="https://raw.githubusercontent.com/amirhosseinchoghaei/iran-iplist/main"
 IRD=/usr/share/passwallpro
+VER=1.14
+VF=/etc/passwallpro-version
+clr(){ [ -t 1 ] && { clear 2>/dev/null || printf '\033[2J\033[H'; }; }
+is_inst(){ [ -f /www/passwallpro/index.html ] && [ -f /www/cgi-bin/passwallpro-api ]; }
 
-die(){ echo; echo "ERROR: $*"; echo "Installation stopped. Your settings backup is in /root (passwallpro-backup-*.tar.gz)."; exit 1; }
+die(){ echo; echo "ERROR: $*"; echo "Installation stopped."; exit 1; }
 warn(){ echo "WARNING: $*"; }
+# progress: prog <percent> <text>  ->  [######----------------]  30%  text
+prog(){ _n=$(( $1 / 5 )); _b=; _i=0; while [ $_i -lt 20 ]; do if [ $_i -lt $_n ]; then _b="$_b#"; else _b="$_b-"; fi; _i=$((_i+1)); done
+  echo; echo "[$_b] $1%  $2"; }
 free_kb(){ df -k "$1" 2>/dev/null | awk 'END{print $4+0}'; }
 mem_kb(){ awk '/^MemAvailable/{a=$2}/^MemFree/{f=$2}/^Buffers/{b=$2}/^Cached/{c=$2}END{print (a?a:f+b+c)+0}' /proc/meminfo; }
 # fetch URL DEST MINBYTES [MARKER]: download to a temp name, check size (and marker text), then move into place
@@ -30,8 +38,65 @@ pkg_kb(){
     cat /var/opkg-lists/* 2>/dev/null | awk -v p="$1" '$1=="Package:"{on=($2==p)} on&&$1=="Installed-Size:"{print int($2/1024)+1; exit}'
   fi; }
 
+dl_panel() {
+wget -q -T8 -O /dev/null https://raw.githubusercontent.com/ArminKz79/passwall-pro/main/README.md 2>/dev/null || die "no internet (or GitHub is unreachable). Connect the router to the internet and try again."
+# 1) download every panel file first: if anything is missing we stop before touching the system
+W=/tmp/wpdl; rm -rf $W; mkdir -p $W/cgi-bin
+fetch $REPO/www/index.html $W/index.html 20000 'Passwall Pro' || die "could not download www/index.html from $REPO (is the GitHub repo updated to v1.14?)"
+fetch $REPO/www/vazirmatn.woff2 $W/vazirmatn.woff2 10000 || die "could not download www/vazirmatn.woff2"
+fetch $REPO/www/cgi-bin/api $W/cgi-bin/api 5000 '^#!/bin/sh' || die "could not download www/cgi-bin/api"
+fetch $REPO/www/wp-collect $W/wp-collect 500 '^#!/bin/sh' || die "could not download www/wp-collect"
+fetch $REPO/www/wp-ks $W/wp-ks 500 '^#!/bin/sh' || die "could not download www/wp-ks"
+fetch $REPO/www/wp-speed $W/wp-speed 500 '^#!/bin/sh' || die "could not download www/wp-speed"
+fetch $REPO/luci/menu.json $W/menu.json 20 || die "could not download luci/menu.json"
+fetch $REPO/luci/main.js $W/main.js 20 || die "could not download luci/main.js"
+for f in cgi-bin/api wp-collect wp-ks wp-speed; do sh -n $W/$f || die "downloaded $f is damaged"; done
+echo "Panel files downloaded and verified."
+}
+put_panel() {
+mkdir -p /www/passwallpro /www/cgi-bin
+cp $W/index.html /www/passwallpro/index.html
+cp $W/vazirmatn.woff2 /www/passwallpro/vazirmatn.woff2
+cp $W/cgi-bin/api /www/cgi-bin/passwallpro-api; chmod 755 /www/cgi-bin/passwallpro-api
+cp $W/wp-collect /usr/bin/wp-collect; chmod 755 /usr/bin/wp-collect
+cp $W/wp-ks /usr/bin/wp-ks; chmod 755 /usr/bin/wp-ks
+cp $W/wp-speed /usr/bin/wp-speed; chmod 755 /usr/bin/wp-speed
+}
+put_luci() {
+# LuCI menu entry: Services -> Passwall Pro (only if LuCI is installed)
+if [ -d /usr/share/luci ]; then
+  mkdir -p /usr/share/luci/menu.d /www/luci-static/resources/view/passwallpro
+  cp $W/menu.json /usr/share/luci/menu.d/luci-app-passwallpro.json
+  cp $W/main.js /www/luci-static/resources/view/passwallpro/main.js
+  rm -f /tmp/luci-indexcache*; rm -rf /tmp/luci-modulecache
+fi
+}
+do_update() {
+echo "Quick update: panel files only (Passwall, Xray and your settings are not touched)"
+[ "$(id -u)" = 0 ] || die "run as root"
+is_inst || die "Passwall Pro is not installed. Choose 1 (Install) first."
+OLD=$(cat $VF 2>/dev/null); [ -n "$OLD" ] || OLD="older version"
+prog 10 "[1/3] Downloading the latest panel files"
+dl_panel
+prog 50 "[2/3] Replacing panel files"
+put_panel
+printf '#!/bin/sh /etc/rc.common\nSTART=19\nstart() { /usr/bin/wp-ks boot; }\nstop() { :; }\n' >/etc/init.d/wp-ks; chmod 755 /etc/init.d/wp-ks; /etc/init.d/wp-ks enable
+grep -q wp-collect /etc/crontabs/root 2>/dev/null || echo "* * * * * /usr/bin/wp-collect" >> /etc/crontabs/root
+sed -i '/drop_caches/d' /etc/crontabs/root 2>/dev/null
+grep -q nf_conntrack_acct /etc/sysctl.conf || echo "net.netfilter.nf_conntrack_acct=1" >> /etc/sysctl.conf
+sysctl -w net.netfilter.nf_conntrack_acct=1 >/dev/null 2>&1
+prog 85 "[3/3] Restarting the panel"
+put_luci
+/etc/init.d/cron restart >/dev/null 2>&1; /etc/init.d/uhttpd restart >/dev/null 2>&1
+rm -rf $W; echo "$VER" >$VF
+IP=$(uci get network.lan.ipaddr 2>/dev/null); IP=${IP%%/*}
+prog 100 "Done"
+echo "Updated: $OLD -> v$VER"
+echo "Panel : http://$IP/passwallpro/  (refresh the page with Ctrl+F5)"
+}
+
 do_install() {
-echo "[0/6] Checks"
+prog 0 "[0/6] Checks"
 [ "$(id -u)" = 0 ] || die "run as root"
 . /etc/openwrt_release
 grep -qs SNAPSHOT /etc/openwrt_release && die "SNAPSHOT builds are not supported."
@@ -39,23 +104,10 @@ grep -qs SNAPSHOT /etc/openwrt_release && die "SNAPSHOT builds are not supported
 command -v nft >/dev/null 2>&1 || warn "nft not found: the kill switch will not work (OpenWrt 24.10 normally has it)."
 RELEASE=${DISTRIB_RELEASE%.*}; ARCH=$DISTRIB_ARCH
 echo "OpenWrt $DISTRIB_RELEASE / $ARCH / package manager: $PM   storage free: $(free_kb /overlay) KB   RAM available: $(mem_kb) KB"
-wget -q -T8 -O /dev/null https://raw.githubusercontent.com/ArminKz79/passwall-pro/main/README.md 2>/dev/null || die "no internet (or GitHub is unreachable). Connect the router to the internet and try again."
 [ "$(free_kb /overlay)" -ge 3000 ] || die "less than 3 MB free flash. Free some space first (df -h /overlay)."
-# 1) download every panel file first: if anything is missing we stop before touching the system
-W=/tmp/wpdl; rm -rf $W; mkdir -p $W/cgi-bin
-fetch $REPO/www/index.html $W/index.html 20000 'Passwall Pro' || die "could not download www/index.html from $REPO (is the GitHub repo updated to v1.4?)"
-fetch $REPO/www/vazirmatn.woff2 $W/vazirmatn.woff2 10000 || die "could not download www/vazirmatn.woff2"
-fetch $REPO/www/cgi-bin/api $W/cgi-bin/api 5000 '^#!/bin/sh' || die "could not download www/cgi-bin/api"
-fetch $REPO/www/wp-collect $W/wp-collect 500 '^#!/bin/sh' || die "could not download www/wp-collect"
-fetch $REPO/www/wp-ks $W/wp-ks 500 '^#!/bin/sh' || die "could not download www/wp-ks"
-fetch $REPO/luci/menu.json $W/menu.json 20 || die "could not download luci/menu.json"
-fetch $REPO/luci/main.js $W/main.js 20 || die "could not download luci/main.js"
-for f in cgi-bin/api wp-collect wp-ks; do sh -n $W/$f || die "downloaded $f is damaged"; done
-echo "Panel files downloaded and verified."
-echo "Backing up current settings to /root/passwallpro-backup-$(date +%Y%m%d-%H%M).tar.gz"
-sysupgrade -b /root/passwallpro-backup-$(date +%Y%m%d-%H%M).tar.gz >/dev/null 2>&1 || warn "backup failed (continuing)"
+dl_panel
 
-echo "[1/6] Passwall feeds"
+prog 8 "[1/6] Passwall feeds"
 # Mirrors of the Passwall build repo (tried in order). Package signature checking is NEVER disabled.
 BASES="https://master.dl.sourceforge.net/project/openwrt-passwall-build https://ftp.iij.ad.jp/pub/sourceforge.jp/storage/g/o/op/openwrt-passwall-build"
 if [ $PM = opkg ]; then
@@ -120,7 +172,7 @@ if [ ! -x /usr/bin/xray ]; then
   [ "$FREE" -ge $((NEED + 7000)) ] || die "not enough storage (need about $(((NEED+7000)/1024)) MB, free: $((FREE/1024)) MB). Nothing was installed. Mount your USB/SD extroot first, then run the installer again."
 fi
 
-echo "[2/6] dnsmasq-full"
+prog 22 "[2/6] dnsmasq-full"
 # dnsmasq-full is required. DNS is down while dnsmasq is removed, so point the router at a public resolver meanwhile.
 if ! pm_has dnsmasq-full; then
   printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' > /tmp/resolv.conf
@@ -135,7 +187,7 @@ if ! pm_has dnsmasq-full; then
   /etc/init.d/dnsmasq restart >/dev/null 2>&1
 fi
 
-echo "[3/6] Passwall + Xray"
+prog 35 "[3/6] Passwall + Xray (luci-app-passwall and dependencies)"
 # required packages (nftables mode); the install stops if one of them fails
 for p in luci-app-passwall kmod-nft-socket kmod-nft-tproxy iw; do
   pm_add $p || die "package $p could not be installed (probably no space left or no internet)."
@@ -161,6 +213,7 @@ if [ -f /etc/config/firewall ] && command -v uci >/dev/null 2>&1; then
     echo "Firewall: no WAN zone, so Input/Output/Forward and the lan zone were set to accept (old file: /root/firewall.before-passwallpro)."
   fi
 fi
+prog 60 "[3/6] Xray core (largest download, please wait)"
 # Xray: installed on the normal storage only (your USB extroot counts). Never in RAM.
 if [ -x /usr/bin/xray ]; then echo "Xray already installed."
 else
@@ -177,7 +230,7 @@ if [ "$CM" -gt 32768 ]; then
   sed -i '/nf_conntrack_max/d' /etc/sysctl.conf; echo "net.netfilter.nf_conntrack_max=32768" >> /etc/sysctl.conf; sysctl -w net.netfilter.nf_conntrack_max=32768 >/dev/null 2>&1
 fi
 
-echo "[4/6] Iran direct lists"
+prog 82 "[4/6] Iran direct lists"
 mkdir -p $IRD; R=/usr/share/passwall/rules; mkdir -p $R
 for f in ip host; do
   if fetch $IRURL/direct_$f $IRD/iran_$f $([ $f = ip ] && echo 5000 || echo 100); then cp $IRD/iran_$f $R/direct_$f
@@ -198,13 +251,8 @@ for d in www.ebanksepah.ir my.irancell.ir; do uci -q del_list dhcp.@dnsmasq[0].r
 uci commit dhcp
 uci set system.@system[0].zonename='Asia/Tehran'; uci set system.@system[0].timezone='<+0330>-3:30'; uci commit system
 
-echo "[5/6] Panel files, settings, collector (cron, no daemon)"
-mkdir -p /www/passwallpro /www/cgi-bin
-cp $W/index.html /www/passwallpro/index.html
-cp $W/vazirmatn.woff2 /www/passwallpro/vazirmatn.woff2
-cp $W/cgi-bin/api /www/cgi-bin/passwallpro-api; chmod 755 /www/cgi-bin/passwallpro-api
-cp $W/wp-collect /usr/bin/wp-collect; chmod 755 /usr/bin/wp-collect
-cp $W/wp-ks /usr/bin/wp-ks; chmod 755 /usr/bin/wp-ks
+prog 90 "[5/6] Panel files, settings, collector (cron, no daemon)"
+put_panel
 [ -f /etc/config/passwallpro ] || { touch /etc/config/passwallpro; uci set passwallpro.main=main; uci set passwallpro.main.wd=1; uci set passwallpro.main.ks=1; uci set passwallpro.main.ksv=2; uci commit passwallpro; }
 # kill switch is ON by default; switch existing installs from the old default (off) once
 [ "$(uci -q get passwallpro.main.ksv)" = 2 ] || { uci set passwallpro.main.ks=1; uci set passwallpro.main.ksv=2; uci commit passwallpro; }
@@ -222,20 +270,16 @@ grep -q wp-collect /etc/crontabs/root 2>/dev/null || echo "* * * * * /usr/bin/wp
 sed -i '/drop_caches/d' /etc/crontabs/root 2>/dev/null
 /etc/init.d/cron enable; /etc/init.d/cron restart
 
-echo "[6/6] Web panel (served by the system uhttpd, no extra process)"
+prog 96 "[6/6] Web panel (served by the system uhttpd, no extra process)"
 # remove the old separate uhttpd instance from earlier versions, if any
 uci -q delete uhttpd.wrt; uci commit uhttpd; rm -rf /www/wrtpanel
 /etc/init.d/uhttpd restart
 IP=$(uci get network.lan.ipaddr); IP=${IP%%/*}
-# LuCI menu entry: Services -> Passwall Pro (only if LuCI is installed)
-if [ -d /usr/share/luci ]; then
-  mkdir -p /usr/share/luci/menu.d /www/luci-static/resources/view/passwallpro
-  cp $W/menu.json /usr/share/luci/menu.d/luci-app-passwallpro.json
-  cp $W/main.js /www/luci-static/resources/view/passwallpro/main.js
-  rm -f /tmp/luci-indexcache*; rm -rf /tmp/luci-modulecache
-fi
+put_luci
 rm -rf $W
 echo
+echo "$VER" >$VF
+prog 100 "Done"
 echo "================ Done ================"
 echo "Panel : http://$IP/passwallpro/  (login: root + router password)"
 echo "Storage free: $(free_kb /overlay) KB | RAM available: $(mem_kb) KB"
@@ -249,14 +293,14 @@ echo "[1/4] Stopping collector and web panel"
 sed -i '/wp-collect/d;/drop_caches/d' /etc/crontabs/root 2>/dev/null; /etc/init.d/cron restart >/dev/null 2>&1
 uci -q delete uhttpd.wrt; uci commit uhttpd; /etc/init.d/uhttpd restart >/dev/null 2>&1
 echo "[2/4] Removing settings created by the panel (guest WiFi, blocks, kill switch, subscriptions)"
-for s in $(uci -q show firewall | sed -n 's/^firewall\.\(wb_[0-9a-f]*\|wp_ks\|wpg_[a-z]*\)=.*/\1/p'); do uci -q delete firewall.$s; done
+for s in $(uci -q show firewall | sed -n 's/^firewall\.\(wb_[0-9a-f]*\|wp_ks\|wpg_[a-z]*\|wp_wan[a-z]*\)=.*/\1/p'); do uci -q delete firewall.$s; done
 for s in $(uci -q show passwall | sed -n "s/^passwall\.\(wd_[0-9a-f]*\|wp_guest\)=acl_rule$/\1/p; s/^passwall\.\([^.=]*\)\.remark='\(WRTPanel\|Passwall Pro\).*/\1/p"); do uci -q delete passwall.$s; done
 HAD_GUEST=$(uci -q get wireless.wp_guest)$(uci -q get wireless.wp_sta)
 uci -q delete wireless.wp_guest; uci -q delete wireless.wp_sta; uci -q delete network.wwan; uci -q delete network.wpguest; uci -q delete dhcp.wpguest
 uci commit firewall; uci commit passwall; uci commit wireless; uci commit network; uci commit dhcp
 echo "[3/4] Removing files"
 rm -f /usr/share/luci/menu.d/luci-app-passwallpro.json; rm -rf /www/luci-static/resources/view/passwallpro; rm -f /tmp/luci-indexcache*; rm -rf /tmp/luci-modulecache
-rm -rf /www/passwallpro /www/wrtpanel /www/cgi-bin/passwallpro-api /usr/bin/wp-collect /tmp/wp /etc/config/passwallpro /usr/share/passwallpro /etc/passwallpro-custom.ip /etc/passwallpro-custom.host /etc/passwallpro-blocked /etc/passwallpro-jcfg
+rm -rf /www/passwallpro /www/wrtpanel /www/cgi-bin/passwallpro-api /usr/bin/wp-collect /usr/bin/wp-speed /etc/passwallpro-version /tmp/wp /etc/config/passwallpro /usr/share/passwallpro /etc/passwallpro-custom.ip /etc/passwallpro-custom.host /etc/passwallpro-blocked /etc/passwallpro-jcfg /etc/passwallpro-links
 sed -i '/nf_conntrack_acct/d;/nf_conntrack_max/d' /etc/sysctl.conf 2>/dev/null
 echo "[4/4] Reloading services"
 /etc/init.d/firewall reload >/dev/null 2>&1; /etc/init.d/dnsmasq reload >/dev/null 2>&1
@@ -270,24 +314,29 @@ echo "Note: if you turned IPv6 off from the panel, re-enable it in /etc/config/d
 CH="$1"
 while :; do
   if [ -z "$CH" ]; then
+    clr
     echo "=============================="
-    echo "  Passwall Pro v1.4"
+    echo "  Passwall Pro v$VER"
     echo "=============================="
+    if is_inst; then echo "  Installed: v$(cat $VF 2>/dev/null || echo '?')"; echo; fi
     echo "1) Install Passwall Pro"
-    echo "2) Remove it completely"
-    printf "Choose 1 or 2: "
-    { read CH </dev/tty; } 2>/dev/null || read CH
+    is_inst && echo "2) Update (quick, keeps your settings)"
+    echo "3) Remove it completely"
+    if is_inst; then printf "Choose 1, 2 or 3: "; else printf "Choose 1 or 3: "; fi
+    { read CH </dev/tty; } 2>/dev/null || read CH || exit 1
     ASKED=1
   fi
   case "$CH" in
-    1) do_install; break;;
-    2)
+    1) clr; do_install; break;;
+    2) is_inst || { echo "Passwall Pro is not installed yet. Choose 1."; CH=; sleep 2; continue; }
+       clr; do_update; break;;
+    3)
       if [ -n "$ASKED" ]; then
         printf "Everything will be removed. Type y to confirm: "
         { read A </dev/tty; } 2>/dev/null || read A
         case "$A" in y|Y) ;; *) echo "Cancelled."; exit 0;; esac
       fi
-      do_uninstall; break;;
-    *) echo "Invalid choice."; CH=;;
+      clr; do_uninstall; break;;
+    *) echo "Invalid choice."; CH=; sleep 1;;
   esac
 done
