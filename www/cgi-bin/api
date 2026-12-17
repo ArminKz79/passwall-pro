@@ -423,31 +423,41 @@ quality)
   n=12; [ "$(q r)" = 6h ] && n=72; [ "$(q r)" = 24h ] && n=288; [ "$(q r)" = week ] && n=2016
   tail -n $n $D/hist 2>/dev/null|awk 'BEGIN{printf "["}{printf "%s[%s,%s,%s,%s,%s]",s,$1,$2,$3,$4,$5;s=","}END{print "]"}';;
 site)
-  # "HTTP request latency" exactly like Passwall's own connection test (luci passwall connect_status), ONE service per call, started by a click:
-  #   curl -I -sL --connect-timeout 3 -w '%{http_code}:%{time_total}'  and  time_total (DNS + connect + TLS + answer) shown in ms.
-  # VPN on: through Xray's local SOCKS port with remote DNS (socks5h); VPN off: direct (filtered sites then fail, which is the truth).
+  # "HTTP request latency" like Passwall's own connection test (luci connect_status), ONE service per call, started by a click.
   k=$(q k); case "$k" in g) u=https://www.google.com/generate_204;; cf) u=https://www.cloudflare.com/;; ig) u=https://www.instagram.com/;; tg) u=https://telegram.org/;; yt) u=https://www.youtube.com/generate_204;; gh) u=https://www.github.com;; *) echo '{"err":"bad"}';exit;; esac
   VON=0; [ "$(uci -q get $G.enabled)" = 1 ] && VON=1
-  SP=$(uci -q get $G.tcp_node_socks_port); SP=${SP:-1070}
   pr(){ case "$1" in 10.*|192.168.*|172.1[6-9].*|172.2*|172.3[01].*|127.*|"") return 0;; esac; return 1; }
-  hc(){ curl -o /dev/null -I -sL --connect-timeout 3 -m 5 --max-redirs 3 $1 -w '%{http_code} %{time_starttransfer} %{remote_ip}' "$2" 2>/dev/null; }
-  c=000; ip=; via=0; tried=
-  if [ $VON = 1 ]; then
-    # Passwall keeps the address of its global SOCKS server in a cache variable; also try the configured port, the last working one and any local port owned by xray
+  # same flags as Passwall (-skL, time_starttransfer); no --max-redirs / -m so a slow answer is not cut earlier than in Passwall
+  hc(){ curl -o /dev/null -I -skL --connect-timeout 3 -m 6 $1 -w '%{http_code} %{time_starttransfer} %{remote_ip}' "$2" 2>/dev/null; }
+  # Passwall (luci connect_status): the SOCKS server of the global node is used ONLY when "localhost_proxy" is 0 and the cache variable exists;
+  # otherwise plain curl, which Passwall's own router-side redirect already sends through the tunnel. Doing the same keeps both numbers comparable.
+  LP=$(uci -q get $G.localhost_proxy); LP=${LP:-1}
+  px=; via=0
+  if [ $VON = 1 ] && [ "$LP" = 0 ]; then
     SK=$(cat /tmp/etc/passwall_tmp/var/GLOBAL_TCP_SOCKS_server /tmp/etc/passwall/var/GLOBAL_TCP_SOCKS_server 2>/dev/null|head -n1)
-    XP=$(netstat -lntp 2>/dev/null|awk '$4 ~ /^127\.0\.0\.1:/ && /xray/{print $4}'|head -n 4)
-    for sv in $(cat $D/socks 2>/dev/null) $SK 127.0.0.1:$SP $XP; do
+    XP=$(netstat -lntp 2>/dev/null|awk '$4 ~ /^127\.0\.0\.1:/ && /xray|sing-box|hysteria/{print $4}'|head -n 4)
+    tried=
+    for sv in $SK $(cat $D/socks 2>/dev/null) $XP; do
       echo "$sv"|grep -qE '^127\.0\.0\.1:[0-9]+$' || continue
       case " $tried " in *" $sv "*) continue;; esac; tried="$tried $sv"
-      o=$(hc "-x socks5h://$sv" "$u"); set -- $o; c=${1:-000}; t=${2:-0}
-      if [ "$c" != 000 ]; then ip=socks; echo "$sv" >$D/socks; break; fi
+      o=$(hc "-x socks5h://$sv" "$u"); set -- $o
+      if [ "${1:-000}" != 000 ]; then px="-x socks5h://$sv"; echo "$sv" >$D/socks; break; fi
     done
-    [ "$c" = 000 ] && via=1
+    [ -z "$px" ] && via=1
   fi
-  if [ "$c" = 000 ]; then o=$(hc "" "$u"); set -- $o; c=${1:-000}; t=${2:-0}; ip=${3:-}; fi
-  pr "$ip" && c=000
-  case "$c" in *[!0-9]*) c=000;; esac
-  if [ "$c" != 000 ] && [ "$c" -lt 500 ]; then echo "{\"k\":\"$k\",\"ms\":$(awk -v t=$t 'BEGIN{v=t*1000+0.5;if(v<1)v=1;printf "%d",v}'),\"ok\":1,\"d\":$via}"; else echo "{\"k\":\"$k\",\"ms\":0,\"ok\":0}"; fi;;
+  # the first request pays for DNS resolution and for opening the outbound connection of the proxy (cold start, can be 500+ ms);
+  # Passwall's page has usually warmed both, so measure up to two requests and show the faster successful one
+  best=; ip=; c=000
+  for try in 1 2; do
+    o=$(hc "$px" "$u"); set -- $o; c1=${1:-000}; t1=${2:-0}; ip1=${3:-}
+    pr "$ip1" && c1=000
+    case "$c1" in *[!0-9]*) c1=000;; esac
+    if [ "$c1" != 000 ] && [ "$c1" -lt 500 ]; then
+      c=$c1; ip=$ip1
+      best=$(awk -v a="$best" -v b="$t1" 'BEGIN{if(a==""||b+0<a+0)print b;else print a}')
+    fi
+  done
+  if [ -n "$best" ]; then echo "{\"k\":\"$k\",\"ms\":$(awk -v t=$best 'BEGIN{v=t*1000+0.5;if(v<1)v=1;printf "%d",v}'),\"ok\":1,\"d\":$via}"; else echo "{\"k\":\"$k\",\"ms\":0,\"ok\":0}"; fi;;
 diag)
   RH=$(uci -q get network.lan.ipaddr); RH=${RH%%/*}
   EH=$(uci -q get $P.ext_host); EH=${EH:-1.1.1.1}; NH=$(uci -q get $P.nat_host); NH=${NH:-185.51.200.2}
