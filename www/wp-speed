@@ -51,12 +51,21 @@ st run download
 a=$(now); rm -f $T/d.*
 for n in 1 2 3 4; do ( curl -s $CK -m $W -o /dev/null -w '%{size_download}\n' "$DLU" >$T/d.$n 2>/dev/null ) & done; wait
 b=$(now); DL=$(cat $T/d.* 2>/dev/null|awk -v a=$a -v b=$b '{n+=$1}END{s=b-a; printf "%.1f",(s>0?n*8/s/1e6:0)}')
-# 5) upload: 3 parallel streams posting 1 MB blocks for $W seconds (block file lives in RAM, deleted afterwards)
+# 5) upload: 3 parallel streams posting 512 KB blocks for $W seconds (block file lives in RAM, deleted afterwards)
 st run upload
-head -c 1048576 /dev/urandom >$T/blk 2>/dev/null
-a=$(now); rm -f $T/u.*; end=$(awk -v a=$a -v w=$W 'BEGIN{print a+w}')
-for n in 1 2 3; do ( while awk -v c=$(now) -v e=$end 'BEGIN{exit !(c<e)}'; do curl -s $CK -m $W -o /dev/null -w '%{size_upload} %{http_code}\n' -H 'Content-Type: application/octet-stream' --data-binary @$T/blk "$UPU" 2>/dev/null; done >$T/u.$n ) & done; wait
-b=$(now); UL=$(cat $T/u.* 2>/dev/null|awk -v a=$a -v b=$b '$2==200{n+=$1}END{s=b-a; printf "%.1f",(s>0?n*8/s/1e6:0)}')
+head -c 524288 /dev/urandom >$T/blk 2>/dev/null
+# the upload speed is the number of bytes really sent / time, whatever the server answers (Cloudflare answers differently from Ookla; the data is thrown away either way)
+UH=; [ $MODE = cf ] && UH='-H Origin:https://speed.cloudflare.com -e https://speed.cloudflare.com/'
+upl(){   # $1 = upload URL: 3 parallel streams posting 512 KB blocks for $W seconds
+  a=$(now); rm -f $T/u.*; end=$(awk -v a=$a -v w=$W 'BEGIN{print a+w}')
+  for n in 1 2 3; do ( while awk -v c=$(now) -v e=$end 'BEGIN{exit !(c<e)}'; do curl -s $CK -m $W -o /dev/null -w '%{size_upload} %{http_code}\n' $UH -H 'Expect:' -H 'Content-Type: application/octet-stream' --data-binary @$T/blk "$1" 2>/dev/null; done >$T/u.$n ) & done; wait
+  b=$(now); UL=$(cat $T/u.* 2>/dev/null|awk -v a=$a -v b=$b '$2!="000"&&$2!=""{n+=$1}END{s=b-a; printf "%.1f",(s>0?n*8/s/1e6:0)}')
+}
+upl "$UPU"
+# nothing got through: try the other service once (Cloudflare <-> the Speedtest.net server)
+if ! awk -v u="$UL" 'BEGIN{exit !(u>0)}'; then
+  if [ $MODE = cf ]; then UH=; upl "$UPU"; else UH='-H Origin:https://speed.cloudflare.com -e https://speed.cloudflare.com/'; upl "https://speed.cloudflare.com/__up"; fi
+fi
 awk -v d="$DL" 'BEGIN{exit !(d>0)}' || fail xfer
 rm -rf $T
 st done end

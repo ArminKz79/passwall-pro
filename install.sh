@@ -1,12 +1,12 @@
 #!/bin/sh
-# Passwall Pro v1.18 installer / uninstaller (OpenWrt 24.10 = opkg, OpenWrt 25.12+ = apk).
+# Passwall Pro v1.22 installer / uninstaller (OpenWrt 24.10 = opkg, OpenWrt 25.12+ = apk).
 # Usage: sh install.sh        -> asks what to do
 #        sh install.sh 1      -> install      |  sh install.sh 2 -> quick update (panel files only)
 #        sh install.sh 3      -> remove completely
 REPO="https://raw.githubusercontent.com/ArminKz79/passwall-pro/main"
 IRURL="https://raw.githubusercontent.com/amirhosseinchoghaei/iran-iplist/main"
 IRD=/usr/share/passwallpro
-VER=1.18
+VER=1.22
 VF=/etc/passwallpro-version
 clr(){ [ -t 1 ] && { clear 2>/dev/null || printf '\033[2J\033[H'; }; }
 is_inst(){ [ -f /www/passwallpro/index.html ] && [ -f /www/cgi-bin/passwallpro-api ]; }
@@ -42,7 +42,7 @@ dl_panel() {
 wget -q -T8 -O /dev/null https://raw.githubusercontent.com/ArminKz79/passwall-pro/main/README.md 2>/dev/null || die "no internet (or GitHub is unreachable). Connect the router to the internet and try again."
 # 1) download every panel file first: if anything is missing we stop before touching the system
 W=/tmp/wpdl; rm -rf $W; mkdir -p $W/cgi-bin
-fetch $REPO/www/index.html $W/index.html 20000 'Passwall Pro' || die "could not download www/index.html from $REPO (is the GitHub repo updated to v1.18?)"
+fetch $REPO/www/index.html $W/index.html 20000 'Passwall Pro' || die "could not download www/index.html from $REPO (is the GitHub repo updated to v1.22?)"
 fetch $REPO/www/vazirmatn.woff2 $W/vazirmatn.woff2 10000 || die "could not download www/vazirmatn.woff2"
 fetch $REPO/www/cgi-bin/api $W/cgi-bin/api 5000 '^#!/bin/sh' || die "could not download www/cgi-bin/api"
 fetch $REPO/www/wp-collect $W/wp-collect 500 '^#!/bin/sh' || die "could not download www/wp-collect"
@@ -71,6 +71,14 @@ if [ -d /usr/share/luci ]; then
   rm -f /tmp/luci-indexcache*; rm -rf /tmp/luci-modulecache
 fi
 }
+# Passwall boot delay: the default 60 s start delay is cut to 1 s (a value you changed yourself is kept)
+fix_delay() {
+D='passwall.@global_delay[0]'
+if uci -q get $D >/dev/null; then
+  case "$(uci -q get $D.start_delay)" in ""|60) uci set $D.start_delay=1; uci commit passwall;; esac
+fi
+}
+
 do_update() {
 echo "Quick update: panel files only (Passwall, Xray and your settings are not touched)"
 [ "$(id -u)" = 0 ] || die "run as root"
@@ -80,6 +88,7 @@ prog 10 "[1/3] Downloading the latest panel files"
 dl_panel
 prog 50 "[2/3] Replacing panel files"
 put_panel
+fix_delay
 printf '#!/bin/sh /etc/rc.common\nSTART=19\nstart() { /usr/bin/wp-ks boot; }\nstop() { :; }\n' >/etc/init.d/wp-ks; chmod 755 /etc/init.d/wp-ks; /etc/init.d/wp-ks enable
 grep -q wp-collect /etc/crontabs/root 2>/dev/null || echo "* * * * * /usr/bin/wp-collect" >> /etc/crontabs/root
 sed -i '/drop_caches/d' /etc/crontabs/root 2>/dev/null
@@ -245,6 +254,7 @@ X='passwall.@global_xray[0]'
 if uci -q get $X >/dev/null; then
   for o in fragment mux noise; do [ -z "$(uci -q get $X.$o)" ] && uci set $X.$o=0; done
 fi
+fix_delay
 uci commit passwall
 # allow these Iranian domains to resolve to private IPs (DNS rebind protection)
 for d in www.ebanksepah.ir my.irancell.ir; do uci -q del_list dhcp.@dnsmasq[0].rebind_domain=$d; uci add_list dhcp.@dnsmasq[0].rebind_domain=$d; done

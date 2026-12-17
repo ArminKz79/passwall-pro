@@ -83,6 +83,10 @@ toggle)
   uci set $G.enabled=$v; uci commit passwall
   if [ $v = 1 ]; then rst; else /usr/bin/wp-ks disarm; bgs '/etc/init.d/passwall stop; sync; echo 3 >/proc/sys/vm/drop_caches'; fi; ok;;
 nodes)
+  # subscription entries added through LuCI or by older versions can be unnamed ("@subscribe_list[0]"); the panel needs a real name to delete / rename / update them, so they get one
+  while uci -q show passwall|grep -q '^passwall\.@subscribe_list\['; do
+    nm=wpsub$(tr -dc 'a-f0-9' </dev/urandom|head -c 8); uci rename "passwall.@subscribe_list[0]=$nm" 2>/dev/null || break
+  done; uci commit passwall
   { uci -q show passwall; uci -q show passwallpro.main|sed 's/^passwallpro\.main\./pwp./'; }|awk -v q="'" -v cur="$(uci -q get $G.tcp_node)" '
    function unq(v,  i){if(substr(v,1,1)==q)v=substr(v,2,length(v)-2);while((i=index(v,q "\\" q q))>0)v=substr(v,1,i-1) q substr(v,i+4);gsub(/\\/,"\\\\",v);gsub(/"/,"\\\"",v);return v}
    /^passwall\.[^.=]+=nodes$/{split($0,a,/[.=]/);o[++n]=a[2];next}
@@ -357,7 +361,7 @@ speed)
   g(){ sed -n "s/^$1=//p" $D/speed 2>/dev/null|head -n1; }
   printf '{"st":"%s","phase":"%s","srv":"%s","ping":%s,"jit":%s,"dl":%s,"ul":%s}\n' "$(g st)" "$(g phase)" "$(g srv|esc)" "$(g ping|grep -E '^[0-9.]+$'||echo 0)" "$(g jit|grep -E '^[0-9.]+$'||echo 0)" "$(g dl|grep -E '^[0-9.]+$'||echo 0)" "$(g ul|grep -E '^[0-9.]+$'||echo 0)";;
 quality)
-  n=72; [ "$(q r)" = 24h ] && n=288; [ "$(q r)" = week ] && n=2016
+  n=12; [ "$(q r)" = 6h ] && n=72; [ "$(q r)" = 24h ] && n=288; [ "$(q r)" = week ] && n=2016
   tail -n $n $D/hist 2>/dev/null|awk 'BEGIN{printf "["}{printf "%s[%s,%s,%s,%s,%s]",s,$1,$2,$3,$4,$5;s=","}END{print "]"}';;
 sites)
   # Real reachability, not ICMP: ICMP passes even for filtered sites. We time a HTTPS request (time to first byte) and require a real answer.
