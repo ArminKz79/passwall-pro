@@ -258,9 +258,9 @@ setnode)
   if [ -n "$ln" ]; then
     j(){ jsonfilter -s "$ln" -e "@.$1" 2>/dev/null; }
     pk=$(j pk); len=$(j len); iv=$(j iv); ms=$(j ms); mc=$(j mc); xc=$(j xc)
-    fapply "f=$(bit "$(j f)")&pk=${pk:-tlshello}&len=${len:-100-200}&iv=${iv:-10-20}&ms=${ms:-100-200}&m=$(bit "$(j m)")&mc=${mc:--1}&ne=$(bit "$(j ne)")${xc:+&xc=$xc}" 1
+    fapply "f=$(bit "$(j f)")&pk=${pk:-1-1}&len=${len:-140-150}&iv=${iv:-1}&ms=${ms:-256}&m=$(bit "$(j m)")&mc=${mc:--1}&ne=$(bit "$(j ne)")${xc:+&xc=$xc}" 1
   else
-    fapply "f=0&pk=tlshello&len=100-200&iv=10-20&ms=100-200&m=0&mc=-1&ne=0" 0
+    fapply "f=0&pk=1-1&len=140-150&iv=1&ms=256&m=0&mc=-1&ne=0" 0
   fi
   # the selection must really be stored in Passwall (written again in case anything touched it meanwhile), otherwise report an error
   [ "$(uci -q get $G.node)" = "$id" ] && [ "$(uci -q get $G.tcp_node)" = "$id" ] || { setn $id; uci commit passwall; }
@@ -546,7 +546,11 @@ fragset)
   XCS=0; psup xudp_concurrency && XCS=1; NSP=0; psup noise && NSP=1
   MS=$(msname); T=$(fsec); NEWF=0; grep -rqs fragment_lengths /usr/lib/lua/luci/passwall /usr/share/passwall /usr/lib/lua/luci/model/cbi/passwall 2>/dev/null && NEWF=1
   if [ "$(q src)" = cfg ]; then :; else uci set $P=main; uci set $P.cf=0; uci commit passwallpro; fi
-  [ -n "$T" ] || T=$(uci -q show passwall|sed -n "s/^passwall\.\([^.=]*\)\.type='Xray'$/\1/p")
+  [ -n "$T" ] || T=$(uci -q show passwall|sed -n "s/^passwall\.\([^.=]*\)\.type='\?[Xx]ray'\?$/\1/p")
+  # any real node (it has a protocol) when the type is spelled differently
+  [ -n "$T" ] || T=$(uci -q show passwall|sed -n "s/^passwall\.\([^.=]*\)\.protocol=.*/\1/p"|head -n 50)
+  # last resort: Passwall's global Xray section does not exist yet, so create it (the fragment / mux / noise options of Passwall's "Xray Settings" live there)
+  [ -n "$T" ] || { T=$(uci add passwall global_xray 2>/dev/null); uci commit passwall; }
   FL=" $(uci -q show passwall|sed -n "s/^passwall\.\([^.=]*\)\.flow='.\+'$/\1/p"|tr '\n' ' ')"; n=0
   for id in $T; do n=$((n+1)); X=passwall.$id
     echo "set $X.fragment=$f"; echo "set $X.fragment_packets=$pk"
@@ -555,6 +559,8 @@ fragset)
     case "$FL" in *" $id "*) echo "set $X.mux=0";; *) echo "set $X.mux=$m"; echo "set $X.mux_concurrency=$mc"; [ $XCS = 1 ] && echo "set $X.xudp_concurrency=$xc";; esac
     [ $NSP = 1 ] && echo "set $X.noise=$ne"
   done|uci -q batch
+  # the loop above runs inside a pipe (subshell), so its counter is lost: count the sections here
+  set -- $T; n=$#
   uci commit passwall; [ "$(q norst)" = 1 ] || rst; echo "{\"n\":$n}";;
 ir)
   mkdir -p $IRD; for t in ip host; do [ -s $IRD/iran_$t ] || { [ -s $R/direct_$t ] && iron && cp $R/direct_$t $IRD/iran_$t; }; done; cn(){ [ -s "$1" ] && wc -l <"$1" || echo 0; }
