@@ -422,27 +422,21 @@ speed)
 quality)
   n=12; [ "$(q r)" = 6h ] && n=72; [ "$(q r)" = 24h ] && n=288; [ "$(q r)" = week ] && n=2016
   tail -n $n $D/hist 2>/dev/null|awk 'BEGIN{printf "["}{printf "%s[%s,%s,%s,%s,%s]",s,$1,$2,$3,$4,$5;s=","}END{print "]"}';;
-sites)
-  # "HTTP request latency" exactly like Passwall's own connection test (luci passwall connect_status):
+site)
+  # "HTTP request latency" exactly like Passwall's own connection test (luci passwall connect_status), ONE service per call, started by a click:
   #   curl -I -sL --connect-timeout 3 -w '%{http_code}:%{time_total}'  and  time_total (DNS + connect + TLS + answer) shown in ms.
-  # VPN on: the request goes through Xray's local SOCKS port with remote DNS (socks5h), VPN off: direct (filtered sites then fail, which is the truth).
-  # The sites are measured ONE AFTER ANOTHER, not at once: on a small router five parallel TLS handshakes slow each other down
-  # (that made every site show 2000+ ms instead of the real ~200 ms).
+  # VPN on: through Xray's local SOCKS port with remote DNS (socks5h); VPN off: direct (filtered sites then fail, which is the truth).
+  k=$(q k); case "$k" in g) u=https://www.google.com/generate_204;; cf) u=https://www.cloudflare.com/;; ig) u=https://www.instagram.com/;; tg) u=https://telegram.org/;; yt) u=https://www.youtube.com/generate_204;; gh) u=https://www.github.com;; *) echo '{"err":"bad"}';exit;; esac
   VON=0; [ "$(uci -q get $G.enabled)" = 1 ] && VON=1
   SP=$(uci -q get $G.tcp_node_socks_port); SP=${SP:-1070}
   pr(){ case "$1" in 10.*|192.168.*|172.1[6-9].*|172.2*|172.3[01].*|127.*|"") return 0;; esac; return 1; }
   hc(){ curl -o /dev/null -I -sL --connect-timeout 3 -m 5 --max-redirs 3 $1 -w '%{http_code} %{time_total} %{remote_ip}' "$2" 2>/dev/null; }
-  for e in g:https://www.google.com/generate_204 cf:https://www.cloudflare.com/ ig:https://www.instagram.com/ tg:https://telegram.org/ yt:https://www.youtube.com/generate_204 gh:https://www.github.com; do
-    k=${e%%:*}; u=${e#*:}; o=; ip=
-    if [ $VON = 1 ]; then o=$(hc "-x socks5h://127.0.0.1:$SP" "$u"); set -- $o; c=${1:-000}; [ "$c" != 000 ] && ip=socks; fi
-    if [ $VON != 1 ] || [ "${c:-000}" = 000 ]; then o=$(hc "" "$u"); set -- $o; c=${1:-000}; ip=${3:-}; fi
-    set -- $o; c=${1:-000}; t=${2:-0}
-    pr "$ip" && c=000
-    case "$c" in *[!0-9]*) c=000;; esac
-    if [ "$c" != 000 ] && [ "$c" -lt 500 ]; then echo "$(awk -v t=$t 'BEGIN{v=t*1000+0.5;if(v<1)v=1;printf "%d",v}') 1" >$D/st_$k; else echo "0 0" >$D/st_$k; fi
-  done
-  printf '['; s=
-  for k in g cf ig tg yt gh; do read -r m o <$D/st_$k 2>/dev/null; printf '%s{"k":"%s","ms":%s,"ok":%s}' "$s" $k ${m:-0} ${o:-0}; s=,; done; echo ']';;
+  c=000; ip=
+  if [ $VON = 1 ]; then o=$(hc "-x socks5h://127.0.0.1:$SP" "$u"); set -- $o; c=${1:-000}; t=${2:-0}; [ "$c" != 000 ] && ip=socks; fi
+  if [ "$c" = 000 ]; then o=$(hc "" "$u"); set -- $o; c=${1:-000}; t=${2:-0}; ip=${3:-}; fi
+  pr "$ip" && c=000
+  case "$c" in *[!0-9]*) c=000;; esac
+  if [ "$c" != 000 ] && [ "$c" -lt 500 ]; then echo "{\"k\":\"$k\",\"ms\":$(awk -v t=$t 'BEGIN{v=t*1000+0.5;if(v<1)v=1;printf "%d",v}'),\"ok\":1}"; else echo "{\"k\":\"$k\",\"ms\":0,\"ok\":0}"; fi;;
 diag)
   RH=$(uci -q get network.lan.ipaddr); RH=${RH%%/*}
   EH=$(uci -q get $P.ext_host); EH=${EH:-1.1.1.1}; NH=$(uci -q get $P.nat_host); NH=${NH:-185.51.200.2}
