@@ -51,10 +51,13 @@ psup(){ grep -rqs "$1" /usr/lib/lua/luci/passwall /usr/share/passwall /usr/lib/l
 msname(){ n=$(uci -q show passwall|sed -n 's/^passwall\.[^.=]*\.\(fragment_[A-Za-z_]*[Ss]plit\)=.*/\1/p'|head -n1); echo "${n:-fragment_maxSplit}"; }
 # real CPU use in % from /proc/stat (difference to the previous call; the load average is not a CPU percentage)
 cpu(){ cs(){ read -r _ u n s i w q sq st _ </proc/stat; echo $((u+n+s+i+w+q+sq+st)) $((u+n+s+q+sq+st)); }
-  now=$(date +%s); pt=; [ -f $D/cpu ] && read -r pt pb pn <$D/cpu
-  if [ -z "$pt" ] || [ $((now-${pn:-0})) -gt 30 ]; then set -- $(cs); pt=$1; pb=$2; sleep 0.3; fi
-  set -- $(cs); echo "$1 $2 $now" >$D/cpu
-  dt=$(($1-pt)); if [ $dt -gt 0 ]; then echo $(( ($2-pb)*100/dt )); else echo 0; fi; }
+  # a sample window of at least 3 s (shorter ones, e.g. two requests at once or a 0.3 s first sample, made the value jump between 100% and 10%);
+  # inside the window the last value is returned unchanged; after a long pause (>60 s) a fresh 1 s sample is taken
+  now=$(date +%s); pt=; pn=0; pv=0; [ -f $D/cpu ] && read -r pt pb pn pv <$D/cpu
+  if [ -z "$pt" ] || [ $((now-${pn:-0})) -gt 60 ]; then set -- $(cs); pt=$1; pb=$2; sleep 1
+  elif [ $((now-pn)) -lt 3 ]; then echo ${pv:-0}; return; fi
+  set -- $(cs); dt=$(($1-pt)); v=0; [ $dt -gt 0 ] && v=$(( ($2-pb)*100/dt )); [ $v -gt 100 ] && v=100; [ $v -lt 0 ] && v=0
+  echo "$1 $2 $(date +%s) $v" >$D/cpu; echo $v; }
 ping1(){ ping -c2 -W1 -q "$1" 2>/dev/null|awk '/packet loss/{for(i=1;i<=NF;i++)if($i~/%/)l=$i+0}/min\/avg\/max/{split($4,a,"/");m=a[2]}END{printf "%d %d",m+0.5,(l==""?100:l)}'; }
 
 R=/usr/share/passwall/rules; IRD=/usr/share/passwallpro; CU=/etc/passwallpro-custom
@@ -427,11 +430,15 @@ sites)
   # such an answer or nothing, the name is asked from 8.8.8.8 (that UDP goes through the tunnel) and the request is sent to the real address.
   VON=0; [ "$(uci -q get $G.enabled)" = 1 ] && VON=1
   TO=; command -v timeout >/dev/null 2>&1 && TO="timeout 4"
+  SP=$(uci -q get $G.tcp_node_socks_port); SP=${SP:-1070}
   for e in g:www.google.com/generate_204 cf:www.cloudflare.com/ ig:www.instagram.com/ tg:telegram.org/ yt:www.youtube.com/generate_204 gh:github.com/; do
     ( k=${e%%:*}; u=${e#*:}; h=${u%%/*}
       pr(){ case "$1" in 10.*|192.168.*|172.1[6-9].*|172.2*|172.3[01].*|127.*|"") return 0;; esac; return 1; }
       try(){ curl -sI -m 5 --connect-timeout 4 $1 -o /dev/null -w '%{http_code} %{time_starttransfer} %{remote_ip} %{time_namelookup}' "https://$u" 2>/dev/null; }
-      o=$(try); set -- $o; c=${1:-000}; t=${2:-0}; ip=${3:-}; nl=${4:-0}
+      # VPN on: like Passwall's own connection test, ask through Xray's local SOCKS port with remote DNS (socks5-hostname): no DNS pollution, real tunnel latency
+      o=; [ $VON = 1 ] && o=$(curl -sI -m 6 --connect-timeout 4 --socks5-hostname 127.0.0.1:$SP -o /dev/null -w '%{http_code} %{time_starttransfer} socks 0' "https://$u" 2>/dev/null)
+      set -- $o; case "${1:-000}" in 000) o=$(try);; esac
+      set -- $o; c=${1:-000}; t=${2:-0}; ip=${3:-}; nl=${4:-0}
       if { [ "$c" = 000 ] || pr "$ip"; } && [ $VON = 1 ]; then
         a=$($TO nslookup $h 8.8.8.8 2>/dev/null|awk '/^Name:/{f=1} f{for(i=1;i<=NF;i++)if($i~/^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/){print $i;exit}}'|head -n1)
         if [ -n "$a" ]; then o=$(try "--resolve $h:443:$a"); set -- $o; c=${1:-000}; t=${2:-0}; ip=${3:-}; nl=${4:-0}; fi
