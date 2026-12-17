@@ -1,12 +1,12 @@
 #!/bin/sh
-# Passwall Pro v1.47 installer / uninstaller (OpenWrt 24.10 = opkg, OpenWrt 25.12+ = apk).
+# Passwall Pro v1.48 installer / uninstaller (OpenWrt 24.10 = opkg, OpenWrt 25.12+ = apk).
 # Usage: sh install.sh        -> asks what to do
 #        sh install.sh 1      -> install      |  sh install.sh 2 -> quick update (panel files only)
 #        sh install.sh 3      -> remove completely
 REPO="https://raw.githubusercontent.com/ArminKz79/passwall-pro/main"
 IRURL="https://raw.githubusercontent.com/amirhosseinchoghaei/iran-iplist/main"
 IRD=/usr/share/passwallpro
-VER=1.47
+VER=1.48
 VF=/etc/passwallpro-version
 clr(){ [ -t 1 ] && { clear 2>/dev/null || printf '\033[2J\033[H'; }; }
 is_inst(){ [ -f /www/passwallpro/index.html ] && [ -f /www/cgi-bin/passwallpro-api ]; }
@@ -42,7 +42,7 @@ dl_panel() {
 wget -q -T8 -O /dev/null https://raw.githubusercontent.com/ArminKz79/passwall-pro/main/README.md 2>/dev/null || die "no internet (or GitHub is unreachable). Connect the router to the internet and try again."
 # 1) download every panel file first: if anything is missing we stop before touching the system
 W=/tmp/wpdl; rm -rf $W; mkdir -p $W/cgi-bin
-fetch $REPO/www/index.html $W/index.html 20000 'Passwall Pro' || die "could not download www/index.html from $REPO (is the GitHub repo updated to v1.47?)"
+fetch $REPO/www/index.html $W/index.html 20000 'Passwall Pro' || die "could not download www/index.html from $REPO (is the GitHub repo updated to v1.48?)"
 fetch $REPO/www/vazirmatn.woff2 $W/vazirmatn.woff2 10000 || die "could not download www/vazirmatn.woff2"
 fetch $REPO/www/cgi-bin/api $W/cgi-bin/api 5000 '^#!/bin/sh' || die "could not download www/cgi-bin/api"
 fetch $REPO/www/wp-collect $W/wp-collect 500 '^#!/bin/sh' || die "could not download www/wp-collect"

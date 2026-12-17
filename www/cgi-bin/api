@@ -426,7 +426,7 @@ site)
   # "HTTP request latency" like Passwall's own connection test (luci connect_status), ONE service per call, started by a click.
   k=$(q k); case "$k" in g) u=https://www.google.com/generate_204;; cf) u=https://www.cloudflare.com/;; ig) u=https://www.instagram.com/;; tg) u=https://telegram.org/;; yt) u=https://www.youtube.com/generate_204;; gh) u=https://www.github.com;; *) echo '{"err":"bad"}';exit;; esac
   VON=0; [ "$(uci -q get $G.enabled)" = 1 ] && VON=1
-  pr(){ case "$1" in 10.*|192.168.*|172.1[6-9].*|172.2*|172.3[01].*|127.*|"") return 0;; esac; return 1; }
+  pr(){ case "$1" in 10.*|192.168.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*|127.*|"") return 0;; esac; return 1; }
   # same flags as Passwall (-skL, time_starttransfer); no --max-redirs / -m so a slow answer is not cut earlier than in Passwall
   hc(){ curl -o /dev/null -I -skL --connect-timeout 3 -m 6 $1 -w '%{http_code} %{time_starttransfer} %{remote_ip}' "$2" 2>/dev/null; }
   # Passwall (luci connect_status): the SOCKS server of the global node is used ONLY when "localhost_proxy" is 0 and the cache variable exists;
