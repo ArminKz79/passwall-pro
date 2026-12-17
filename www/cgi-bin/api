@@ -88,7 +88,7 @@ nodes)
     nm=wpsub$(tr -dc 'a-f0-9' </dev/urandom|head -c 8); uci rename "passwall.@subscribe_list[0]=$nm" 2>/dev/null || break
   done; uci commit passwall
   { uci -q show passwall; uci -q show passwallpro.main|sed 's/^passwallpro\.main\./pwp./'; }|awk -v q="'" -v cur="$(uci -q get $G.tcp_node)" '
-   function unq(v,  i){if(substr(v,1,1)==q)v=substr(v,2,length(v)-2);while((i=index(v,q "\\" q q))>0)v=substr(v,1,i-1) q substr(v,i+4);gsub(/\\/,"\\\\",v);gsub(/"/,"\\\"",v);return v}
+   function unq(v,  i,o){if(substr(v,1,1)==q)v=substr(v,2,length(v)-2);while((i=index(v,q "\\" q q))>0)v=substr(v,1,i-1) q substr(v,i+4);gsub(/[\001-\037\177]/,"",v);o="";while((i=index(v,"\\"))>0){o=o substr(v,1,i-1) "\\\\";v=substr(v,i+1)}v=o v;o="";while((i=index(v,"\""))>0){o=o substr(v,1,i-1) "\\\"";v=substr(v,i+1)}return o v}
    /^passwall\.[^.=]+=nodes$/{split($0,a,/[.=]/);o[++n]=a[2];next}
    /^passwall\.[^.=]+=subscribe_list$/{split($0,a,/[.=]/);sl[++m]=a[2];next}
    /^passwall\.[^.=]+\.remarks=/{split($0,a,/[.=]/);r[a[2]]=unq(substr($0,index($0,"=")+1));next}

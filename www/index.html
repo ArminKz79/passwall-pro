@@ -60,18 +60,23 @@ pre{direction:ltr;text-align:left;font-size:11px;margin:0;white-space:pre-wrap;w
  main{padding-bottom:90px}.dv{flex-wrap:wrap}.spd{gap:36px}
 }
 @media(min-width:781px){
-html[data-pg=home] main{padding:8px 16px 10px;max-width:980px}
-html[data-pg=home] h1{font-size:18px;margin:0}html[data-pg=home] .sub{margin:0 0 4px;font-size:13px}
-html[data-pg=home] .card{margin:8px 0}
-html[data-pg=home] .hero{flex-wrap:nowrap;padding:10px 14px;gap:12px}html[data-pg=home] .hero .sh{width:46px;height:46px}html[data-pg=home] .hero .sh svg{width:26px;height:26px}
-html[data-pg=home] .hero h2{font-size:16px}
+html[data-pg=home] main{padding:18px 20px 20px;max-width:1040px}
+html[data-pg=home] .sub{margin:0 0 12px}
+html[data-pg=home] .card{margin:14px 0}
+html[data-pg=home] .hero{flex-wrap:nowrap;padding:20px 22px;gap:18px}html[data-pg=home] .hero .sh{width:58px;height:58px}
 html[data-pg=home] .hero>div:nth-child(2){flex:1;min-width:0}
-html[data-pg=home] .spd{width:auto;gap:28px;margin-inline-start:auto}
-html[data-pg=home] .chips{padding:0 14px 12px}html[data-pg=home] .chip{padding:5px 10px}
-html[data-pg=home] #pg>.grid{grid-template-columns:repeat(6,1fr);gap:8px}
-html[data-pg=home] .tile{padding:8px 10px}html[data-pg=home] .tile b{font-size:16px}html[data-pg=home] .tile .bar{margin-top:4px}
-html[data-pg=home] .acts{grid-template-columns:repeat(6,1fr);padding:10px}html[data-pg=home] .acts button{padding:8px 4px}
-html[data-pg=home] #pg>.card:last-child .ch{padding-top:8px;padding-bottom:8px}
+html[data-pg=home] .spd{width:auto;gap:36px;margin-inline-start:auto}
+html[data-pg=home] .chips{gap:12px;padding:0 22px 20px}html[data-pg=home] .chip{padding:10px 14px}
+html[data-pg=home] #pg>.grid{grid-template-columns:repeat(6,1fr);gap:12px}
+html[data-pg=home] .tile{padding:14px 12px}html[data-pg=home] .tile b{font-size:19px;margin-top:6px}html[data-pg=home] .tile .bar{margin-top:10px}
+html[data-pg=home] .acts{grid-template-columns:repeat(6,1fr);gap:12px;padding:16px 18px}html[data-pg=home] .acts button{padding:14px 6px}
+}
+/* very short screens only (small laptops, LuCI header): tighten so the home page still fits without scrolling */
+@media(min-width:781px) and (max-height:700px){
+html[data-pg=home] main{padding:8px 16px 10px}html[data-pg=home] h1{font-size:18px;margin:0}html[data-pg=home] .sub{margin:0 0 4px;font-size:13px}
+html[data-pg=home] .card{margin:8px 0}html[data-pg=home] .hero{padding:10px 14px}html[data-pg=home] .chips{padding:0 14px 12px;gap:8px}html[data-pg=home] .chip{padding:5px 10px}
+html[data-pg=home] .tile{padding:8px 10px}html[data-pg=home] .tile b{font-size:16px;margin-top:2px}html[data-pg=home] .tile .bar{margin-top:4px}
+html[data-pg=home] .acts{padding:10px}html[data-pg=home] .acts button{padding:8px 4px}
 }
 .wmain{padding:4px 0 12px}.wgrid{display:grid;gap:0 12px;grid-template-columns:1fr}.wgrid .wopt{margin-top:0;margin-bottom:8px}
 @media(min-width:600px){.wgrid{grid-template-columns:1fr 1fr}}
@@ -211,7 +216,9 @@ function dr(){if(PG!='dev')return;const f=DL.filter(d=>(DF=='all'||(DF=='on'&&d.
 async function dv(mac,t,v){await api('dev',{mac,t,v});toast('انجام شد');dget()}
 // ---------- Filter
 let VT='node',ND,NQ='';
-R.vpn=async()=>{const s=await api('status');window.VS=s;ND=await api('nodes');SUBI={};NG='';vpnTab('node',1);siLoad()};
+R.vpn=async()=>{let s,bad=0;try{s=await api('status')}catch(e){if(e===0)return;s=window.VS||{en:0,pw:0,ks:1,wd:1,as:1,v6:1,node:''};bad=1}window.VS=s;
+ try{ND=await api('nodes');if(!ND||!Array.isArray(ND.list))throw 1}catch(e){if(e===0)return;ND={cur:'',list:[],subs:[]};bad=1}
+ SUBI={};NG='';vpnTab('node',1);if(bad&&PG=='vpn'&&$('#vb'))$('#vb').insertAdjacentHTML('afterbegin','<div class=card><div class=cb><p class=m>دریافت اطلاعات از روتر کامل نشد.</p><button class=p onclick="go(\'vpn\')">تلاش دوباره</button></div></div>');siLoad()};
 async function nodeRefresh(){let r;try{r=await api('nodes')}catch(e){return}if(PG!='vpn'||VT!='node'||!$('#vb'))return;const ch=JSON.stringify(r.list)!=JSON.stringify(ND.list)||r.cur!=ND.cur||JSON.stringify(r.subs)!=JSON.stringify(ND.subs);ND=r;if(ch)nodeList();pingAll();siLoad()}
 const nfl=n=>{n=String(n??'');const m=n.match(/[\u{1F1E6}-\u{1F1FF}]{2}/u);return m?m[0]+' '+n.replace(m[0],'').replace(/\s{2,}/g,' ').trim():n};
 const heroV=()=>{const s=VS;return `<div class=card id=vh><div class=hero style="padding:13px;flex-wrap:nowrap"><div class="sh ${s.en&&s.pw?'g':s.en?'o':''}" onclick="$('#ven').click()" title="روشن / خاموش کردن فیلترشکن">${shd()}</div><div style="min-width:0"><h2>${s.en?'فیلترشکن روشن است':'فیلترشکن خاموش است'}</h2><p>${H(nfl(s.node))}</p></div><div style="margin-inline-start:auto">${sw('ven',s.en,'vToggle(this.checked)')}</div></div></div>`};
