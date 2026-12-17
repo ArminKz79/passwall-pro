@@ -495,46 +495,37 @@ diag)
   echo ']';;
 dnsget)
   # Passwall: "Filter Mode" (dns_mode) = udp / tcp (Requery DNS By UDP/TCP), or xray / sing-box with the remote protocol in v2ray_dns_mode
-  dm=$(uci -q get $G.dns_mode); case "$dm" in tcp|udp) pr=$dm;; xray|sing-box) pr=$(uci -q get $G.v2ray_dns_mode); case "$pr" in tcp|udp|doh) ;; *) pr=udp;; esac;; *) pr=udp;; esac
-  printf '{"remote":"%s","proto":"%s","doh":"%s"}\n' "$(uci -q get $G.remote_dns|esc)" $pr "$(uci -q get $G.remote_dns_doh|esc)";;
+  dm=$(uci -q get $G.dns_mode); case "$dm" in tcp|udp) pr=$dm;; xray|sing-box) pr=$(uci -q get $G.v2ray_dns_mode); case "$pr" in tcp|udp) ;; *) pr=udp;; esac;; *) pr=udp;; esac
+  printf '{"remote":"%s","proto":"%s"}\n' "$(uci -q get $G.remote_dns|esc)" $pr;;
 dnsset)
-  p=$(q p); v=$(q v); u=$(q u)
-  case "$p" in tcp|udp|doh) ;; *) echo '{"err":"bad"}';exit;; esac
+  p=$(q p); v=$(q v)
+  case "$p" in tcp|udp) ;; *) echo '{"err":"bad"}';exit;; esac
   case "$v" in *[!0-9a-zA-Z.:_-]*) echo '{"err":"bad"}';exit;; esac
-  case "$u" in "") ;; https://*) case "$u" in *[!0-9a-zA-Z.:/_?=%-]*) echo '{"err":"bad"}';exit;; esac;; *) echo '{"err":"bad"}';exit;; esac
-  [ "$p" = doh ] && [ -z "$u" ] && { echo '{"err":"bad"}';exit; }
-  [ "$p" != doh ] && [ -z "$v" ] && { echo '{"err":"bad"}';exit; }
+  [ -z "$v" ] && { echo '{"err":"bad"}';exit; }
   [ -n "$v" ] && uci set $G.remote_dns="$v"
-  [ -n "$u" ] && uci set $G.remote_dns_doh="$u"
-  # same values the Passwall DNS tab writes: TCP / UDP = Filter Mode "Requery DNS By TCP / UDP"; DoH = Filter Mode Xray with remote protocol DoH
+  # same values the Passwall DNS tab writes: TCP / UDP = Filter Mode "Requery DNS By TCP / UDP"
   uci -q delete $G.remote_dns_protocol
-  case "$p" in
-    doh) uci set $G.dns_mode=xray; uci set $G.v2ray_dns_mode=doh; uci set $G.xray_dns_mode=doh;;
-    *) uci set $G.dns_mode=$p; uci -q delete $G.v2ray_dns_mode;;
-  esac
+  uci set $G.dns_mode=$p; uci -q delete $G.v2ray_dns_mode
   uci commit passwall; logger -t passwallpro "dns: protocol=$p"; rst; ok;;
 dnsall)
-  ip=$(q ip); u=$(q u); [ -n "$ip" ] || ip=8.8.4.4; [ -n "$u" ] || u=https://1.1.1.1/dns-query
+  ip=$(q ip); [ -n "$ip" ] || ip=8.8.4.4
   case "$ip" in *[!0-9a-zA-Z.:_-]*) echo '{"err":"bad"}';exit;; esac
-  case "$u" in https://*) case "$u" in *[!0-9a-zA-Z.:/_?=%-]*) echo '{"err":"bad"}';exit;; esac;; *) echo '{"err":"bad"}';exit;; esac
   now(){ cut -d' ' -f1 /proc/uptime; }
   ms(){ awk -v a="$1" -v b="$2" -v s="$3" 'BEGIN{m=(b-a-s)*1000; if(m<1)m=1; printf "%d",m}'; }
   ( a=$(now); if timeout 6 nslookup example.com "$ip" 2>/dev/null|awk '/^Name:/{f=1}f&&/^Address/&&$NF!~/^10\.10\./{o=1}END{exit !o}'; then echo "$(ms $a $(now) 0) 1"; else echo "0 0"; fi >$D/dt_udp ) >/dev/null 2>&1 &
   ( a=$(now); n=$( (printf '\000\035\022\064\001\000\000\001\000\000\000\000\000\000\007example\003com\000\000\001\000\001'; sleep 1) | timeout 6 nc "$ip" 53 2>/dev/null | wc -c); if [ "${n:-0}" -ge 20 ]; then echo "$(ms $a $(now) 1) 1"; else echo "0 0"; fi >$D/dt_tcp ) >/dev/null 2>&1 &
-  ( a=$(now); n=$(timeout 8 wget -q -T6 --header="Accept: application/dns-message" -O - "$u?dns=AAABAAABAAAAAAAAB2V4YW1wbGUDY29tAAABAAE" 2>/dev/null | wc -c); if [ "${n:-0}" -ge 20 ]; then echo "$(ms $a $(now) 0) 1"; else echo "0 0"; fi >$D/dt_doh ) >/dev/null 2>&1 &
   wait
   printf '['; s=
-  for k in udp tcp doh; do read -r m o <$D/dt_$k 2>/dev/null; printf '%s{"k":"%s","ms":%s,"ok":%s}' "$s" $k ${m:-0} ${o:-0}; s=,; done; echo ']';;
+  for k in udp tcp; do read -r m o <$D/dt_$k 2>/dev/null; printf '%s{"k":"%s","ms":%s,"ok":%s}' "$s" $k ${m:-0} ${o:-0}; s=,; done; echo ']';;
 dnsping)
   # one server, one protocol (the tab the panel is on): prints the response time in ms
   p=$(q p); sv=$(q s)
   bad(){ echo '{"ms":0,"ok":0}'; exit; }
-  case "$p" in udp|tcp) case "$sv" in ""|*[!0-9a-zA-Z.:_-]*) bad;; esac;; doh) case "$sv" in https://*) case "$sv" in *[!0-9a-zA-Z.:/_?=%-]*) bad;; esac;; *) bad;; esac;; *) bad;; esac
+  case "$p" in udp|tcp) case "$sv" in ""|*[!0-9a-zA-Z.:_-]*) bad;; esac;; *) bad;; esac
   a=$(cut -d' ' -f1 /proc/uptime); r=0; sl=0
   case "$p" in
     udp) timeout 6 nslookup example.com "$sv" 2>/dev/null|awk '/^Name:/{f=1}f&&/^Address/&&$NF!~/^10\.10\./{o=1}END{exit !o}' && r=1;;
     tcp) sl=1; n=$( (printf '\000\035\022\064\001\000\000\001\000\000\000\000\000\000\007example\003com\000\000\001\000\001'; sleep 1) | timeout 6 nc "$sv" 53 2>/dev/null | wc -c); [ "${n:-0}" -ge 20 ] && r=1;;
-    doh) n=$(timeout 8 wget -q -T6 --header="Accept: application/dns-message" -O - "$sv?dns=AAABAAABAAAAAAAAB2V4YW1wbGUDY29tAAABAAE" 2>/dev/null | wc -c); [ "${n:-0}" -ge 20 ] && r=1;;
   esac
   b=$(cut -d' ' -f1 /proc/uptime)
   [ $r = 1 ] && echo "{\"ms\":$(awk -v a=$a -v b=$b -v s=$sl 'BEGIN{m=(b-a-s)*1000;if(m<1)m=1;printf "%d",m}'),\"ok\":1}" || echo '{"ms":0,"ok":0}';;
