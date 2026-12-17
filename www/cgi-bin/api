@@ -84,9 +84,9 @@ toggle)
   if [ $v = 1 ]; then rst; else /usr/bin/wp-ks disarm; bgs '/etc/init.d/passwall stop; sync; echo 3 >/proc/sys/vm/drop_caches'; fi; ok;;
 nodes)
   # subscription entries added through LuCI or by older versions can be unnamed ("@subscribe_list[0]"); the panel needs a real name to delete / rename / update them, so they get one
-  rn=0; rc=0; while [ $rc -lt 20 ] && uci -q show passwall|grep -q '^passwall\.@subscribe_list\['; do rc=$((rc+1));
-    nm=wpsub$(tr -dc 'a-f0-9' </dev/urandom|head -c 8); uci rename "passwall.@subscribe_list[0]=$nm" 2>/dev/null || break; rn=1
-  done; [ $rn = 1 ] && uci commit passwall
+  rn=$(uci -q show passwall|grep -c '^passwall\.@subscribe_list\['); [ "$rn" -gt 300 ] && rn=300; rc=0
+  while [ $rc -lt $rn ]; do rc=$((rc+1)); nm=wpsub$(tr -dc 'a-f0-9' </dev/urandom|head -c 8); uci rename "passwall.@subscribe_list[0]=$nm" 2>/dev/null || break; done
+  [ $rc -gt 0 ] && uci commit passwall
   { uci -q show passwall; uci -q show passwallpro.main|sed 's/^passwallpro\.main\./pwp./'; }|tr -d '\001-\011\013-\037\177'|awk -v q="'" -v cur="$(uci -q get $G.tcp_node)" '
    function unq(v,  i,o){if(substr(v,1,1)==q)v=substr(v,2,length(v)-2);while((i=index(v,q "\\" q q))>0)v=substr(v,1,i-1) q substr(v,i+4);o="";while((i=index(v,"\\"))>0){o=o substr(v,1,i-1) "\\\\";v=substr(v,i+1)}v=o v;o="";while((i=index(v,"\""))>0){o=o substr(v,1,i-1) "\\\"";v=substr(v,i+1)}return o v}
    /^passwall\.[^.=]+=nodes$/{split($0,a,/[.=]/);o[++n]=a[2];next}
@@ -112,11 +112,9 @@ delsub)
   id=$(q id); case "$id" in ""|*[!0-9a-zA-Z_]*) echo '{"err":"bad"}';exit;; esac
   [ "$(uci -q get passwall.$id)" = subscribe_list ] || { echo '{"err":"bad"}';exit; }
   rm_=$(uci -q get passwall.$id.remark)
-  nl=$(uci -q show passwall|sed -n "s/^passwall\.\([^.=]*\)\.group=.*/\1/p")
-  for n in $nl; do
-    [ "$(uci -q get passwall.$n)" = nodes ] || continue
-    [ -n "$rm_" ] && [ "$(uci -q get passwall.$n.group)" = "$rm_" ] && uci delete passwall.$n
-  done
+  if [ -n "$rm_" ]; then
+    for n in $(uci -q show passwall|awk -v g="$rm_" -v q="'" '/^passwall\.[^.=]+=nodes$/{split($0,a,/[.=]/);isn[a[2]]=1;next}/^passwall\.[^.=]+\.group=/{split($0,a,/[.=]/);v=substr($0,index($0,"=")+1);if(substr(v,1,1)==q)v=substr(v,2,length(v)-2);gr[a[2]]=v}END{for(k in gr)if(isn[k]&&gr[k]==g)print k}'); do uci delete passwall.$n; done
+  fi
   uci delete passwall.$id; uci commit passwall; curfix
   uci -q delete $P.n_$id; uci commit passwallpro; rm -f $D/si-$id
   printf '{"cur":"%s","en":%s}\n' "$(uci -q get $G.tcp_node)" "$(bit "$(uci -q get $G.enabled)")";;
