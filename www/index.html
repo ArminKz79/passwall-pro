@@ -271,11 +271,12 @@ async function fragTab(){const f=await api('frag');NE=f.ne??0;NS=f.ns;$('#vb').i
  <div class=fld><label>فاصله زمانی (Interval) · میلی‌ثانیه</label><input class=l id=fi value="${H(f.iv||'1')}"></div>
  <div class=fld><label>حداکثر تقسیم (Max Split)</label><input class=l id=fx value="${H(f.ms||'256')}"></div></div>`)+
  card('refresh','Mux','چند اتصال روی یک اتصال TCP',`<div class=cb><div class=row><span>Mux روشن باشد<small>کانفیگ‌هایی که flow دارند (مثل xtls-rprx-vision) خودکار بدون Mux می‌مانند</small></span>${sw('fm',f.m,'')}</div>
- <div class=fld><label>همزمانی Mux (Mux concurrency) · از ۱- تا ۱۰۲۴</label><input class=l id=fc type=number min=-1 max=1024 value="${f.mc??-1}"></div>
- <div class=fld><label>همزمانی XUDP (XUDP Mux concurrency)</label><input class=l id=fxc type=number min=0 max=1024 value="${f.xc??8}"></div>${f.xs?'':'<p class=m>به نظر می‌رسد نسخهٔ Passwall نصب‌شده تنظیم‌های xudp را پشتیبانی نمی‌کند؛ ذخیره می‌شوند اما اعمال نمی‌شوند.</p>'}</div>`)+
+ <div class=fld><label>همزمانی Mux (Mux concurrency) · از ۱- تا ۱۰۲۴</label><input class=l id=fc type=number min=-1 max=1024 value="${f.mc??8}"></div>
+ <div class=fld><label>همزمانی XUDP (XUDP Mux concurrency)</label><input class=l id=fxc type=number min=0 max=1024 value="${f.xc??16}"></div>${f.xs?'':'<p class=m>به نظر می‌رسد نسخهٔ Passwall نصب‌شده تنظیم‌های xudp را پشتیبانی نمی‌کند؛ ذخیره می‌شوند اما اعمال نمی‌شوند.</p>'}</div>`)+
  nzCard()+
  `<div class=card><div class=cb><button class=p onclick=fragSave()>ذخیره و اعمال</button><p class=m>بعد از ذخیره، فیلترشکن دوباره راه می‌افتد. اگر کانفیگی با فرگمنت یا Mux کند یا قطع شد، همین‌جا خاموش‌شان کنید.</p></div></div>`}
-async function fragSave(){nzSync();const r=await api('fragset',{f:$('#ff').checked?1:0,pk:$('#fp').value,len:$('#fl').value,iv:$('#fi').value,ms:$('#fx').value,m:$('#fm').checked?1:0,mc:$('#fc').value,xc:$('#fxc').value,ne:NE});toast(r.err?'مقدارها نامعتبر است':r.n?'روی '+fa(r.n)+' کانفیگ اعمال شد':'کانفیگ Xray یافت نشد')}
+const saveMsg=()=>{const f=$('#ff').checked,n=NE,m=$('#fm').checked;let t=f&&n?'فرگمنت و نویز اعمال شد':f?'فرگمنت فعال شد':n?'نویز فعال شد':'فرگمنت و نویز خاموش شد';return m?t+'؛ Mux روی کانفیگ انتخابی اعمال شد':t};
+async function fragSave(){nzSync();const r=await api('fragset',{f:$('#ff').checked?1:0,pk:$('#fp').value,len:$('#fl').value,iv:$('#fi').value,ms:$('#fx').value,m:$('#fm').checked?1:0,mc:$('#fc').value,xc:$('#fxc').value,ne:NE});toast(r.err?'مقدارها نامعتبر است':r.n?saveMsg():'کانفیگ Xray یافت نشد')}
 const PING={};let PQ=0;
 const pingCell=id=>{const v=PING[id];if(v===undefined)return '';if(v==='…')return '<span class=m>…</span>';const r=v.r,t=v.t,c=(ms,l)=>`<span class=ltr style="color:${pcol(ms,1)}">${fa(ms)} ms</span>${l||''}`;if(r>0)return c(r,t>0?` <small class=m>TCP ${fa(t)}</small>`:'');if(t>0)return c(t,' <small class=m>TCP</small>');return '<span style="color:var(--r)">خطا</span>'};
 async function subUpd(){const b=$('#subb');if(!b||b.classList.contains('spin'))return;b.classList.add('spin');toast('در حال به‌روزرسانی لینک اشتراک…');const g=NG=='def'?'':NG;let r;try{r=await api('subupd',{id:g})}catch(e){r={err:1}}if(r&&r.err){b.classList.remove('spin');toast(r.err=='none'?'این سربرگ لینک اشتراک ندارد':'به‌روزرسانی نشد');return}
@@ -330,7 +331,7 @@ function jcf(c){const os=c.outbounds||[],px=os.find(x=>x.tag=='proxy')||os.find(
  const ok=x=>String(x==null?'':x).replace(/[^0-9a-z-]/g,''),o={k:v.address+':'+v.port,r:Array.from(new TextEncoder().encode(String(c.remarks||''))).map(b=>b.toString(16).padStart(2,'0')).join(''),f:0,m:0,ne:0},dp=((px.streamSettings||{}).sockopt||{}).dialerProxy,
  fo=os.find(x=>x.tag==dp&&x.protocol=='freedom'&&(x.settings||{}).fragment)||os.find(x=>x.protocol=='freedom'&&(x.settings||{}).fragment);
  if(fo){const f=fo.settings.fragment;o.f=1;o.pk=ok(f.packets)||'1-1';o.len=ok(f.length)||'140-150';o.iv=ok(f.interval)||'1';o.ms=ok(f.maxSplit)||'256'}
- const mx=px.mux;if(mx&&mx.enabled){o.m=1;const c=parseInt(mx.concurrency),x=parseInt(mx.xudpConcurrency);o.mc=Number.isNaN(c)?-1:Math.min(1024,Math.max(-1,c));o.xc=Number.isNaN(x)?8:Math.min(1024,Math.max(0,x))}
+ const mx=px.mux;if(mx&&mx.enabled){o.m=1;const c=parseInt(mx.concurrency),x=parseInt(mx.xudpConcurrency);o.mc=Number.isNaN(c)?8:Math.min(1024,Math.max(-1,c));o.xc=Number.isNaN(x)?16:Math.min(1024,Math.max(0,x))}
  if(os.find(x=>x.protocol=='freedom'&&Array.isArray((x.settings||{}).noises)&&x.settings.noises.length))o.ne=1;
  return o.f||o.m||o.ne?o:null}
 function conv(t){t=t.trim();if(t[0]!='{'&&t[0]!='[')return t;try{const d=JSON.parse(t),A=Array.isArray(d)?d:[d],L=A.map(j2l).filter(Boolean);if(!L.length){toast('در JSON خروجی proxy پیدا نشد');return null}const J=A.filter(c=>j2l(c)).map(jcf).filter(Boolean);return L.join('\n')+J.map(o=>'\n#pwp '+JSON.stringify(o)).join('')}catch(e){toast('JSON نامعتبر است');return null}}

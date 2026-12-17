@@ -258,9 +258,9 @@ setnode)
   if [ -n "$ln" ]; then
     j(){ jsonfilter -s "$ln" -e "@.$1" 2>/dev/null; }
     pk=$(j pk); len=$(j len); iv=$(j iv); ms=$(j ms); mc=$(j mc); xc=$(j xc)
-    fapply "f=$(bit "$(j f)")&pk=${pk:-1-1}&len=${len:-140-150}&iv=${iv:-1}&ms=${ms:-256}&m=$(bit "$(j m)")&mc=${mc:--1}&ne=$(bit "$(j ne)")${xc:+&xc=$xc}" 1
+    fapply "f=$(bit "$(j f)")&pk=${pk:-1-1}&len=${len:-140-150}&iv=${iv:-1}&ms=${ms:-256}&m=$(bit "$(j m)")&mc=${mc:-8}&ne=$(bit "$(j ne)")${xc:+&xc=$xc}" 1
   else
-    fapply "f=0&pk=1-1&len=140-150&iv=1&ms=256&m=0&mc=-1&ne=0" 0
+    fapply "f=0&pk=1-1&len=140-150&iv=1&ms=256&m=0&mc=8&ne=0" 0
   fi
   # the selection must really be stored in Passwall (written again in case anything touched it meanwhile), otherwise report an error
   [ "$(uci -q get $G.node)" = "$id" ] && [ "$(uci -q get $G.tcp_node)" = "$id" ] || { setn $id; uci commit passwall; }
@@ -531,8 +531,9 @@ frag)
   sup=0; grep -rqs fragment /usr/lib/lua/luci/passwall /usr/share/passwall 2>/dev/null && sup=1
   xs=0; psup xudp_concurrency && xs=1; ns=0; psup noise && ns=1
   LN=$(g fragment_lengths); [ -n "$LN" ] || LN=$(g fragment_length); IV=$(g fragment_delays); [ -n "$IV" ] || IV=$(g fragment_interval)
-  XC=$(uci -q get $P.xc); XC=${XC:-8}
-  printf '{"sup":%s,"f":%s,"pk":"%s","len":"%s","iv":"%s","ms":"%s","m":%s,"mc":%s,"cfg":%s,"xc":%s,"ne":%s,"xs":%s,"ns":%s}\n' $sup $(bit "$(g fragment)") "$(g fragment_packets|esc)" "$(echo "$LN"|esc)" "$(echo "$IV"|esc)" "$(g $MS|esc)" $(bit "$(g mux)") "$(snum "$(g mux_concurrency)")" $(bit "$(uci -q get $P.cf)") "$(num "$XC")" $(bit "$(uci -q get $P.ne)") $xs $ns;;
+  # Mux is a per-config setting in Passwall: read it from the selected config (fragment / noise are global)
+  N=$(cur); gm(){ uci -q get passwall.$N.$1; }; MC=$(gm mux_concurrency); MC=${MC:-8}; XC=$(gm xudp_concurrency); XC=${XC:-16}
+  printf '{"sup":%s,"f":%s,"pk":"%s","len":"%s","iv":"%s","ms":"%s","m":%s,"mc":%s,"cfg":%s,"xc":%s,"ne":%s,"xs":%s,"ns":%s}\n' $sup $(bit "$(g fragment)") "$(g fragment_packets|esc)" "$(echo "$LN"|esc)" "$(echo "$IV"|esc)" "$(g $MS|esc)" $(bit "$(gm mux)") "$(snum "$MC")" $(bit "$(uci -q get $P.cf)") "$(num "$XC")" $(bit "$(uci -q get $P.ne)") $xs $ns;;
 fragset)
   pk=$(q pk); ln=$(q len); iv=$(q iv); sp=$(q ms); mc=$(q mc); f=$(bit "$(q f)"); m=$(bit "$(q m)")
   case "$pk" in ""|*[!0-9a-z-]*) echo '{"err":"bad"}';exit;; esac
@@ -540,7 +541,7 @@ fragset)
   case "$mc" in ""|*[!0-9-]*) echo '{"err":"bad"}';exit;; esac; { [ "$mc" -ge -1 ] && [ "$mc" -le 1024 ]; } 2>/dev/null || { echo '{"err":"bad"}';exit; }
   # xudp + noise: when a value is not sent (subscription import) the stored one is kept
   xc=$(q xc); ne=$(q ne)
-  [ -n "$xc" ] || xc=$(uci -q get $P.xc); xc=${xc:-8}; case "$xc" in *[!0-9]*) echo '{"err":"bad"}';exit;; esac; [ "$xc" -le 1024 ] || { echo '{"err":"bad"}';exit; }
+  [ -n "$xc" ] || xc=$(uci -q get $P.xc); xc=${xc:-16}; case "$xc" in *[!0-9]*) echo '{"err":"bad"}';exit;; esac; [ "$xc" -le 1024 ] || { echo '{"err":"bad"}';exit; }
   if [ -n "$(q ne)" ]; then ne=$(bit "$ne"); else ne=$(bit "$(uci -q get $P.ne)"); fi
   uci set $P=main; uci set $P.xc=$xc; uci set $P.ne=$ne; uci commit passwallpro
   XCS=0; psup xudp_concurrency && XCS=1; NSP=0; psup noise && NSP=1
@@ -556,9 +557,13 @@ fragset)
     echo "set $X.fragment=$f"; echo "set $X.fragment_packets=$pk"
     if [ $NEWF = 1 ]; then echo "set $X.fragment_lengths=$ln"; echo "set $X.fragment_delays=$iv"; else echo "set $X.fragment_length=$ln"; echo "set $X.fragment_interval=$iv"; fi
     echo "set $X.$MS=$sp"
-    case "$FL" in *" $id "*) echo "set $X.mux=0";; *) echo "set $X.mux=$m"; echo "set $X.mux_concurrency=$mc"; [ $XCS = 1 ] && echo "set $X.xudp_concurrency=$xc";; esac
     [ $NSP = 1 ] && echo "set $X.noise=$ne"
   done|uci -q batch
+  # Mux: only on the selected config (a config with a flow, e.g. xtls-rprx-vision, always stays without Mux)
+  N=$(cur)
+  if [ -n "$N" ]; then
+    case "$FL" in *" $N "*) echo "set passwall.$N.mux=0";; *) echo "set passwall.$N.mux=$m"; echo "set passwall.$N.mux_concurrency=$mc"; [ $XCS = 1 ] && echo "set passwall.$N.xudp_concurrency=$xc";; esac|uci -q batch
+  fi
   # the loop above runs inside a pipe (subshell), so its counter is lost: count the sections here
   set -- $T; n=$#
   uci commit passwall; [ "$(q norst)" = 1 ] || rst; echo "{\"n\":$n}";;
