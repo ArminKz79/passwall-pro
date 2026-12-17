@@ -442,7 +442,8 @@ diag)
   [ "$(date +%Y)" -ge 2024 ] && r time 1 "$(date +%H:%M)" || r time 0 "$(date +%Y)"
   echo ']';;
 dnsget)
-  pr=$(uci -q get $G.remote_dns_protocol); case "$pr" in tcp|udp|doh) ;; *) pr=$(uci -q get $G.dns_mode); case "$pr" in tcp|udp) ;; *) pr=udp;; esac;; esac
+  # Passwall: "Filter Mode" (dns_mode) = udp / tcp (Requery DNS By UDP/TCP), or xray / sing-box with the remote protocol in v2ray_dns_mode
+  dm=$(uci -q get $G.dns_mode); case "$dm" in tcp|udp) pr=$dm;; xray|sing-box) pr=$(uci -q get $G.v2ray_dns_mode); case "$pr" in tcp|udp|doh) ;; *) pr=udp;; esac;; *) pr=udp;; esac
   printf '{"remote":"%s","proto":"%s","doh":"%s"}\n' "$(uci -q get $G.remote_dns|esc)" $pr "$(uci -q get $G.remote_dns_doh|esc)";;
 dnsset)
   p=$(q p); v=$(q v); u=$(q u)
@@ -453,16 +454,12 @@ dnsset)
   [ "$p" != doh ] && [ -z "$v" ] && { echo '{"err":"bad"}';exit; }
   [ -n "$v" ] && uci set $G.remote_dns="$v"
   [ -n "$u" ] && uci set $G.remote_dns_doh="$u"
-  dm=$(uci -q get $G.dns_mode)
-  if grep -rqs remote_dns_protocol /usr/lib/lua/luci/passwall /usr/lib/lua/luci/model/cbi/passwall /usr/share/passwall 2>/dev/null; then
-    # newer Passwall: protocol option (+ the Xray/V2ray DNS mode when it exists)
-    uci set $G.remote_dns_protocol=$p
-    for o in xray_dns_mode v2ray_dns_mode; do [ -n "$(uci -q get $G.$o)" ] && uci set $G.$o=$p; done
-    case "$dm" in xray|sing-box|v2ray|dns2socks) ;; *) [ -x /usr/bin/xray ] && uci set $G.dns_mode=xray;; esac
-  else
-    # older Passwall: the DNS mode itself is the protocol
-    case "$p" in doh) uci set $G.dns_mode=xray; uci set $G.v2ray_dns_mode=doh; uci set $G.xray_dns_mode=doh;; *) uci set $G.dns_mode=$p;; esac
-  fi
+  # same values the Passwall DNS tab writes: TCP / UDP = Filter Mode "Requery DNS By TCP / UDP"; DoH = Filter Mode Xray with remote protocol DoH
+  uci -q delete $G.remote_dns_protocol
+  case "$p" in
+    doh) uci set $G.dns_mode=xray; uci set $G.v2ray_dns_mode=doh; uci set $G.xray_dns_mode=doh;;
+    *) uci set $G.dns_mode=$p; uci -q delete $G.v2ray_dns_mode;;
+  esac
   uci commit passwall; logger -t passwallpro "dns: protocol=$p"; rst; ok;;
 dnsall)
   ip=$(q ip); u=$(q u); [ -n "$ip" ] || ip=8.8.4.4; [ -n "$u" ] || u=https://1.1.1.1/dns-query
@@ -471,7 +468,7 @@ dnsall)
   now(){ cut -d' ' -f1 /proc/uptime; }
   ms(){ awk -v a="$1" -v b="$2" -v s="$3" 'BEGIN{m=(b-a-s)*1000; if(m<1)m=1; printf "%d",m}'; }
   ( a=$(now); if timeout 6 nslookup example.com "$ip" 2>/dev/null|awk '/^Name:/{f=1}f&&/^Address/{o=1}END{exit !o}'; then echo "$(ms $a $(now) 0) 1"; else echo "0 0"; fi >$D/dt_udp ) >/dev/null 2>&1 &
-  ( a=$(now); n=$( (printf '\000\035\022\064\001\000\000\001\000\000\000\000\000\000\007example\003com\000\000\001\000\001'; sleep 0.3) | timeout 6 nc -w3 "$ip" 53 2>/dev/null | wc -c); if [ "${n:-0}" -ge 20 ]; then echo "$(ms $a $(now) 0.3) 1"; else echo "0 0"; fi >$D/dt_tcp ) >/dev/null 2>&1 &
+  ( a=$(now); n=$( (printf '\000\035\022\064\001\000\000\001\000\000\000\000\000\000\007example\003com\000\000\001\000\001'; sleep 1) | timeout 6 nc -w3 "$ip" 53 2>/dev/null | wc -c); if [ "${n:-0}" -ge 20 ]; then echo "$(ms $a $(now) 1) 1"; else echo "0 0"; fi >$D/dt_tcp ) >/dev/null 2>&1 &
   ( a=$(now); n=$(timeout 8 wget -q -T6 --header="Accept: application/dns-message" -O - "$u?dns=AAABAAABAAAAAAAAB2V4YW1wbGUDY29tAAABAAE" 2>/dev/null | wc -c); if [ "${n:-0}" -ge 20 ]; then echo "$(ms $a $(now) 0) 1"; else echo "0 0"; fi >$D/dt_doh ) >/dev/null 2>&1 &
   wait
   printf '['; s=
@@ -484,7 +481,7 @@ dnsping)
   a=$(cut -d' ' -f1 /proc/uptime); r=0; sl=0
   case "$p" in
     udp) timeout 6 nslookup example.com "$sv" 2>/dev/null|awk '/^Name:/{f=1}f&&/^Address/{o=1}END{exit !o}' && r=1;;
-    tcp) sl=0.3; n=$( (printf '\000\035\022\064\001\000\000\001\000\000\000\000\000\000\007example\003com\000\000\001\000\001'; sleep 0.3) | timeout 6 nc -w3 "$sv" 53 2>/dev/null | wc -c); [ "${n:-0}" -ge 20 ] && r=1;;
+    tcp) sl=1; n=$( (printf '\000\035\022\064\001\000\000\001\000\000\000\000\000\000\007example\003com\000\000\001\000\001'; sleep 1) | timeout 6 nc -w3 "$sv" 53 2>/dev/null | wc -c); [ "${n:-0}" -ge 20 ] && r=1;;
     doh) n=$(timeout 8 wget -q -T6 --header="Accept: application/dns-message" -O - "$sv?dns=AAABAAABAAAAAAAAB2V4YW1wbGUDY29tAAABAAE" 2>/dev/null | wc -c); [ "${n:-0}" -ge 20 ] && r=1;;
   esac
   b=$(cut -d' ' -f1 /proc/uptime)
