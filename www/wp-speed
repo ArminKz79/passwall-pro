@@ -8,37 +8,55 @@ fail(){ st fail "$1"; rm -rf $T; exit 1; }
 now(){ cut -d' ' -f1 /proc/uptime; }
 SRV=; PING=0; JIT=0; DL=0; UL=0
 st run list
-# 1) nearest servers from speedtest.net (list is sorted by distance for this connection's IP)
-curl -s -m 12 -A 'Mozilla/5.0' 'https://www.speedtest.net/api/js/servers?engine=js&limit=8' 2>/dev/null | sed 's/},[ ]*{/}\n{/g' >$T/list
-[ -s $T/list ] || fail list
-# 2) pick the one with the lowest response time
-st run server
-best=; bt=99999
-while IFS= read -r l; do
-  u=$(echo "$l"|sed -n 's/.*"url":"\([^"]*\)".*/\1/p'|sed 's#\\/#/#g'); [ -n "$u" ] || continue
-  nm=$(echo "$l"|sed -n 's/.*"sponsor":"\([^"]*\)".*/\1/p'); b=${u%/upload.php}; b=http://${b#*://}
-  t=$(curl -s -m 3 -o /dev/null -w '%{time_total}' "$b/latency.txt" 2>/dev/null); ms=$(awk -v t="${t:-9}" 'BEGIN{printf "%d",t*1000}')
-  [ "$ms" -gt 0 ] && [ "$ms" -lt "$bt" ] && { bt=$ms; best=$b; SRV=$nm; UPU=http://${u#*://}; }
-done <$T/list
-[ -n "$best" ] || fail server
-# 3) ping and jitter: 10 small requests, one round trip each (request -> first byte)
+# 1) nearest servers from speedtest.net (list is sorted by distance for this connection's IP).
+#    Certificate check is skipped only if the router has no CA bundle (the test just moves random bytes); if speedtest.net cannot be used at all,
+#    Cloudflare's speed endpoints are used instead (same measurement, much more reachable).
+CK=
+getlist(){ curl -s $CK -m 12 -A 'Mozilla/5.0' 'https://www.speedtest.net/api/js/servers?engine=js&limit=20' 2>/dev/null | sed 's/},[ ]*{/}\n{/g' >$T/list; grep -q '"url"' $T/list; }
+MODE=ookla
+getlist || { CK=-k; getlist; } || MODE=cf
+best=; UPU=; DLU=; PU=
+if [ $MODE = ookla ]; then
+  # 2) the list is sorted by distance from the IP the router uses right now: Iranian IP (filter off) -> Iranian servers, German exit (filter on) -> German servers.
+  #    Only servers of that same country are tried (the first entry tells which), the one with the lowest response time wins.
+  st run server
+  cc0=$(sed -n 's/.*"cc":"\([A-Za-z]*\)".*/\1/p' $T/list|head -n1); bt=99999; tn=0
+  while IFS= read -r l || [ -n "$l" ]; do
+    u=$(echo "$l"|sed -n 's/.*"url":"\([^"]*\)".*/\1/p'|sed 's#\\/#/#g'); [ -n "$u" ] || continue
+    cc=$(echo "$l"|sed -n 's/.*"cc":"\([A-Za-z]*\)".*/\1/p'); [ -n "$cc0" ] && [ "$cc" != "$cc0" ] && continue
+    tn=$((tn+1)); [ $tn -gt 8 ] && break
+    nm=$(echo "$l"|sed -n 's/.*"sponsor":"\([^"]*\)".*/\1/p'|tr -d '\\'); ct=$(echo "$l"|sed -n 's/.*"name":"\([^"]*\)".*/\1/p'|tr -d '\\')
+    b=${u%/upload.php}; b=http://${b#*://}
+    t=$(curl -s -m 3 -o /dev/null -w '%{time_total}' "$b/latency.txt" 2>/dev/null); ms=$(awk -v t="${t:-9}" 'BEGIN{printf "%d",t*1000}')
+    [ "$ms" -gt 0 ] && [ "$ms" -lt 3000 ] && [ "$ms" -lt "$bt" ] && { bt=$ms; best=$b; SRV="$nm${ct:+ · $ct}${cc:+, $cc}"; UPU=http://${u#*://}; }
+  done <$T/list
+  [ -n "$best" ] || MODE=cf
+fi
+if [ $MODE = cf ]; then
+  SRV=Cloudflare; best=https://speed.cloudflare.com; PU="$best/__down?bytes=0"; DLU="$best/__down?bytes=25000000"; UPU="$best/__up"
+  curl -s $CK -m 6 -o /dev/null -w '%{http_code}' "$PU" 2>/dev/null|grep -q '^200$' || fail server
+else
+  PU="$best/latency.txt"; DLU="$best/random4000x4000.jpg"
+fi
+# 3) ping and jitter: 10 small requests, one round trip each (request -> first byte, after connect / TLS)
 st run ping
 : >$T/p; i=0
 while [ $i -lt 10 ]; do
-  curl -s -m 3 -o /dev/null -w '%{time_connect} %{time_starttransfer}\n' "$best/latency.txt" 2>/dev/null|awk '$2>0{printf "%.2f\n",($2-$1)*1000}' >>$T/p; i=$((i+1))
+  curl -s $CK -m 3 -o /dev/null -w '%{time_connect} %{time_appconnect} %{time_starttransfer}\n' "$PU" 2>/dev/null|awk '{b=($2>0?$2:$1)}$3>b&&b>0{printf "%.2f\n",($3-b)*1000}' >>$T/p; i=$((i+1))
 done
 [ -s $T/p ] || fail ping
 set -- $(awk '{v[NR]=$1; if(NR==1||$1<m)m=$1}END{for(i=2;i<=NR;i++){d=v[i]-v[i-1]; s+=(d<0?-d:d)}; printf "%.1f %.1f",m,(NR>1?s/(NR-1):0)}' $T/p); PING=$1; JIT=$2
 # 4) download: 4 parallel streams for $W seconds, bytes actually received / elapsed time
 st run download
 a=$(now); rm -f $T/d.*
-for n in 1 2 3 4; do ( curl -s -m $W -o /dev/null -w '%{size_download}\n' "$best/random4000x4000.jpg" >$T/d.$n 2>/dev/null ) & done; wait
+for n in 1 2 3 4; do ( curl -s $CK -m $W -o /dev/null -w '%{size_download}\n' "$DLU" >$T/d.$n 2>/dev/null ) & done; wait
 b=$(now); DL=$(cat $T/d.* 2>/dev/null|awk -v a=$a -v b=$b '{n+=$1}END{s=b-a; printf "%.1f",(s>0?n*8/s/1e6:0)}')
 # 5) upload: 3 parallel streams posting 1 MB blocks for $W seconds (block file lives in RAM, deleted afterwards)
 st run upload
 head -c 1048576 /dev/urandom >$T/blk 2>/dev/null
 a=$(now); rm -f $T/u.*; end=$(awk -v a=$a -v w=$W 'BEGIN{print a+w}')
-for n in 1 2 3; do ( while awk -v c=$(now) -v e=$end 'BEGIN{exit !(c<e)}'; do curl -s -m $W -o /dev/null -w '%{size_upload} %{http_code}\n' -H 'Content-Type: application/octet-stream' --data-binary @$T/blk "$UPU" 2>/dev/null; done >$T/u.$n ) & done; wait
+for n in 1 2 3; do ( while awk -v c=$(now) -v e=$end 'BEGIN{exit !(c<e)}'; do curl -s $CK -m $W -o /dev/null -w '%{size_upload} %{http_code}\n' -H 'Content-Type: application/octet-stream' --data-binary @$T/blk "$UPU" 2>/dev/null; done >$T/u.$n ) & done; wait
 b=$(now); UL=$(cat $T/u.* 2>/dev/null|awk -v a=$a -v b=$b '$2==200{n+=$1}END{s=b-a; printf "%.1f",(s>0?n*8/s/1e6:0)}')
+awk -v d="$DL" 'BEGIN{exit !(d>0)}' || fail xfer
 rm -rf $T
 st done end

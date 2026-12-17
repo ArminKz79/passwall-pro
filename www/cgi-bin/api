@@ -24,6 +24,10 @@ heal(){ c=$(uci -q get $G.tcp_node); nodeok "$c" && return 0
     isinfo "$(uci -q get passwall.$i.remarks)" && continue
     uci set $G.tcp_node=$i; uci set $G.udp_node=tcp; uci commit passwall; return 0
   done; return 1; }
+# after the active config was deleted: pick another real node (and reconnect); with no node left the filter is switched off (and the kill switch released) so the internet is not cut
+curfix(){ nodeok "$(uci -q get $G.tcp_node)" && return 0
+  if heal; then [ "$(uci -q get $G.enabled)" = 1 ] && rst
+  else uci set $G.enabled=0; uci commit passwall; /usr/bin/wp-ks disarm; bgs '/etc/init.d/passwall stop'; fi; }
 rst(){ heal; ksarm; rm -f $D/tun_since; bgs '/etc/init.d/passwall restart; sleep 25; /usr/bin/wp-collect'; }
 ok(){ echo '{}'; }
 num(){ case "$1" in ""|*[!0-9]*) echo 0;; *) echo "$1";; esac; }
@@ -99,6 +103,34 @@ subname)
   uci set $P=main
   if [ -n "$v" ]; then uci set $P.n_$id="$v"; else uci -q delete $P.n_$id; fi
   uci commit passwallpro; ok;;
+delsub)
+  # delete a subscription tab: its Passwall subscription entry, the configs that belong to it and its display name (if the active config was inside, another one is selected)
+  id=$(q id); case "$id" in ""|*[!0-9a-zA-Z_]*) echo '{"err":"bad"}';exit;; esac
+  [ "$(uci -q get passwall.$id)" = subscribe_list ] || { echo '{"err":"bad"}';exit; }
+  rm_=$(uci -q get passwall.$id.remark)
+  nl=$(uci -q show passwall|sed -n "s/^passwall\.\([^.=]*\)\.group=.*/\1/p")
+  for n in $nl; do
+    [ "$(uci -q get passwall.$n)" = nodes ] || continue
+    [ -n "$rm_" ] && [ "$(uci -q get passwall.$n.group)" = "$rm_" ] && uci delete passwall.$n
+  done
+  uci delete passwall.$id; uci commit passwall; curfix
+  uci -q delete $P.n_$id; uci commit passwallpro; rm -f $D/si-$id
+  printf '{"cur":"%s","en":%s}\n' "$(uci -q get $G.tcp_node)" "$(bit "$(uci -q get $G.enabled)")";;
+subupd)
+  # refresh the subscription link of one tab (or of every remote subscription when the Default tab is open) in the background
+  id=$(q id); case "$id" in *[!0-9a-zA-Z_]*) echo '{"err":"bad"}';exit;; esac
+  ids=
+  if [ -n "$id" ]; then
+    [ "$(uci -q get passwall.$id)" = subscribe_list ] || { echo '{"err":"bad"}';exit; }
+    case "$(uci -q get passwall.$id.url)" in http://*|https://*) ids=$id;; esac
+  else
+    for i in $(uci -q show passwall|sed -n 's/^passwall\.\([^.=]*\)=subscribe_list$/\1/p'); do
+      case "$(uci -q get passwall.$i.url)" in */passwallpro/l-*) ;; http://*|https://*) ids="$ids $i";; esac
+    done
+  fi
+  [ -n "$ids" ] || { echo '{"err":"none"}';exit; }
+  for i in $ids; do rm -f $D/si-$i; done
+  bgs "for i in $ids; do lua /usr/share/passwall/subscribe.lua start \$i manual; done; QUERY_STRING='a=heal&sid=$SID' /www/cgi-bin/passwallpro-api >/dev/null"; ok;;
 subinfo)
   # traffic / expiry of a subscription, read from the "Subscription-Userinfo" and "Profile-Title" headers of the subscription link (the same data Happ shows)
   id=$(q id); case "$id" in ""|*[!0-9a-zA-Z_]*) echo '{}';exit;; esac
@@ -152,8 +184,8 @@ nping)
 delnode)
   id=$(q id); case "$id" in ""|*[!0-9a-zA-Z_]*) echo '{"err":"bad"}';exit;; esac
   [ "$(uci -q get passwall.$id)" = nodes ] || { echo '{"err":"bad"}';exit; }
-  [ "$id" = "$(uci -q get $G.tcp_node)" ] && { echo '{"err":"cur"}';exit; }
-  uci delete passwall.$id; uci commit passwall; ok;;
+  uci delete passwall.$id; uci commit passwall; curfix
+  printf '{"cur":"%s","en":%s}\n' "$(uci -q get $G.tcp_node)" "$(bit "$(uci -q get $G.enabled)")";;
 setnode)
   id=$(q id); case "$id" in ""|*[!0-9a-zA-Z_]*) echo '{"err":"bad"}';exit;; esac
   nodeok "$id" || { echo '{"err":"bad"}';exit; }
@@ -213,15 +245,23 @@ devices)
   BL=" $([ -f /etc/passwallpro-blocked ] && tr -d ':' </etc/passwallpro-blocked|tr 'A-F' 'a-f'|tr '\n' ' ')"
   WF=" $(for i in $(iw dev 2>/dev/null|awk '/Interface/{print $2}'); do iw dev $i station dump 2>/dev/null|awk '/^Station/{gsub(":","",$2);print $2}'; done|tr '\n' ' ')"
   NB=" $(ip -4 neigh 2>/dev/null|awk '/lladdr/&&$NF!="FAILED"{gsub(":","",$5);print $5}'|tr '\n' ' ')"
+  # device list = DHCP leases + the router's neighbour table (devices with a static IP, or a lease file that is empty / elsewhere, are still listed)
+  LF=$(uci -q get dhcp.@dnsmasq[0].leasefile); [ -r "$LF" ] || LF=/tmp/dhcp.leases
+  NT=$(ip -4 neigh show dev br-lan 2>/dev/null); [ -n "$NT" ] || NT=$(ip -4 neigh show 2>/dev/null)
+  LST=$( { cat "$LF" 2>/dev/null|awk '{print "L",tolower($2),$3,($4=="*"?"":$4)}'; printf '%s\n' "$NT"|awk '/lladdr/&&$NF!="FAILED"&&$NF!="INCOMPLETE"{print "N",tolower($5),$1}'; }|awk '
+    $1=="L"{m=$2;if(!(m in ip))ord[++c]=m;ip[m]=$3;nm[m]=$4;next}
+    $1=="N"{m=$2;if(!(m in ip)){ord[++c]=m;nm[m]=""}ip[m]=$3;next}
+    END{for(i=1;i<=c;i++)print ord[i],ip[ord[i]],nm[ord[i]]}')
   printf '['; s=
-  while read -r e m i n c; do
-    [ "$n" = "*" ] && n=; k=$(echo $m|tr -d :); b=0; d=0; w=0; o=0
+  printf '%s\n' "$LST"|while read -r m i n; do
+    [ -n "$m" ] || continue
+    k=$(echo $m|tr -d :); b=0; d=0; w=0; o=0
     case "$BL" in *" $k "*) b=1;; esac
     case "$WF" in *" $k "*) w=1; o=1;; esac
     case "$NB" in *" $k "*) o=1;; esac
     uci -q get passwall.wd_$k >/dev/null && d=1
     printf '%s{"mac":"%s","ip":"%s","n":"%s","b":%s,"d":%s,"w":%s,"o":%s}' "$s" "$m" "$i" "$(echo "$n"|esc)" $b $d $w $o; s=,
-  done </tmp/dhcp.leases; echo ']';;
+  done; echo ']';;
 traffic)
   [ "$(cat /proc/sys/net/netfilter/nf_conntrack_acct 2>/dev/null)" = 1 ] || echo 1 >/proc/sys/net/netfilter/nf_conntrack_acct 2>/dev/null
   F=/proc/net/nf_conntrack; [ -r $F ] || F=/proc/net/ip_conntrack
@@ -309,7 +349,8 @@ wconnect)
 wdisc)
   S=$(wsta); [ -n "$S" ] && { uci set wireless.$S.disabled=1; uci commit wireless; bgs 'wifi reload'; }; ok;;
 speedstart)
-  [ "$(sed -n 's/^st=//p' $D/speed 2>/dev/null)" = run ] && { ok;exit; }
+  # a run that is still going is left alone; a stuck one (killed, router restarted, no update for 3 min) is started again
+  [ "$(sed -n 's/^st=//p' $D/speed 2>/dev/null)" = run ] && [ -n "$(find $D/speed -mmin -3 2>/dev/null)" ] && { ok;exit; }
   printf 'st=run\nphase=list\n' >$D/speed
   bgs '/usr/bin/wp-speed'; ok;;
 speed)
