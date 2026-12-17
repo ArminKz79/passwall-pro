@@ -99,7 +99,7 @@ const NAV=[['home','خانه','نمای کلی و وضعیت','home'],['wifi','�
 $('#nav').innerHTML=NAV.map(n=>`<button class=nv data-p=${n[0]} onclick="go('${n[0]}')"><span class=ic>${ic(n[3])}</span><span>${n[1]}<small>${n[2]}</small></span></button>`).join('');
 let S='',T,PG,toastT;try{S=sessionStorage.sid||''}catch(e){}
 const toast=m=>{const t=$('#toast');t.textContent=m;t.className='s';clearTimeout(toastT);toastT=setTimeout(()=>t.className='',2600)};
-async function api(a,p={},b){const u='/cgi-bin/passwallpro-api?a='+a+'&sid='+S+Object.entries(p).map(([k,v])=>'&'+k+'='+encodeURIComponent(v)).join('');const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),a=='speedstart'||a=='restore'?60000:30000);let r;try{r=await(await fetch(u,b==null?{signal:ac.signal}:{method:'POST',body:b,signal:ac.signal})).json()}finally{clearTimeout(tm)}if(r.err=='auth'){logout();throw 0}return r}
+async function api(a,p={},b){const u='/cgi-bin/passwallpro-api?a='+a+'&sid='+S+Object.entries(p).map(([k,v])=>'&'+k+'='+encodeURIComponent(v)).join('');const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),a=='speedstart'||a=='restore'?60000:30000);let r,x,t='';try{x=await fetch(u,b==null?{signal:ac.signal}:{method:'POST',body:b,signal:ac.signal});t=await x.text()}catch(e){throw new Error(e.name=='AbortError'?'timeout (پاسخ نیامد)':'network: '+e.message)}finally{clearTimeout(tm)}try{r=JSON.parse(t)}catch(e){throw new Error(a+' HTTP '+x.status+': '+t.slice(0,100).replace(/\s+/g,' '))}if(r.err=='auth'){logout();throw 0}return r}
 async function login(){const r=await(await fetch('/ubus',{method:'POST',body:JSON.stringify({jsonrpc:'2.0',id:1,method:'call',params:['0'.repeat(32),'session','login',{username:'root',password:$('#pw').value,timeout:3600}]})})).json(),d=r.result&&r.result[1];if(!d)return $('#err').textContent='رمز اشتباه است';S=d.ubus_rpc_session;try{sessionStorage.sid=S}catch(e){}start()}
 function logout(){S='';try{sessionStorage.sid=''}catch(e){}clearInterval(T);$('#app').hidden=true;$('#login').hidden=false}
 function theme(){const d=document.documentElement.dataset.t=='dark'?'light':'dark';document.documentElement.dataset.t=d;try{localStorage.t=d}catch(e){}}
@@ -217,11 +217,11 @@ async function dv(mac,t,v){await api('dev',{mac,t,v});toast('انجام شد');d
 // ---------- Filter
 let VT='node',ND,NQ='',NLD=0;
 R.vpn=async()=>{window.VS=window.VS||{en:0,pw:0,ks:1,wd:1,as:1,v6:1,node:''};ND={cur:'',list:[],subs:[]};SUBI={};NG='';NLD=1;let bad=0;vpnTab('node',1);
- try{window.VS=await api('status')}catch(e){if(e===0)return;bad=1}
+ try{window.VS=await api('status')}catch(e){if(e===0)return;bad=String(e&&e.message||e)}
  if(PG!='vpn')return;if($('#vh'))$('#vh').outerHTML=heroV();
- try{const r=await api('nodes');if(!r||!Array.isArray(r.list))throw 1;ND=r}catch(e){if(e===0)return;bad=1}
+ try{const r=await api('nodes');if(!r||!Array.isArray(r.list))throw new Error('nodes: پاسخ نامعتبر');ND=r}catch(e){if(e===0)return;bad=String(e&&e.message||e)}
  NLD=0;if(PG!='vpn'||VT!='node'||!$('#vb'))return;nodeList();
- if(bad)$('#vb').insertAdjacentHTML('afterbegin','<div class=card><div class=cb><p class=m>دریافت اطلاعات از روتر کامل نشد.</p><button class=p onclick="go(\'vpn\')">تلاش دوباره</button></div></div>');
+ if(bad)$('#vb').insertAdjacentHTML('afterbegin','<div class=card><div class=cb><p class=m>دریافت اطلاعات از روتر کامل نشد.</p><p class=m style="direction:ltr;text-align:left;font-size:12px">'+H(bad)+'</p><button class=p onclick="go(\'vpn\')">تلاش دوباره</button></div></div>');
  setTimeout(()=>{if(PG=='vpn'&&VT=='node')siLoad()},1500)};
 async function nodeRefresh(){let r;try{r=await api('nodes')}catch(e){return}if(PG!='vpn'||VT!='node'||!$('#vb'))return;const ch=JSON.stringify(r.list)!=JSON.stringify(ND.list)||r.cur!=ND.cur||JSON.stringify(r.subs)!=JSON.stringify(ND.subs);ND=r;if(ch)nodeList();siLoad()}
 const nfl=n=>{n=String(n??'');const m=n.match(/[\u{1F1E6}-\u{1F1FF}]{2}/u);return m?m[0]+' '+n.replace(m[0],'').replace(/\s{2,}/g,' ').trim():n};
