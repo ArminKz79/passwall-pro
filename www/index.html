@@ -138,7 +138,11 @@ const R={};let prev;
 let IPI={k:'',cc:'',ip:'',t:0,l:0},CK='';
 const ipk=s=>s.en+'-'+s.tun+'-'+s.v6;
 const ipText=()=>{if(IPI.k!=CK||IPI.l&&!IPI.ip)return 'در حال دریافت…';if(!IPI.ip&&!IPI.cc)return IPI.k?'<a onclick="IPI.k=\'\';ipFill(HS)" style="cursor:pointer">دریافت نشد؛ تلاش دوباره</a>':'در حال دریافت…';if(!IPI.cc)return `<span class=ltr>${H(IPI.ip)}</span>`;let n=IPI.cc;try{n=new Intl.DisplayNames(['fa'],{type:'region'}).of(IPI.cc)||n}catch(e){}const f=String.fromCodePoint(...[...IPI.cc].map(c=>127397+c.charCodeAt(0)));return `${f} ${n} (<span class=ltr>${H(IPI.ip)}</span>)`};
-let HS;async function ipFill(s){HS=s;const k=ipk(s);CK=k;if(IPI.l||(IPI.k==k&&Date.now()-IPI.t<60000))return;IPI.l=1;try{const r=await api('myip');IPI.cc=r.cc||'';IPI.ip=r.ip||'';IPI.t=IPI.ip?Date.now():Date.now()-45000}catch(e){IPI.cc='';IPI.ip='';IPI.t=Date.now()-45000}IPI.k=k;IPI.l=0;const e=$('#ipl');if(e&&PG=='home')e.innerHTML=ipText()}
+let HS;async function ipFill(s){HS=s;const k=ipk(s);CK=k;if(IPI.l||(IPI.k==k&&Date.now()-IPI.t<60000))return;IPI.l=1;let cc='',ip='';try{const r=await api('myip');cc=r.cc||'';ip=r.ip||''}catch(e){}IPI.l=0;
+ if(ipk(HS)!=k){IPI.k='';ipFill(HS);return}   // the connection state changed while waiting: this answer is old, ask again
+ const ir=s.en&&s.tun&&cc=='IR';   // tunnel is up but the exit still looks Iranian: it is probably not settled yet, so look again in a few seconds (max 8 times)
+ IPI.cc=cc;IPI.ip=ip;IPI.k=k;IPI.t=ip?Date.now():Date.now()-45000;if(ir&&(IPI.n=(IPI.n||0)+1)<=8)IPI.t=Date.now()-55000;else if(!ir)IPI.n=0;
+ const e=$('#ipl');if(e&&PG=='home')e.innerHTML=ipText()}
 // ---------- Home
 R.home=async()=>{
  const draw=async()=>{const s=await api('status'),now=Date.now();let dl=0,ul=0;if(prev&&s.rx>=prev.rx){const dt=(now-prev.t)/1000;dl=(s.rx-prev.rx)/dt;ul=(s.tx-prev.tx)/dt}prev={rx:s.rx,tx:s.tx,t:now};
