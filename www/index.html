@@ -22,7 +22,7 @@ aside{width:236px;background:var(--c);border-left:1px solid var(--ln);padding:14
 .sp{flex:1}.foot{display:flex;gap:6px}.foot button{flex:1;padding:8px}
 #main{flex:1;min-width:0}
 main{max-width:860px;margin:auto;padding:18px 16px 40px}
-h1{font-size:22px;margin:4px 0 2px}.sub{color:var(--m);margin:0 0 14px}
+h1{font-size:22px;margin:4px 0 12px}.sub{color:var(--m);margin:0 0 14px}
 .card{background:var(--c);border:1px solid var(--ln);border-radius:16px;margin:10px 0;overflow:hidden}
 .ch{display:flex;gap:10px;align-items:center;padding:13px 15px;border-bottom:1px solid var(--ln)}.ch b{display:block}.ch small{color:var(--m)}
 .ch .ic{width:36px;height:36px;border-radius:10px;background:var(--as);color:var(--a);display:grid;place-items:center;flex:none}.ch .x{margin-right:auto}
@@ -81,7 +81,6 @@ html[data-pg=home] .acts{padding:10px}html[data-pg=home] .acts button{padding:8p
 .wmain{padding:4px 0 12px}.wgrid{display:grid;gap:0 12px;grid-template-columns:1fr}.wgrid .wopt{margin-top:0;margin-bottom:8px}
 @media(min-width:600px){.wgrid{grid-template-columns:1fr 1fr}}
 @media(min-width:781px){
-html[data-pg=wifi] main{padding:8px 16px 10px}html[data-pg=wifi] h1{font-size:18px;margin:0}html[data-pg=wifi] .sub{margin:0 0 4px;font-size:13px}
 html[data-pg=wifi] .card{margin:8px 0}html[data-pg=wifi] .wfm{padding:6px 15px 14px}html[data-pg=wifi] .wopt{padding:8px 12px}html[data-pg=wifi] .fld{margin-bottom:8px}
 }
 
@@ -123,7 +122,7 @@ function logout(){S='';try{sessionStorage.sid=''}catch(e){}clearInterval(T);$('#
 function theme(){const d=document.documentElement.dataset.t=='dark'?'light':'dark';document.documentElement.dataset.t=d;try{localStorage.t=d}catch(e){}}
 try{document.documentElement.dataset.t=localStorage.t||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light')}catch(e){}
 function start(){$('#login').hidden=true;$('#app').hidden=false;go('home')}
-function go(p){PG=p;document.documentElement.dataset.pg=p;document.querySelectorAll('.nv').forEach(b=>b.classList.toggle('on',b.dataset.p==p));clearInterval(T);const m=NAV.find(n=>n[0]==p);$('#v').innerHTML=`<h1>${m[1]}</h1><p class=sub>${m[2]}</p><div id=pg></div>`;scrollTo(0,0);R[p]()}
+function go(p){PG=p;document.documentElement.dataset.pg=p;document.querySelectorAll('.nv').forEach(b=>b.classList.toggle('on',b.dataset.p==p));clearInterval(T);const m=NAV.find(n=>n[0]==p);$('#v').innerHTML=`<h1>${m[1]}</h1><div id=pg></div>`;scrollTo(0,0);R[p]()}
 // polling only while this tab is visible and only for the open page: keeps router work minimal
 // one request at a time (a slow router never gets stacked requests); hidden tab = nothing; window without focus = every 2nd tick
 const poll=(f,ms)=>{clearInterval(T);let b=0,n=0;T=setInterval(async()=>{if(document.hidden||b)return;if(!document.hasFocus()&&++n%2)return;b=1;try{await f()}catch(e){}b=0},ms)};
@@ -145,9 +144,9 @@ let HS;async function ipFill(s){HS=s;const k=ipk(s);CK=k;if(IPI.l||(IPI.k==k&&Da
  const e=$('#ipl');if(e&&PG=='home')e.innerHTML=ipText()}
 // ---------- Home
 R.home=async()=>{
- const draw=async()=>{const s=await api('status'),now=Date.now();let dl=0,ul=0;if(prev&&s.rx>=prev.rx){const dt=(now-prev.t)/1000;dl=(s.rx-prev.rx)/dt;ul=(s.tx-prev.tx)/dt}prev={rx:s.rx,tx:s.tx,t:now};
- const run=s.en&&s.pw,k=run?(s.ksn?'o':s.tun&&s.el<100?'g':'o'):s.en?'o':'',ru=Math.round((s.memt-s.mema)/1024),rt=Math.round(s.memt/1024),rp=Math.round(100*(1-s.mema/s.memt)),fp=s.ft?Math.round(100*s.fu/s.ft):0,cl=s.cpu!=null?Math.max(0,Math.min(100,s.cpu)):Math.min(100,Math.round(100*s.load/s.cores));
- $('#pg').innerHTML=`<div class=card><div class=hero><div class="sh ${k}" onclick="quickT(${s.en?0:1})" title="روشن / خاموش کردن فیلترشکن">${shd()}</div><div><h2>${!s.en?'فیلترشکن خاموش است':!s.pw?'فیلترشکن روشن است':s.ksn?'اتصال قطع است؛ کلید اضطراری فعال شد':s.tun&&s.el<100?'اینترنت بین‌الملل متصل است':'در حال اتصال…'}</h2><p id=ipl>${(CK=ipk(s),ipText())}</p></div>
+ const draw=async()=>{const s=await api('status'),now=Date.now();let dl=0,ul=0;if(prev&&s.rx>=prev.rx){const dt=(now-prev.t)/1000;dl=(s.rx-prev.rx)/dt;ul=(s.tx-prev.tx)/dt}prev={rx:s.rx,tx:s.tx,t:now};const cg=!!(s.en&&(!s.pw||!s.tun||s.ksn));if(cg!=!!window.FASTP){window.FASTP=cg;poll(draw,cg?2000:6000)}
+ const run=s.en&&s.pw,k=run?(s.ksn?'o':s.tun?'g':'o'):s.en?'o':'',ru=Math.round((s.memt-s.mema)/1024),rt=Math.round(s.memt/1024),rp=Math.round(100*(1-s.mema/s.memt)),fp=s.ft?Math.round(100*s.fu/s.ft):0,cl=s.cpu!=null?Math.max(0,Math.min(100,s.cpu)):Math.min(100,Math.round(100*s.load/s.cores));
+ $('#pg').innerHTML=`<div class=card><div class=hero><div class="sh ${k}" onclick="quickT(${s.en?0:1})" title="روشن / خاموش کردن فیلترشکن">${shd()}</div><div><h2>${!s.en?'فیلترشکن خاموش است':!s.pw?'فیلترشکن روشن است':s.ksn?'اتصال قطع است؛ کلید اضطراری فعال شد':s.tun?'اینترنت بین‌الملل متصل است':'در حال اتصال…'}</h2><p id=ipl>${(CK=ipk(s),ipText())}</p></div>
  <div class=spd><div>${ic('down')}<b>${spd(dl)}</b>دانلود</div><div>${ic('up')}<b>${spd(ul)}</b>آپلود</div></div></div>
  <div class=chips>${chip('نت داخلی',s.nm,s.nl)}${chip('روتر',s.gm,s.gl)}${(c=>chip('نت بین‌الملل',s.em,c?100:s.el,'',c))(!s.en||!s.pw||!s.tun)}</div></div>
  <div class=grid><div class=tile><small>${ic('shield')} فیلترشکن</small><b>${s.en?'روشن':'خاموش'}</b></div>
@@ -161,7 +160,7 @@ R.home=async()=>{
  <button onclick="go('net');setTimeout(()=>netTab('speed'),50)">${ic('spd')}تست سرعت</button>
  <button onclick="go('wifi')">${ic('wifi')}رمز وای‌فای</button><button onclick="go('dev')">${ic('dev')}دستگاه‌ها</button>
  <button onclick=diag()>${ic('pulse')}عیب‌یابی</button><button onclick=restartPw()>${ic('refresh')}راه‌اندازی مجدد</button></div><div id=dg></div>`)}`;ipFill(s)};
- await draw();poll(draw,6000)};
+ window.FASTP=0;await draw();poll(draw,window.FASTP?2000:6000)};
 const quickT=async v=>{const e=document.querySelector('.hero .sh'),h=document.querySelector('.hero h2');if(e)e.className='sh '+(v?'o':'');if(h)h.textContent=v?'فیلترشکن روشن است':'فیلترشکن خاموش است';const r=await api('toggle',{v});if(r.err)toast('کانفیگی انتخاب نشده یا کانفیگ معتبر نیست؛ اول از «کانفیگ‌ها» یکی را انتخاب کنید');else toast(v?'فیلترشکن روشن شد':'فیلترشکن خاموش شد');setTimeout(()=>{if(PG=='home')R.home()},r.err?100:1500)};
 const restartPw=async()=>{const r=await api('restartpw');toast(r.err?'کانفیگی انتخاب نشده یا کانفیگ معتبر نیست؛ اول از «کانفیگ‌ها» یکی را انتخاب کنید':'در حال راه‌اندازی مجدد…')};
 const DG={modem:'ارتباط با روتر',dns:'پاسخگویی DNS',nat:'نت داخلی',ext:'نت بین‌الملل',tunnel:'تونل',time:'ساعت روتر'};

@@ -117,6 +117,23 @@ lksave(){ [ -f /etc/passwallpro-links ] || return 0; cat >/etc/passwallpro-links
 case "$(q a)" in
 status)
   pw=0; pidof xray >/dev/null && pw=1
+  # Fast "connected" detection: as soon as Passwall's log says the start finished ("Execution complete" / "运行完成") and xray runs, verify the tunnel
+  # right here (same 204 check as the collector) instead of waiting for the next cron run; on success mark it up and release the kill switch.
+  if [ $pw = 1 ] && [ ! -f $D/tun_ok ] && [ "$(uci -q get $G.enabled)" = 1 ] && [ -f /tmp/log/passwall.log ] && tail -n 80 /tmp/log/passwall.log 2>/dev/null|grep -qE 'Execution complete|运行完成'; then
+    qn=$(date +%s); qt=$(cat $D/qchk 2>/dev/null); case "$qt" in ""|*[!0-9]*) qt=0;; esac
+    if [ $((qn-qt)) -ge 4 ]; then
+      echo $qn >$D/qchk
+      if wget -q -T3 -O /dev/null http://connectivitycheck.gstatic.com/generate_204 2>/dev/null; then
+        echo 0 >$D/tfail; echo 0 >$D/rn; echo 0 >$D/swn; echo 0 >$D/xdown; rm -f $D/hunt
+        [ -f $D/tun_since ] || date +%s >$D/tun_since; touch $D/tun_ok
+        [ -f $D/ks_on ] && /usr/bin/wp-ks disarm
+        EHq=$(uci -q get $P.ext_host); EHq=${EHq:-1.1.1.1}
+        eq=$(ping -c1 -W1 "$EHq" 2>/dev/null|awk -F'time=' '/time=/{split($2,a," ");printf "%d",a[1]+0.5}')
+        [ -f $D/last ] && read -r em el nm nl gm gl <$D/last
+        echo "${eq:-${em:-0}} 0 ${nm:-0} ${nl:-100} ${gm:-0} ${gl:-100}" >$D/last
+      fi
+    fi
+  fi
   set -- $(awk '/^MemTotal/{a=$2}/^MemAvailable/{b=$2}/^MemFree/{f=$2}/^Buffers/{u=$2}/^Cached/{c=$2}END{print a,(b?b:f+u+c)}' /proc/meminfo)
   mt=$1; ma=$2
   set -- $(ip route|awk '/^default/{print $3,$5;exit}'); gw=$1; w=$2
