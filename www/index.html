@@ -261,30 +261,21 @@ async function irTab(){const r=await api('ir');$('#vb').innerHTML=card('shield',
 async function irToggle(v){await api('irset',{v:v?1:0});toast(v?'بایپس ایران روشن شد':'بایپس ایران خاموش شد')}
 async function irUpd(){await api('irupd');toast('در حال دریافت لیست…؛ بعد از چند لحظه صفحه را تازه کنید')}
 async function irSave(){await api('irsave',{},$('#irc').value);toast('ذخیره و اعمال شد')}
-let NZ=[],NE=0,NS=0;
-const nzSync=()=>{if(!$('#nzb'))return;NE=+$('#ne').checked;NZ=[...document.querySelectorAll('.nzi')].map(e=>({t:e.querySelector('.nt').value,p:e.querySelector('.np').value,d:e.querySelector('.ndl').value,a:e.querySelector('.na').value}))};
-const nzOpt=(a,v)=>a.map(x=>`<option ${x==v?'selected':''}>${x}</option>`).join('');
-const nzList=()=>NZ.map((z,i)=>`<div class="card nzi" style="margin:10px 0"><div class=ch><b>نویز شماره ${fa(i+1)} (Noise №${i+1})</b><span class=x>${NZ.length>1?`<button class=d onclick="nzDel(${i})">حذف</button>`:''}</span></div><div class=cb>
- <div class=fld><label>نوع (Type)</label><select class=nt>${nzOpt(['rand','str','base64','hex'],z.t)}</select></div>
- <div class=fld><label>بسته (Packet)</label><input class="l np" value="${H(z.p)}"></div>
- <div class=fld><label>تأخیر (Delay) · میلی‌ثانیه</label><input class="l ndl" value="${H(z.d)}"></div>
- <div class=fld><label>اعمال روی (Apply to)</label><select class=na>${nzOpt(['ip','ipv4','ipv6'],z.a)}</select></div></div></div>`).join('');
-const nzCard=()=>card('pulse','نویز (Noises)','ارسال بسته‌های ساختگی پیش از اتصال',`<div class=cb><div class=row><span>نویز روشن باشد (Enable Noises)</span>${sw('ne',NE,'')}</div><div id=nzb>${nzList()}</div><br><button onclick=nzAdd()>افزودن نویز (Add noise)</button>${NS?'':'<p class=m>به نظر می‌رسد نسخهٔ Passwall نصب‌شده نویز را پشتیبانی نمی‌کند؛ ذخیره می‌شود اما اعمال نمی‌شود.</p>'}</div>`);
-function nzAdd(){nzSync();if(NZ.length>=8)return toast('حداکثر ۸ نویز');NZ.push({t:'rand',p:'10-20',d:'10-16',a:'ip'});$('#nzb').innerHTML=nzList()}
-function nzDel(i){nzSync();NZ.splice(i,1);$('#nzb').innerHTML=nzList()}
-async function fragTab(){const f=await api('frag');NE=f.ne??0;NS=f.ns;NZ=f.nz&&f.nz.length?f.nz:[{t:'rand',p:'10-20',d:'10-16',a:'ip'}];$('#vb').innerHTML=card('shield','فرگمنت TLS (Fragmentation)','تکه‌تکه کردن هلوی TLS برای عبور از فیلتر (Xray)',`<div class=cb>${f.sup?'':'<p class=bad>به نظر می‌رسد نسخه Passwall نصب‌شده فرگمنت را پشتیبانی نمی‌کند؛ Passwall را به‌روز کنید.</p>'}${f.cfg?'<p class=ok>✅ کانفیگ انتخاب‌شده از یک کانفیگ JSON آمده و مقدارهای زیر (فرگمنت، Mux و نویز) از همان کانفیگ گرفته شده‌اند. با انتخاب کانفیگی دیگر که این تنظیمات را نداشته باشد، خاموش می‌شوند؛ با ذخیره‌ی دستی، مقدارها تغییر می‌کنند.</p>':''}
+let NE=0,NS=0;
+const nzSync=()=>{if($('#ne'))NE=+$('#ne').checked};
+const nzCard=()=>card('pulse','نویز (Noises)','ارسال بسته‌های ساختگی پیش از اتصال',`<div class=cb><div class=row><span>نویز روشن باشد (Enable Noises)</span>${sw('ne',NE,'')}</div>${NS?'':'<p class=m>به نظر می‌رسد نسخهٔ Passwall نصب‌شده نویز را پشتیبانی نمی‌کند؛ ذخیره می‌شود اما اعمال نمی‌شود.</p>'}</div>`);
+async function fragTab(){const f=await api('frag');NE=f.ne??0;NS=f.ns;$('#vb').innerHTML=card('shield','فرگمنت TLS (Fragmentation)','تکه‌تکه کردن هلوی TLS برای عبور از فیلتر (Xray)',`<div class=cb>${f.sup?'':'<p class=bad>به نظر می‌رسد نسخه Passwall نصب‌شده فرگمنت را پشتیبانی نمی‌کند؛ Passwall را به‌روز کنید.</p>'}${f.cfg?'<p class=ok>✅ کانفیگ انتخاب‌شده از یک کانفیگ JSON آمده و مقدارهای زیر (فرگمنت، Mux و نویز) از همان کانفیگ گرفته شده‌اند. با انتخاب کانفیگی دیگر که این تنظیمات را نداشته باشد، خاموش می‌شوند؛ با ذخیره‌ی دستی، مقدارها تغییر می‌کنند.</p>':''}
  <div class=row><span>فرگمنت روشن باشد</span>${sw('ff',f.f,'')}</div>
  <div class=fld><label>بسته‌ها (Packets)</label><select id=fp>${[...new Set(['tlshello','1-1','1-2','1-3','1-5',f.pk||'tlshello'])].map(v=>`<option ${(f.pk||'tlshello')==v?'selected':''}>${v}</option>`).join('')}</select></div>
  <div class=fld><label>طول تکه‌ها (Length) · بایت</label><input class=l id=fl value="${H(f.len||'100-200')}"></div>
  <div class=fld><label>فاصله زمانی (Interval) · میلی‌ثانیه</label><input class=l id=fi value="${H(f.iv||'10-20')}"></div>
  <div class=fld><label>حداکثر تقسیم (Max Split)</label><input class=l id=fx value="${H(f.ms||'100-200')}"></div></div>`)+
  card('refresh','Mux','چند اتصال روی یک اتصال TCP',`<div class=cb><div class=row><span>Mux روشن باشد<small>کانفیگ‌هایی که flow دارند (مثل xtls-rprx-vision) خودکار بدون Mux می‌مانند</small></span>${sw('fm',f.m,'')}</div>
- <div class=fld><label>همزمانی (Concurrency) · از ۱- تا ۱۰۲۴</label><input class=l id=fc type=number min=0 max=1024 value="${f.mc||8}"></div>
- <div class=fld><label>همزمانی xudp (xudp concurrency)</label><input class=l id=fxc type=number min=0 max=1024 value="${f.xc??16}"></div>
- <div class=fld><label>UDP 443 در xudp (xudp UDP 443)</label><select id=fxu>${['reject','allow','skip'].map(v=>`<option ${(f.xu||'reject')==v?'selected':''}>${v}</option>`).join('')}</select></div>${f.xs?'':'<p class=m>به نظر می‌رسد نسخهٔ Passwall نصب‌شده تنظیم‌های xudp را پشتیبانی نمی‌کند؛ ذخیره می‌شوند اما اعمال نمی‌شوند.</p>'}</div>`)+
+ <div class=fld><label>همزمانی Mux (Mux concurrency) · از ۱- تا ۱۰۲۴</label><input class=l id=fc type=number min=-1 max=1024 value="${f.mc??-1}"></div>
+ <div class=fld><label>همزمانی XUDP (XUDP Mux concurrency)</label><input class=l id=fxc type=number min=0 max=1024 value="${f.xc??8}"></div>${f.xs?'':'<p class=m>به نظر می‌رسد نسخهٔ Passwall نصب‌شده تنظیم‌های xudp را پشتیبانی نمی‌کند؛ ذخیره می‌شوند اما اعمال نمی‌شوند.</p>'}</div>`)+
  nzCard()+
  `<div class=card><div class=cb><button class=p onclick=fragSave()>ذخیره و اعمال</button><p class=m>بعد از ذخیره، فیلترشکن دوباره راه می‌افتد. اگر کانفیگی با فرگمنت یا Mux کند یا قطع شد، همین‌جا خاموش‌شان کنید.</p></div></div>`}
-async function fragSave(){nzSync();const r=await api('fragset',{f:$('#ff').checked?1:0,pk:$('#fp').value,len:$('#fl').value,iv:$('#fi').value,ms:$('#fx').value,m:$('#fm').checked?1:0,mc:$('#fc').value,xc:$('#fxc').value,xu:$('#fxu').value,ne:NE,nz:JSON.stringify(NZ)});toast(r.err?'مقدارها نامعتبر است':r.n?'روی '+fa(r.n)+' کانفیگ اعمال شد':'کانفیگ Xray یافت نشد')}
+async function fragSave(){nzSync();const r=await api('fragset',{f:$('#ff').checked?1:0,pk:$('#fp').value,len:$('#fl').value,iv:$('#fi').value,ms:$('#fx').value,m:$('#fm').checked?1:0,mc:$('#fc').value,xc:$('#fxc').value,ne:NE});toast(r.err?'مقدارها نامعتبر است':r.n?'روی '+fa(r.n)+' کانفیگ اعمال شد':'کانفیگ Xray یافت نشد')}
 const PING={};let PQ=0;
 const pingCell=id=>{const v=PING[id];if(v===undefined)return '';if(v==='…')return '<span class=m>…</span>';const r=v.r,t=v.t,c=(ms,l)=>`<span class=ltr style="color:${pcol(ms,1)}">${fa(ms)} ms</span>${l||''}`;if(r>0)return c(r,t>0?` <small class=m>TCP ${fa(t)}</small>`:'');if(t>0)return c(t,' <small class=m>TCP</small>');return '<span style="color:var(--r)">خطا</span>'};
 async function subUpd(){const b=$('#subb');if(!b||b.classList.contains('spin'))return;b.classList.add('spin');toast('در حال به‌روزرسانی لینک اشتراک…');const g=NG=='def'?'':NG;let r;try{r=await api('subupd',{id:g})}catch(e){r={err:1}}if(r&&r.err){b.classList.remove('spin');toast(r.err=='none'?'این سربرگ لینک اشتراک ندارد':'به‌روزرسانی نشد');return}
@@ -336,12 +327,11 @@ function j2l(c){const o=(c.outbounds||[]).find(x=>x.tag=='proxy')||(c.outbounds|
  if(o.protocol=='shadowsocks'&&sv)return 'ss://'+btoa(sv.method+':'+sv.password)+`@${sv.address}:${sv.port}#${nm}`;return''}
 // per-config settings (fragment / mux / noise) of a JSON config, stored on the router per server and applied when that node is selected
 function jcf(c){const os=c.outbounds||[],px=os.find(x=>x.tag=='proxy')||os.find(x=>/^(vless|vmess|trojan|shadowsocks)$/.test(x.protocol));if(!px)return null;const S=px.settings||{},v=(S.vnext||[])[0]||(S.servers||[])[0];if(!v)return null;
- const ok=x=>String(x==null?'':x).replace(/[^0-9a-z-]/g,''),rg=/^\d+(-\d+)?$/,o={k:v.address+':'+v.port,r:Array.from(new TextEncoder().encode(String(c.remarks||''))).map(b=>b.toString(16).padStart(2,'0')).join(''),f:0,m:0,ne:0},dp=((px.streamSettings||{}).sockopt||{}).dialerProxy,
+ const ok=x=>String(x==null?'':x).replace(/[^0-9a-z-]/g,''),o={k:v.address+':'+v.port,r:Array.from(new TextEncoder().encode(String(c.remarks||''))).map(b=>b.toString(16).padStart(2,'0')).join(''),f:0,m:0,ne:0},dp=((px.streamSettings||{}).sockopt||{}).dialerProxy,
  fo=os.find(x=>x.tag==dp&&x.protocol=='freedom'&&(x.settings||{}).fragment)||os.find(x=>x.protocol=='freedom'&&(x.settings||{}).fragment);
  if(fo){const f=fo.settings.fragment;o.f=1;o.pk=ok(f.packets)||'tlshello';o.len=ok(f.length)||'100-200';o.iv=ok(f.interval)||'10-20';o.ms=ok(f.maxSplit)||'100-200'}
- const mx=px.mux;if(mx&&mx.enabled&&!(mx.concurrency<0)){o.m=1;o.mc=Math.min(1024,Math.max(0,parseInt(mx.concurrency)||8));if(mx.xudpConcurrency>=0)o.xc=Math.min(1024,parseInt(mx.xudpConcurrency));if(['reject','allow','skip'].includes(mx.xudpProxyUDP443))o.xu=mx.xudpProxyUDP443}
- const nf=os.find(x=>x.protocol=='freedom'&&Array.isArray((x.settings||{}).noises)&&x.settings.noises.length);
- if(nf){const nz=nf.settings.noises.map(z=>({t:z.type||'rand',p:String(z.packet),d:String(z.delay),a:z.applyTo||'ip'})).filter(z=>['rand','str','base64','hex'].includes(z.t)&&rg.test(z.p)&&rg.test(z.d)&&['ip','ipv4','ipv6'].includes(z.a)).slice(0,8);if(nz.length){o.ne=1;o.nz=nz}}
+ const mx=px.mux;if(mx&&mx.enabled){o.m=1;const c=parseInt(mx.concurrency),x=parseInt(mx.xudpConcurrency);o.mc=Number.isNaN(c)?-1:Math.min(1024,Math.max(-1,c));o.xc=Number.isNaN(x)?8:Math.min(1024,Math.max(0,x))}
+ if(os.find(x=>x.protocol=='freedom'&&Array.isArray((x.settings||{}).noises)&&x.settings.noises.length))o.ne=1;
  return o.f||o.m||o.ne?o:null}
 function conv(t){t=t.trim();if(t[0]!='{'&&t[0]!='[')return t;try{const d=JSON.parse(t),A=Array.isArray(d)?d:[d],L=A.map(j2l).filter(Boolean);if(!L.length){toast('در JSON خروجی proxy پیدا نشد');return null}const J=A.filter(c=>j2l(c)).map(jcf).filter(Boolean);return L.join('\n')+J.map(o=>'\n#pwp '+JSON.stringify(o)).join('')}catch(e){toast('JSON نامعتبر است');return null}}
 async function doImp(){const tx=conv($('#imp').value);if(tx===null)return;await api('import',{},tx);toast(tx.includes('#pwp ')?'ذخیره شد؛ تنظیمات کانفیگ (فرگمنت، Mux، نویز) با انتخاب همان کانفیگ روشن می‌شود':'ذخیره شد؛ در حال دریافت کانفیگ‌ها…');[20000,50000].forEach(ms=>setTimeout(()=>{if(PG=='vpn'&&VT=='node')nodeRefresh()},ms))}
