@@ -84,7 +84,7 @@ Xray فقط روی حافظه‌ی عادی (فلش یا فلش USB با extroot
 ## 📂 ساختار ریپو
 
 ```
-install.sh              نصب، آپدیت سریع و حذف (v1.52)
+install.sh              نصب، آپدیت سریع و حذف (v1.53)
 www/index.html          رابط کاربری
 www/vazirmatn.woff2     فونت
 www/cgi-bin/api         API سبک (shell)؛ روی روتر: /www/cgi-bin/passwallpro-api

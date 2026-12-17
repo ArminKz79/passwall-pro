@@ -424,7 +424,7 @@ quality)
   tail -n $n $D/hist 2>/dev/null|awk 'BEGIN{printf "["}{printf "%s[%s,%s,%s,%s,%s]",s,$1,$2,$3,$4,$5;s=","}END{print "]"}';;
 site)
   # "HTTP request latency" like Passwall's own connection test (luci connect_status), ONE service per call, started by a click.
-  k=$(q k); case "$k" in g) u=https://www.google.com/generate_204;; cf) u=https://www.cloudflare.com/;; ig) u=https://www.instagram.com/;; tg) u=https://telegram.org/;; yt) u=https://www.youtube.com/generate_204;; gh) u=https://www.github.com;; *) echo '{"err":"bad"}';exit;; esac
+  k=$(q k); case "$k" in g) u=https://www.google.com/generate_204;; cf) u=https://www.cloudflare.com/;; ig) u=https://www.instagram.com/;; tg) u=https://telegram.org/;; yt) u=https://www.youtube.com/generate_204;; gh) u=https://github.com/;; *) echo '{"err":"bad"}';exit;; esac
   VON=0; [ "$(uci -q get $G.enabled)" = 1 ] && VON=1
   pr(){ case "$1" in 10.*|192.168.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*|127.*|"") return 0;; esac; return 1; }
   # output: http_code time_starttransfer remote_ip time_connect
@@ -448,19 +448,22 @@ site)
     done
     [ -z "$px" ] && { rm -f $D/socks; via=1; }
   fi
-  # two requests: the first pays for DNS and for opening the outbound connection (cold start); the faster one is the real latency, the first is shown in the tooltip
-  best=; first=; conn=; c=000
+  # ONE curl process, the same URL twice on one connection: the first request pays for DNS + TCP + TLS through the tunnel (shown in the tooltip),
+  # the second one reuses that connection, so its time is the real round trip to the site through the tunnel = the "ping". No redirects are followed
+  # (a redirect to another host would add a second cold connection to the number).
+  ok=0; t1=; t2=; tc=
   for try in 1 2; do
-    o=$(hc "$px" "$u"); set -- $o; c1=${1:-000}; t1=${2:-0}; ip1=${3:-}; tc1=${4:-0}
+    o=$(curl -o /dev/null -o /dev/null -I -sk --connect-timeout 3 -m 8 $px -w '%{http_code} %{time_starttransfer} %{remote_ip} %{time_connect}\n' "$u" "$u" 2>/dev/null)
+    set -- $(echo "$o"|sed -n 1p); c1=${1:-000}; t1=${2:-0}; ip1=${3:-}; tc=${4:-0}
+    set -- $(echo "$o"|sed -n 2p); c2=${1:-000}; t2=${2:-}; ip2=${3:-}
     [ -z "$px" ] && pr "$ip1" && c1=000
     case "$c1" in *[!0-9]*) c1=000;; esac
-    if [ "$c1" != 000 ] && [ "$c1" -lt 500 ]; then
-      [ -z "$first" ] && first=$t1
-      best=$(awk -v a="$best" -v b="$t1" 'BEGIN{if(a==""||b+0<a+0)print b;else print a}')
-      conn=$(awk -v a="$conn" -v b="$tc1" 'BEGIN{if(a==""||b+0<a+0)print b;else print a}')
-    fi
+    if [ "$c1" != 000 ] && [ "$c1" -lt 500 ]; then ok=1; break; fi
   done
-  if [ -n "$best" ]; then echo "{\"k\":\"$k\",\"ms\":$(awk -v t=$best 'BEGIN{v=t*1000+0.5;if(v<1)v=1;printf "%d",v}'),\"hs\":$(awk -v t=$first 'BEGIN{printf "%d",t*1000+0.5}'),\"cn\":$(awk -v t=$conn 'BEGIN{printf "%d",t*1000+0.5}'),\"ok\":1,\"d\":$via}"; else echo "{\"k\":\"$k\",\"ms\":0,\"ok\":0}"; fi;;
+  case "$c2" in *[!0-9]*) c2=000;; esac
+  [ "$c2" = 000 ] && t2=
+  [ -z "$t2" ] && t2=$t1
+  if [ $ok = 1 ]; then echo "{\"k\":\"$k\",\"ms\":$(awk -v t=$t2 'BEGIN{v=t*1000+0.5;if(v<1)v=1;printf "%d",v}'),\"hs\":$(awk -v t=$t1 'BEGIN{printf "%d",t*1000+0.5}'),\"cn\":$(awk -v t=$tc 'BEGIN{printf "%d",t*1000+0.5}'),\"ok\":1,\"d\":$via}"; else echo "{\"k\":\"$k\",\"ms\":0,\"ok\":0}"; fi;;
 diag)
   RH=$(uci -q get network.lan.ipaddr); RH=${RH%%/*}
   EH=$(uci -q get $P.ext_host); EH=${EH:-1.1.1.1}; NH=$(uci -q get $P.nat_host); NH=${NH:-185.51.200.2}
