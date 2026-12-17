@@ -423,30 +423,24 @@ quality)
   n=12; [ "$(q r)" = 6h ] && n=72; [ "$(q r)" = 24h ] && n=288; [ "$(q r)" = week ] && n=2016
   tail -n $n $D/hist 2>/dev/null|awk 'BEGIN{printf "["}{printf "%s[%s,%s,%s,%s,%s]",s,$1,$2,$3,$4,$5;s=","}END{print "]"}';;
 sites)
-  # Real reachability, not ICMP: ICMP passes even for filtered sites. We time a light HTTPS request (HEAD, like Passwall's own status test) and require a real answer.
-  # VPN off: sees what Iran's network really allows (filtered sites fail). VPN on: router traffic goes through the tunnel (localhost_proxy=1), so it shows the VPN latency.
-  # The time shown is connect + TLS + first byte WITHOUT the DNS lookup, so a slow resolver does not make a good line look bad.
-  # VPN on: Iran's ISP DNS answers a private address (10.10.x.x) for filtered sites (Instagram, Telegram, YouTube...). If the local resolver gives
-  # such an answer or nothing, the name is asked from 8.8.8.8 (that UDP goes through the tunnel) and the request is sent to the real address.
+  # "HTTP request latency" exactly like Passwall's own connection test (luci passwall connect_status):
+  #   curl -I -sL --connect-timeout 3 -w '%{http_code}:%{time_total}'  and  time_total (DNS + connect + TLS + answer) shown in ms.
+  # VPN on: the request goes through Xray's local SOCKS port with remote DNS (socks5h), VPN off: direct (filtered sites then fail, which is the truth).
+  # The sites are measured ONE AFTER ANOTHER, not at once: on a small router five parallel TLS handshakes slow each other down
+  # (that made every site show 2000+ ms instead of the real ~200 ms).
   VON=0; [ "$(uci -q get $G.enabled)" = 1 ] && VON=1
-  TO=; command -v timeout >/dev/null 2>&1 && TO="timeout 4"
   SP=$(uci -q get $G.tcp_node_socks_port); SP=${SP:-1070}
-  for e in g:www.google.com/generate_204 cf:www.cloudflare.com/ ig:www.instagram.com/ tg:telegram.org/ yt:www.youtube.com/generate_204 gh:github.com/; do
-    ( k=${e%%:*}; u=${e#*:}; h=${u%%/*}
-      pr(){ case "$1" in 10.*|192.168.*|172.1[6-9].*|172.2*|172.3[01].*|127.*|"") return 0;; esac; return 1; }
-      try(){ curl -sI -m 5 --connect-timeout 4 $1 -o /dev/null -w '%{http_code} %{time_starttransfer} %{remote_ip} %{time_namelookup}' "https://$u" 2>/dev/null; }
-      # VPN on: like Passwall's own connection test, ask through Xray's local SOCKS port with remote DNS (socks5-hostname): no DNS pollution, real tunnel latency
-      o=; [ $VON = 1 ] && o=$(curl -sI -m 6 --connect-timeout 4 --socks5-hostname 127.0.0.1:$SP -o /dev/null -w '%{http_code} %{time_starttransfer} socks 0' "https://$u" 2>/dev/null)
-      set -- $o; case "${1:-000}" in 000) o=$(try);; esac
-      set -- $o; c=${1:-000}; t=${2:-0}; ip=${3:-}; nl=${4:-0}
-      if { [ "$c" = 000 ] || pr "$ip"; } && [ $VON = 1 ]; then
-        a=$($TO nslookup $h 8.8.8.8 2>/dev/null|awk '/^Name:/{f=1} f{for(i=1;i<=NF;i++)if($i~/^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/){print $i;exit}}'|head -n1)
-        if [ -n "$a" ]; then o=$(try "--resolve $h:443:$a"); set -- $o; c=${1:-000}; t=${2:-0}; ip=${3:-}; nl=${4:-0}; fi
-      fi
-      pr "$ip" && c=000
-      case "$c" in *[!0-9]*) c=000;; esac
-      if [ "$c" != 000 ] && [ "$c" -lt 500 ]; then echo "$(awk -v t=$t -v n=$nl 'BEGIN{v=(t-n)*1000+0.5;if(v<1)v=1;printf "%d",v}') 1" >$D/st_$k; else echo "0 0" >$D/st_$k; fi ) >/dev/null 2>&1 &
-  done; wait
+  pr(){ case "$1" in 10.*|192.168.*|172.1[6-9].*|172.2*|172.3[01].*|127.*|"") return 0;; esac; return 1; }
+  hc(){ curl -o /dev/null -I -sL --connect-timeout 3 -m 5 --max-redirs 3 $1 -w '%{http_code} %{time_total} %{remote_ip}' "$2" 2>/dev/null; }
+  for e in g:https://www.google.com/generate_204 cf:https://www.cloudflare.com/ ig:https://www.instagram.com/ tg:https://telegram.org/ yt:https://www.youtube.com/generate_204 gh:https://www.github.com; do
+    k=${e%%:*}; u=${e#*:}; o=; ip=
+    if [ $VON = 1 ]; then o=$(hc "-x socks5h://127.0.0.1:$SP" "$u"); set -- $o; c=${1:-000}; [ "$c" != 000 ] && ip=socks; fi
+    if [ $VON != 1 ] || [ "${c:-000}" = 000 ]; then o=$(hc "" "$u"); set -- $o; c=${1:-000}; ip=${3:-}; fi
+    set -- $o; c=${1:-000}; t=${2:-0}
+    pr "$ip" && c=000
+    case "$c" in *[!0-9]*) c=000;; esac
+    if [ "$c" != 000 ] && [ "$c" -lt 500 ]; then echo "$(awk -v t=$t 'BEGIN{v=t*1000+0.5;if(v<1)v=1;printf "%d",v}') 1" >$D/st_$k; else echo "0 0" >$D/st_$k; fi
+  done
   printf '['; s=
   for k in g cf ig tg yt gh; do read -r m o <$D/st_$k 2>/dev/null; printf '%s{"k":"%s","ms":%s,"ok":%s}' "$s" $k ${m:-0} ${o:-0}; s=,; done; echo ']';;
 diag)

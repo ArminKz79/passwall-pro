@@ -178,7 +178,7 @@ pad:'<rect x="2.5" y="7" width="19" height="11" rx="5.5" fill="currentColor" fil
 branch:'<g transform="translate(.53 -.14)"><circle cx="6" cy="5.5" r="2.3" fill="currentColor" fill-opacity=".24"/><circle cx="6" cy="18.5" r="2.3" fill="currentColor" fill-opacity=".24"/><circle cx="18" cy="8.5" r="2.3" fill="currentColor" fill-opacity=".24"/><path d="M6 7.8v8.4"/><path d="M18 10.8c0 3.8-4.6 4.4-9.8 6.4"/></g>'};
 const sic=n=>`<svg class=i viewBox="0 0 24 24">${SI[n]}</svg>`;
 const SITES=[['g','گوگل','lens','#4285f4'],['cf','کلودفلر','cloud','#f6821f'],['ig','اینستاگرام','cam','#e1306c'],['tg','تلگرام','plane','#229ed9'],['yt','یوتیوب','play','#ff0000'],['gh','گیت‌هاب','branch','#57606a']];
-const pcol=(ms,ok)=>!ok?'var(--r)':ms<100?'var(--g)':ms<250?'var(--o)':'var(--r)';
+const pcol=(ms,ok)=>!ok?'var(--r)':ms<300?'var(--g)':ms<800?'var(--o)':'var(--r)';
 async function loadSites(){try{const r=await api('sites');if(NT!='q'||!$('#sg'))return;r.forEach(x=>{const e=$('#s_'+x.k);if(e)e.innerHTML=x.ok?`<span class=ltr>${fa(x.ms)} ms</span>`:'قطع';if(e)e.style.color=pcol(x.ms,x.ok)})}catch(e){}}
 R.net=()=>{NT='q';netTab('q')};
 window.netTab=async t=>{NT=t;$('#pg').innerHTML=tabs([['q','کیفیت خط'],['speed','تست سرعت'],['game','بازی']],t,'netTab')+'<div id=nb></div>';clearInterval(T);
