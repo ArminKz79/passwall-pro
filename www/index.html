@@ -281,8 +281,8 @@ const siBox=(s,d,ls)=>{const nm=(d&&d.n)||(s?gName(s):'');let b='';
   if(d.e){const dl=Math.ceil((d.e*1000-Date.now())/864e5);b+=`<div class=sex><span style="color:${dl>0?(dl<=3?'var(--o)':'inherit'):'var(--r)'}">${dl>0?'اعتبار: '+fa(dl)+' روز دیگر':'اعتبار تمام شده است'}</span><small>${new Date(d.e*1000).toLocaleDateString('fa-IR')}</small></div>`}
  }else b=ls.map(n=>`<div class=sib style="margin-top:4px"><span class=ic>${ic('info')}</span><span>${H(n.n)}</span></div>`).join('');
  return `<div class="card sbx"><div class=cb>${nm?`<h4>${H(nfl(nm))}</h4>`:''}${b}</div></div>`};
-const LNK='Passwall Pro Links';
-const gTabs=()=>(ND.subs||[]).filter(x=>x.r!=LNK);
+const LNK='Default';
+const gTabs=()=>(ND.subs||[]).filter(x=>x.r!=LNK&&x.r!='Passwall Pro Links');
 const gName=x=>x.nm||((m=>m?'Sub'+(m[1]||1):x.r)(/^Passwall Pro Subs(?: (\d+))?$/.exec(x.r)));
 const gOf=n=>{const x=gTabs().find(y=>y.r==n.g);return x?x.id:'def'};
 const gList=g=>ND.list.filter(n=>!isInfo(n.n)&&gOf(n)==g);

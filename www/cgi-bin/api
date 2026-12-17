@@ -59,6 +59,38 @@ ircompose(){ mkdir -p $IRD; for t in ip host; do
     [ -s $IRD/iran_$t ] || { [ -s $R/direct_$t ] && cp $R/direct_$t $IRD/iran_$t; }
     { iron && cat $IRD/iran_$t 2>/dev/null; cat $CU.$t 2>/dev/null; } >$R/direct_$t.new; mv $R/direct_$t.new $R/direct_$t; done; }
 
+# the entry for links / pasted configs is called "Default" (older versions: "Passwall Pro Links"); rename it together with the configs inside it
+mglinks(){ sh_=$(uci -q show passwall); case "$sh_" in *"='Passwall Pro Links'"*) ;; *) return 0;; esac
+  for n in $(printf '%s\n' "$sh_"|sed -n "s/^passwall\.\([^.=]*\)\.group='Passwall Pro Links'$/\1/p"); do uci set passwall.$n.group=Default; done
+  for n in $(printf '%s\n' "$sh_"|sed -n "s/^passwall\.\([^.=]*\)\.remark='Passwall Pro Links'$/\1/p"); do uci set passwall.$n.remark=Default; done
+  uci commit passwall; }
+
+# Saved links of the "Default" entry (/etc/passwallpro-links) are re-fetched by every import, so a config that was deleted
+# would come back with the next import. These helpers keep that file in step with the real configs.
+# nodetab [id]: one line per config "address:port<TAB>every other option value" (all configs of the Default group, or just [id])
+nodetab(){ uci -q show passwall|awk -v q="'" -v want="$1" '
+  function uv(v){if(substr(v,1,1)==q)v=substr(v,2,length(v)-2);return v}
+  /^passwall\.[^.=]+=nodes$/{split($0,a,/[.=]/);isn[a[2]]=1;next}
+  /^passwall\.[^.=]+\.[A-Za-z_0-9]+=/{split($0,a,/[.=]/);i=a[2];k=a[3];v=uv(substr($0,index($0,"=")+1));if(k=="group")gr[i]=v;else if(k=="address")ad[i]=v;else if(k=="port")pt[i]=v;else al[i]=al[i] "\t" v}
+  END{for(i in isn)if((want!=""?i==want:gr[i]=="Default")&&ad[i]!=""&&pt[i]!="")print ad[i] ":" pt[i] al[i]}'; }
+# lkchk link tabfile: 0 = the link belongs to a config in the table, 1 = it does not, 2 = cannot tell (kept)
+lkchk(){ l=$1; h=; p=; c=
+  case "$l" in
+   vmess://*) j=$(printf '%s' "${l#vmess://}"|tr -d ' \r'|base64 -d 2>/dev/null); h=$(jsonfilter -s "$j" -e '@.add' 2>/dev/null); p=$(jsonfilter -s "$j" -e '@.port' 2>/dev/null); c=$(jsonfilter -s "$j" -e '@.id' 2>/dev/null);;
+   vless://*|trojan://*|hysteria2://*|tuic://*)
+     r=${l#*://}; r=${r%%#*}; r=${r%%\?*}; r=${r%%/*}; case "$r" in *@*) ;; *) return 2;; esac
+     ui=${r%%@*}; hp=${r#*@}; c=${ui%%:*}; p=${hp##*:}; h=${hp%:*}; h=${h#\[}; h=${h%\]};;
+   *) return 2;;
+  esac
+  case "$c" in *%*) return 2;; esac
+  [ -n "$h" ] && [ -n "$p" ] && [ -n "$c" ] || return 2
+  awk -F'\t' -v hp="$h:$p" -v c="$c" '$1==hp{for(i=2;i<=NF;i++)if($i==c)f=1}END{exit !f}' "$2" && return 0; return 1; }
+# lkfilter drop|keep tabfile: reads links, prints the ones to keep ("drop" = remove links that match the table, "keep" = keep only matching/unknown links)
+lkfilter(){ while IFS= read -r ln; do [ -n "$ln" ] || continue; lkchk "$ln" "$2"; rc=$?
+    if [ "$1" = drop ]; then [ $rc = 0 ] || echo "$ln"; else [ $rc = 1 ] || echo "$ln"; fi; done; }
+# write the saved links back and refresh the temporary subscription file
+lksave(){ [ -f /etc/passwallpro-links ] || return 0; cat >/etc/passwallpro-links.n; mv /etc/passwallpro-links.n /etc/passwallpro-links; }
+
 case "$(q a)" in
 status)
   pw=0; pidof xray >/dev/null && pw=1
@@ -83,6 +115,7 @@ toggle)
   uci set $G.enabled=$v; uci commit passwall
   if [ $v = 1 ]; then rst; else /usr/bin/wp-ks disarm; bgs '/etc/init.d/passwall stop; sync; echo 3 >/proc/sys/vm/drop_caches'; fi; ok;;
 nodes)
+  mglinks
   # subscription entries added through LuCI or by older versions can be unnamed ("@subscribe_list[0]"); the panel needs a real name to delete / rename / update them, so they get one
   rn=$(uci -q show passwall|grep -c '^passwall\.@subscribe_list\['); [ "$rn" -gt 300 ] && rn=300; rc=0
   while [ $rc -lt $rn ]; do rc=$((rc+1)); nm=wpsub$(tr -dc 'a-f0-9' </dev/urandom|head -c 8); uci rename "passwall.@subscribe_list[0]=$nm" 2>/dev/null || break; done
@@ -187,6 +220,7 @@ nping)
 delnode)
   id=$(q id); case "$id" in ""|*[!0-9a-zA-Z_]*) echo '{"err":"bad"}';exit;; esac
   [ "$(uci -q get passwall.$id)" = nodes ] || { echo '{"err":"bad"}';exit; }
+  if [ -s /etc/passwallpro-links ]; then nodetab $id >$D/dtab; lkfilter drop $D/dtab </etc/passwallpro-links|lksave; rm -f $D/dtab; fi
   uci delete passwall.$id; uci commit passwall; curfix
   printf '{"cur":"%s","en":%s}\n' "$(uci -q get $G.tcp_node)" "$(bit "$(uci -q get $G.enabled)")";;
 setnode)
@@ -217,7 +251,7 @@ import)
   IP=$(uci get network.lan.ipaddr); IP=${IP%%/*}
   # previous nodes are kept: every import adds a new subscription entry (same URL again = that entry is refreshed in place) and only the new/refreshed entries are updated
   ids=
-  add(){ s=$(uci add passwall subscribe_list); uci set passwall.$s.remark="Passwall Pro $1"; uci set passwall.$s.url="$2"; uci set passwall.$s.allowInsecure=1; ids="$ids $s"; }
+  add(){ s=$(uci add passwall subscribe_list); uci set passwall.$s.remark="$1"; uci set passwall.$s.url="$2"; uci set passwall.$s.allowInsecure=1; ids="$ids $s"; }
   # settings found in an imported JSON config (fragment / mux / noise) are stored per server (address:port) and applied when that node is selected
   JC=/etc/passwallpro-jcfg
   printf '%s' "$body"|tr -d '\r'|sed -n 's/^#pwp //p'|head -n 40|while IFS= read -r ln; do
@@ -230,15 +264,16 @@ import)
     # unguessable file name: other devices on the LAN cannot just open /passwallpro/links.txt
     LT=$(uci -q get $P.lt); case "$LT" in ""|*[!0-9a-f]*) LT=$(tr -dc 'a-f0-9' </dev/urandom|head -c 24); uci set $P=main; uci set $P.lt=$LT; uci commit passwallpro;; esac
     rm -f /www/passwallpro/links.txt /www/passwallpro/l-*.txt
-    # one "Passwall Pro Links" entry: the links of earlier imports are kept (merged, no duplicates), so refreshing the entry does not drop them
+    # one "Default" entry: the links of earlier imports are kept (merged, no duplicates), so refreshing the entry does not drop them
+    if [ -s /etc/passwallpro-links ] && [ -n "$(find /etc/passwallpro-links -mmin +5 2>/dev/null)" ]; then mglinks; nodetab >$D/ptab; lkfilter keep $D/ptab </etc/passwallpro-links|lksave; rm -f $D/ptab; fi
     { cat /etc/passwallpro-links 2>/dev/null; cat $D/links; }|awk '!s[$0]++'|tail -n 300 >/etc/passwallpro-links.n; mv /etc/passwallpro-links.n /etc/passwallpro-links
     base64 /etc/passwallpro-links|tr -d '\n' >$D/sub.txt; ln -sf $D/sub.txt /www/passwallpro/l-$LT.txt
-    lk=$(uci -q show passwall|sed -n "s/^passwall\.\([^.=]*\)\.remark='Passwall Pro Links'$/\1/p"|head -n1)
-    if [ -n "$lk" ]; then uci set passwall.$lk.url="http://$IP/passwallpro/l-$LT.txt"; ids="$ids $lk"; else add Links "http://$IP/passwallpro/l-$LT.txt"; fi
+    mglinks; lk=$(uci -q show passwall|sed -n "s/^passwall\.\([^.=]*\)\.remark='Default'$/\1/p"|head -n1)
+    if [ -n "$lk" ]; then uci set passwall.$lk.url="http://$IP/passwallpro/l-$LT.txt"; ids="$ids $lk"; else add Default "http://$IP/passwallpro/l-$LT.txt"; fi
   fi
   n=0; for u in $(printf '%s' "$body"|tr -d '\r'|grep -E '^https?://'); do n=$((n+1))
     ex=$(uci -q show passwall|awk -v t=".url='$u'" 'index($0,t)&&/^passwall\.[^.=]+\.url=/{split($0,a,/[.=]/);print a[2];exit}')
-    if [ -n "$ex" ]; then ids="$ids $ex"; else sc=$(uci -q show passwall|grep -c "\.remark='Passwall Pro Subs"); if [ "$sc" = 0 ]; then add Subs "$u"; else add "Subs $((sc+1))" "$u"; fi; fi; done
+    if [ -n "$ex" ]; then ids="$ids $ex"; else sc=$(uci -q show passwall|grep -c "\.remark='Passwall Pro Subs"); if [ "$sc" = 0 ]; then add "Passwall Pro Subs" "$u"; else add "Passwall Pro Subs $((sc+1))" "$u"; fi; fi; done
   uci commit passwall
   # the temporary subscription link is deleted as soon as the nodes are fetched (nothing stays readable on the LAN)
   N0=$(uci -q show passwall|grep -c '=nodes$')
