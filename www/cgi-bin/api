@@ -15,17 +15,20 @@ ksarm(){ [ "$(uci -q get $P.ks)" != 0 ] && [ "$(uci -q get $G.enabled)" = 1 ] &&
 isinfo(){ case "$1" in *[0-9]GB*|*[0-9]\ GB*|*[0-9]MB*|*[0-9]\ MB*|*[0-9]TB*|*اعتبار*|*xpire*|*emaining*|*raffic*|*⌛*|*حجم*|*ترافیک*|*باقی*) return 0;; esac; return 1; }
 # is $1 an existing Passwall node?
 nodeok(){ [ -n "$1" ] && [ "$(uci -q get passwall.$1)" = nodes ]; }
+# newer Passwall versions keep the active config in the option "node" (LuCI field "Proxy Node"); older ones in "tcp_node": cur reads it, setn writes both
+cur(){ n=$(uci -q get $G.node); nodeok "$n" && { echo "$n"; return; }; uci -q get $G.tcp_node; }
+setn(){ uci set $G.node=$1; uci set $G.tcp_node=$1; uci set $G.udp_node=tcp; }
 # make sure the main switch has a usable node: if tcp_node is empty or points to a node that no longer exists
 # (e.g. after a subscription update), the first real Xray node is selected (traffic/expiry info entries are skipped)
-heal(){ c=$(uci -q get $G.tcp_node); nodeok "$c" && return 0
+heal(){ c=$(cur); nodeok "$c" && { [ "$(uci -q get $G.node)" = "$c" ] && [ "$(uci -q get $G.tcp_node)" = "$c" ] || { setn $c; uci commit passwall; }; return 0; }
   for i in $(uci -q show passwall|sed -n 's/^passwall\.\([^.=]*\)=nodes$/\1/p'); do
     [ "$(uci -q get passwall.$i.type)" = Xray ] || continue
     case "$(uci -q get passwall.$i.protocol)" in ""|_*) continue;; esac
     isinfo "$(uci -q get passwall.$i.remarks)" && continue
-    uci set $G.tcp_node=$i; uci set $G.udp_node=tcp; uci commit passwall; return 0
+    setn $i; uci commit passwall; return 0
   done; return 1; }
 # after the active config was deleted: pick another real node (and reconnect); with no node left the filter is switched off (and the kill switch released) so the internet is not cut
-curfix(){ nodeok "$(uci -q get $G.tcp_node)" && return 0
+curfix(){ nodeok "$(cur)" && return 0
   if heal; then [ "$(uci -q get $G.enabled)" = 1 ] && rst
   else uci set $G.enabled=0; uci commit passwall; /usr/bin/wp-ks disarm; bgs '/etc/init.d/passwall stop'; fi; }
 rst(){ heal; ksarm; rm -f $D/tun_since; bgs '/etc/init.d/passwall restart; sleep 25; /usr/bin/wp-collect'; }
@@ -59,6 +62,17 @@ ircompose(){ mkdir -p $IRD; for t in ip host; do
     [ -s $IRD/iran_$t ] || { [ -s $R/direct_$t ] && cp $R/direct_$t $IRD/iran_$t; }
     { iron && cat $IRD/iran_$t 2>/dev/null; cat $CU.$t 2>/dev/null; } >$R/direct_$t.new; mv $R/direct_$t.new $R/direct_$t; done; }
 
+# subscription entries are called Sub1, Sub2 ... (older versions: "Passwall Pro Subs", "Passwall Pro Subs 2"); nextsub = first free number after the highest
+nextsub(){ mx=0; for n in $(uci -q show passwall|sed -n "s/^passwall\.[^.=]*\.remark='Sub\([0-9][0-9]*\)'$/\1/p"); do [ "$n" -gt "$mx" ] && mx=$n; done; echo $((mx+1)); }
+# rename old entries together with the configs inside them (group), so Passwall keeps recognising its configs; config ids stay the same, so the selected config is not affected
+mgsubs(){ sh_=$(uci -q show passwall); case "$sh_" in *"remark='Passwall Pro Subs"*) ;; *) return 0;; esac
+  for s in $(printf '%s\n' "$sh_"|sed -n "s/^passwall\.\([^.=]*\)\.remark='Passwall Pro Subs\( [0-9][0-9]*\)\{0,1\}'$/\1/p"); do
+    old=$(uci -q get passwall.$s.remark); k=${old#Passwall Pro Subs}; k=${k# }; [ -n "$k" ] || k=1
+    [ -n "$(uci -q show passwall|sed -n "s/^passwall\.\([^.=]*\)\.remark='Sub$k'$/\1/p")" ] && k=$(nextsub)
+    new=Sub$k
+    for n in $(printf '%s\n' "$sh_"|sed -n "s/^passwall\.\([^.=]*\)\.group='$old'$/\1/p"); do uci set passwall.$n.group=$new; done
+    uci set passwall.$s.remark=$new
+  done; uci commit passwall; }
 # the entry for links / pasted configs is called "Default" (older versions: "Passwall Pro Links"); rename it together with the configs inside it
 mglinks(){ sh_=$(uci -q show passwall); case "$sh_" in *"='Passwall Pro Links'"*) ;; *) return 0;; esac
   for n in $(printf '%s\n' "$sh_"|sed -n "s/^passwall\.\([^.=]*\)\.group='Passwall Pro Links'$/\1/p"); do uci set passwall.$n.group=Default; done
@@ -100,7 +114,7 @@ status)
   t=$(awk -v i="$w:" '$1==i{print $2,$10}' /proc/net/dev); t=${t:-0 0}
   read -r l1 _ </proc/loadavg; cp=$(cpu)
   set -- $(df /overlay 2>/dev/null|awk 'NR==2{print $2,$3}'); ft=${1:-0}; fu=${2:-0}
-  nid=$(uci -q get $G.tcp_node); nn=$(uci -q get passwall.$nid.remarks|esc)
+  nid=$(cur); nn=$(uci -q get passwall.$nid.remarks|esc)
   [ -f $D/last ] && read -r em el nm nl gm gl <$D/last
   dv=$(ip -4 neigh show dev br-lan 2>/dev/null|grep -vcE 'FAILED|INCOMPLETE')
   v6=1; [ "$(uci -q get dhcp.lan.ra)" = disabled ] && v6=0
@@ -120,7 +134,8 @@ nodes)
   rn=$(uci -q show passwall|grep -c '^passwall\.@subscribe_list\['); [ "$rn" -gt 300 ] && rn=300; rc=0
   while [ $rc -lt $rn ]; do rc=$((rc+1)); nm=wpsub$(tr -dc 'a-f0-9' </dev/urandom|head -c 8); uci rename "passwall.@subscribe_list[0]=$nm" 2>/dev/null || break; done
   [ $rc -gt 0 ] && uci commit passwall
-  { uci -q show passwall; uci -q show passwallpro.main|sed 's/^passwallpro\.main\./pwp./'; }|tr -d '\001-\011\013-\037\177'|awk -v q="'" -v cur="$(uci -q get $G.tcp_node)" '
+  mgsubs
+  { uci -q show passwall; uci -q show passwallpro.main|sed 's/^passwallpro\.main\./pwp./'; }|tr -d '\001-\011\013-\037\177'|awk -v q="'" -v cur="$(cur)" '
    function unq(v,  i,o){if(substr(v,1,1)==q)v=substr(v,2,length(v)-2);while((i=index(v,q "\\" q q))>0)v=substr(v,1,i-1) q substr(v,i+4);o="";while((i=index(v,"\\"))>0){o=o substr(v,1,i-1) "\\\\";v=substr(v,i+1)}v=o v;o="";while((i=index(v,"\""))>0){o=o substr(v,1,i-1) "\\\"";v=substr(v,i+1)}return o v}
    /^passwall\.[^.=]+=nodes$/{split($0,a,/[.=]/);o[++n]=a[2];next}
    /^passwall\.[^.=]+=subscribe_list$/{split($0,a,/[.=]/);sl[++m]=a[2];next}
@@ -150,7 +165,7 @@ delsub)
   fi
   uci delete passwall.$id; uci commit passwall; curfix
   uci -q delete $P.n_$id; uci commit passwallpro; rm -f $D/si-$id
-  printf '{"cur":"%s","en":%s}\n' "$(uci -q get $G.tcp_node)" "$(bit "$(uci -q get $G.enabled)")";;
+  printf '{"cur":"%s","en":%s}\n' "$(cur)" "$(bit "$(uci -q get $G.enabled)")";;
 subupd)
   # refresh the subscription link of one tab (or of every remote subscription when the Default tab is open) in the background
   id=$(q id); case "$id" in *[!0-9a-zA-Z_]*) echo '{"err":"bad"}';exit;; esac
@@ -222,11 +237,11 @@ delnode)
   [ "$(uci -q get passwall.$id)" = nodes ] || { echo '{"err":"bad"}';exit; }
   if [ -s /etc/passwallpro-links ]; then nodetab $id >$D/dtab; lkfilter drop $D/dtab </etc/passwallpro-links|lksave; rm -f $D/dtab; fi
   uci delete passwall.$id; uci commit passwall; curfix
-  printf '{"cur":"%s","en":%s}\n' "$(uci -q get $G.tcp_node)" "$(bit "$(uci -q get $G.enabled)")";;
+  printf '{"cur":"%s","en":%s}\n' "$(cur)" "$(bit "$(uci -q get $G.enabled)")";;
 setnode)
   id=$(q id); case "$id" in ""|*[!0-9a-zA-Z_]*) echo '{"err":"bad"}';exit;; esac
   nodeok "$id" || { echo '{"err":"bad"}';exit; }
-  uci set $G.tcp_node=$id; uci set $G.udp_node=tcp; uci commit passwall
+  setn $id; uci commit passwall
   # Fragment / Mux / Noise follow the selected config: ON only if it came from a JSON config that has them, otherwise all three OFF
   JC=/etc/passwallpro-jcfg; k="$(uci -q get passwall.$id.address):$(uci -q get passwall.$id.port)"
   ln=$(grep -F "\"k\":\"$k\"" $JC 2>/dev/null|tail -n1)
@@ -242,8 +257,8 @@ setnode)
     fapply "f=0&pk=tlshello&len=100-200&iv=10-20&ms=100-200&m=0&mc=8&ne=0" 0
   fi
   # the selection must really be stored in Passwall (written again in case anything touched it meanwhile), otherwise report an error
-  [ "$(uci -q get $G.tcp_node)" = "$id" ] || { uci set $G.tcp_node=$id; uci set $G.udp_node=tcp; uci commit passwall; }
-  [ "$(uci -q get $G.tcp_node)" = "$id" ] || { echo '{"err":"set"}';exit; }
+  [ "$(uci -q get $G.node)" = "$id" ] && [ "$(uci -q get $G.tcp_node)" = "$id" ] || { setn $id; uci commit passwall; }
+  [ "$(uci -q get $G.node)" = "$id" ] || { echo '{"err":"set"}';exit; }
   # filter on: switch off, then on again so it connects to the new node (kill switch stays armed in between)
   [ "$(uci -q get $G.enabled)" = 1 ] && { ksarm; rm -f $D/tun_since; bgs '/etc/init.d/passwall stop; sleep 2; /etc/init.d/passwall start; sleep 25; /usr/bin/wp-collect'; }; ok;;
 import)
@@ -271,9 +286,10 @@ import)
     mglinks; lk=$(uci -q show passwall|sed -n "s/^passwall\.\([^.=]*\)\.remark='Default'$/\1/p"|head -n1)
     if [ -n "$lk" ]; then uci set passwall.$lk.url="http://$IP/passwallpro/l-$LT.txt"; ids="$ids $lk"; else add Default "http://$IP/passwallpro/l-$LT.txt"; fi
   fi
+  mgsubs
   n=0; for u in $(printf '%s' "$body"|tr -d '\r'|grep -E '^https?://'); do n=$((n+1))
     ex=$(uci -q show passwall|awk -v t=".url='$u'" 'index($0,t)&&/^passwall\.[^.=]+\.url=/{split($0,a,/[.=]/);print a[2];exit}')
-    if [ -n "$ex" ]; then ids="$ids $ex"; else sc=$(uci -q show passwall|grep -c "\.remark='Passwall Pro Subs"); if [ "$sc" = 0 ]; then add "Passwall Pro Subs" "$u"; else add "Passwall Pro Subs $((sc+1))" "$u"; fi; fi; done
+    if [ -n "$ex" ]; then ids="$ids $ex"; else add "Sub$(nextsub)" "$u"; fi; done
   uci commit passwall
   # the temporary subscription link is deleted as soon as the nodes are fetched (nothing stays readable on the LAN)
   N0=$(uci -q show passwall|grep -c '=nodes$')
@@ -497,7 +513,7 @@ upnpset)
 log)
   logread 2>/dev/null|grep -iE 'passwall|xray|passwallpro'|tail -n 40|awk 'BEGIN{printf "["}{gsub(/\\/,"\\\\");gsub(/"/,"\\\"");gsub(/\t/," ");printf "%s\"%s\"",s,$0;s=","}END{print "]"}';;
 frag)
-  T=$(fsec|head -n1); [ -n "$T" ] || T=$(uci -q get $G.tcp_node); MS=$(msname); g(){ uci -q get passwall.$T.$1; }
+  T=$(fsec|head -n1); [ -n "$T" ] || T=$(cur); MS=$(msname); g(){ uci -q get passwall.$T.$1; }
   sup=0; grep -rqs fragment /usr/lib/lua/luci/passwall /usr/share/passwall 2>/dev/null && sup=1
   xs=0; psup xudp_concurrency && xs=1; ns=0; psup noise_packet && ns=1
   LN=$(g fragment_lengths); [ -n "$LN" ] || LN=$(g fragment_length); IV=$(g fragment_delays); [ -n "$IV" ] || IV=$(g fragment_interval)
@@ -570,7 +586,7 @@ myip)
   # Several services are tried one after another (HTTPS first); if none can tell the country, the IP is still shown and
   # "Iran" is recognised from the Iran IP list stored on the router. IPv6 is shown when IPv6 is on and reachable. Cached 5 min per state.
   en=$(bit "$(uci -q get $G.enabled)"); tn=0; [ -f $D/tun_ok ] && tn=1; v6=1; [ "$(uci -q get dhcp.lan.ra)" = disabled ] && v6=0
-  key="$en-$tn-$v6-$(uci -q get $G.tcp_node)"; now=$(cut -d. -f1 /proc/uptime)
+  key="$en-$tn-$v6-$(cur)"; now=$(cut -d. -f1 /proc/uptime)
   if [ -f $D/ipc ]; then read -r ck ct cc ip <$D/ipc; if [ "$ck" = "$key" ] && [ $((now-${ct:-0})) -lt 300 ] && [ -n "$ip" ]; then echo "{\"cc\":\"${cc#-}\",\"ip\":\"$ip\"}"; exit; fi; fi
   jv(){ sed -n 's/.*"'"$1"'" *: *"\{0,1\}\([^",}]*\).*/\1/p' | head -n1 | tr -d ' \r\n'; }
   okip(){ case "$1" in ""|*[!0-9a-fA-F.:]*) return 1;; esac; return 0; }

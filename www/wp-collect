@@ -6,6 +6,9 @@ L=$D/lock
 if ! mkdir $L 2>/dev/null; then kill -0 "$(cat $L/pid 2>/dev/null)" 2>/dev/null && exit 0; rm -rf $L; mkdir $L 2>/dev/null || exit 0; fi
 echo $$ >$L/pid; trap 'rm -rf $L' EXIT
  P=passwallpro.main; G='passwall.@global[0]'
+nodeok(){ [ -n "$1" ] && [ "$(uci -q get passwall.$1)" = nodes ]; }
+cur(){ n=$(uci -q get $G.node); nodeok "$n" && { echo "$n"; return; }; uci -q get $G.tcp_node; }
+setn(){ uci set $G.node=$1; uci set $G.tcp_node=$1; uci set $G.udp_node=tcp; }
 ping1(){ ping -c2 -W1 -q "$1" 2>/dev/null|awk '/packet loss/{for(i=1;i<=NF;i++)if($i~/%/)l=$i+0}/min\/avg\/max/{split($4,a,"/");m=a[2]}END{printf "%d %d",m+0.5,(l==""?100:l)}'; }
 EH=$(uci -q get $P.ext_host); EH=${EH:-1.1.1.1}; NH=$(uci -q get $P.nat_host); NH=${NH:-185.51.200.2}
 # router = the router's own LAN address
@@ -18,7 +21,7 @@ echo "$em $el $nm $nl $gm $gl" >$D/last
 mi=$(date +%M); mi=${mi#0}; [ $(( ${mi:-0} % 5 )) = 0 ] && { echo "$(date +%s) $em $el $nm $nl" >>$D/hist; tail -n 2016 $D/hist >$D/hist.t && mv $D/hist.t $D/hist; }
 # auto switch: move to the next Xray node (wraps around), real HTTP test decides if it works
 swnode(){
-  cur=$(uci -q get $G.tcp_node); ids=
+  cur=$(cur); ids=
   for i in $(uci -q show passwall|sed -n 's/^passwall\.\([^.=]*\)=nodes$/\1/p'); do
     [ "$(uci -q get passwall.$i.type)" = Xray ] || continue
     case "$(uci -q get passwall.$i.protocol)" in ""|_*) continue;; esac
@@ -32,7 +35,7 @@ swnode(){
     logger -t passwallpro "autoswitch: no working node found, pausing 10 min"; return
   fi
   nxt=; f=0; for i in "$@"; do [ $f = 1 ] && { nxt=$i; break; }; [ "$i" = "$cur" ] && f=1; done; [ -n "$nxt" ] || nxt=$1
-  uci set $G.tcp_node=$nxt; uci set $G.udp_node=tcp; uci commit passwall
+  setn $nxt; uci commit passwall
   echo $((tried+1)) >$D/swn; touch $D/hunt; echo 0 >$D/tfail; echo 0 >$D/rn; rm -f $D/tun_since
   nn=$(uci -q get passwall.$nxt.remarks); echo "$(date +%H:%M) $nn" >$D/aslast
   logger -t passwallpro "autoswitch: node down, switching to $nn"
