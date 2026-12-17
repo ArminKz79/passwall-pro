@@ -84,6 +84,23 @@ html[data-pg=home] .acts{padding:10px}html[data-pg=home] .acts button{padding:8p
 html[data-pg=wifi] main{padding:8px 16px 10px}html[data-pg=wifi] h1{font-size:18px;margin:0}html[data-pg=wifi] .sub{margin:0 0 4px;font-size:13px}
 html[data-pg=wifi] .card{margin:8px 0}html[data-pg=wifi] .wfm{padding:6px 15px 14px}html[data-pg=wifi] .wopt{padding:8px 12px}html[data-pg=wifi] .fld{margin-bottom:8px}
 }
+
+/* home page inside the LuCI frame: use the whole frame (no side gaps), roomier tiles, and stretch to the bottom */
+@media(min-width:781px){
+html[data-pg=home] main{max-width:none;padding:12px 12px 12px}
+html[data-pg=home] #pg{display:flex;flex-direction:column;min-height:calc(100vh - 80px)}
+html[data-pg=home] #pg>.card{flex:none}
+html[data-pg=home] #pg>.grid{flex:1 1 auto;grid-auto-rows:1fr}
+html[data-pg=home] #pg>.card:last-child{flex:1 1 auto;display:flex;flex-direction:column}
+html[data-pg=home] #pg>.card:last-child .acts{flex:1;grid-auto-rows:1fr}
+}
+@media(min-width:781px) and (max-width:1180px){
+html[data-pg=home] #pg>.grid{grid-template-columns:repeat(3,1fr)}
+html[data-pg=home] .acts{grid-template-columns:repeat(3,1fr)}
+}
+@media(min-width:781px) and (max-height:700px){
+html[data-pg=home] #pg{min-height:0}
+}
 </style>
 <div id=login><div class=card><div class=cb><div class=brand><div class=logo id=lg></div><div><b>Passwall Pro</b><span>پنل مدیریت روتر</span></div></div>
 <div class=fld><label>رمز عبور روتر (root)</label><input id=pw type=password class=l onkeydown="event.key=='Enter'&&login()"></div><button class=p style="width:100%" onclick=login()>ورود</button><p id=err class=bad></p></div></div></div>
@@ -99,7 +116,8 @@ const NAV=[['home','خانه','نمای کلی و وضعیت','home'],['wifi','�
 $('#nav').innerHTML=NAV.map(n=>`<button class=nv data-p=${n[0]} onclick="go('${n[0]}')"><span class=ic>${ic(n[3])}</span><span>${n[1]}<small>${n[2]}</small></span></button>`).join('');
 let S='',T,PG,toastT;try{S=sessionStorage.sid||''}catch(e){}
 const toast=m=>{const t=$('#toast');t.textContent=m;t.className='s';clearTimeout(toastT);toastT=setTimeout(()=>t.className='',2600)};
-async function api(a,p={},b){const u='/cgi-bin/passwallpro-api?a='+a+'&sid='+S+Object.entries(p).map(([k,v])=>'&'+k+'='+encodeURIComponent(v)).join('');const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),a=='speedstart'||a=='restore'?60000:30000);let r,x,t='';try{x=await fetch(u,b==null?{signal:ac.signal}:{method:'POST',body:b,signal:ac.signal});t=await x.text()}catch(e){throw new Error(e.name=='AbortError'?'timeout (پاسخ نیامد)':'network: '+e.message)}finally{clearTimeout(tm)}try{r=JSON.parse(t)}catch(e){throw new Error(a+' HTTP '+x.status+': '+t.slice(0,100).replace(/\s+/g,' '))}if(r.err=='auth'){logout();throw 0}return r}
+async function api(a,p={},b){if(b==null&&!/^(speedstart|restore|sites)$/.test(a)){try{return await api1(a,p,b,12000)}catch(e){if(e===0)throw e;await new Promise(r=>setTimeout(r,600));return await api1(a,p,b,20000)}}return api1(a,p,b)}
+async function api1(a,p={},b,to){const u='/cgi-bin/passwallpro-api?a='+a+'&sid='+S+Object.entries(p).map(([k,v])=>'&'+k+'='+encodeURIComponent(v)).join('');const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),to||(a=='speedstart'||a=='restore'?60000:30000));let r,x,t='';try{x=await fetch(u,b==null?{signal:ac.signal}:{method:'POST',body:b,signal:ac.signal});t=await x.text()}catch(e){throw new Error(e.name=='AbortError'?'timeout (پاسخ نیامد)':'network: '+e.message)}finally{clearTimeout(tm)}try{r=JSON.parse(t)}catch(e){throw new Error(a+' HTTP '+x.status+': '+t.slice(0,100).replace(/\s+/g,' '))}if(r.err=='auth'){logout();throw 0}return r}
 async function login(){const r=await(await fetch('/ubus',{method:'POST',body:JSON.stringify({jsonrpc:'2.0',id:1,method:'call',params:['0'.repeat(32),'session','login',{username:'root',password:$('#pw').value,timeout:3600}]})})).json(),d=r.result&&r.result[1];if(!d)return $('#err').textContent='رمز اشتباه است';S=d.ubus_rpc_session;try{sessionStorage.sid=S}catch(e){}start()}
 function logout(){S='';try{sessionStorage.sid=''}catch(e){}clearInterval(T);$('#app').hidden=true;$('#login').hidden=false}
 function theme(){const d=document.documentElement.dataset.t=='dark'?'light':'dark';document.documentElement.dataset.t=d;try{localStorage.t=d}catch(e){}}
@@ -124,8 +142,8 @@ let HS;async function ipFill(s){HS=s;const k=ipk(s);CK=k;if(IPI.l||(IPI.k==k&&Da
 // ---------- Home
 R.home=async()=>{
  const draw=async()=>{const s=await api('status'),now=Date.now();let dl=0,ul=0;if(prev&&s.rx>=prev.rx){const dt=(now-prev.t)/1000;dl=(s.rx-prev.rx)/dt;ul=(s.tx-prev.tx)/dt}prev={rx:s.rx,tx:s.tx,t:now};
- const run=s.en&&s.pw,k=run?(s.tun||s.ksn?(s.ksn?'o':'g'):'o'):s.en?'o':'',ru=Math.round((s.memt-s.mema)/1024),rt=Math.round(s.memt/1024),rp=Math.round(100*(1-s.mema/s.memt)),fp=s.ft?Math.round(100*s.fu/s.ft):0,cl=s.cpu!=null?Math.max(0,Math.min(100,s.cpu)):Math.min(100,Math.round(100*s.load/s.cores));
- $('#pg').innerHTML=`<div class=card><div class=hero><div class="sh ${k}" onclick="quickT(${s.en?0:1})" title="روشن / خاموش کردن فیلترشکن">${shd()}</div><div><h2>${!s.en?'فیلترشکن خاموش است':!s.pw?'فیلترشکن روشن است':s.ksn?'اتصال قطع است؛ کلید اضطراری فعال شد':'اینترنت بین‌الملل متصل است'}</h2><p id=ipl>${(CK=ipk(s),ipText())}</p></div>
+ const run=s.en&&s.pw,k=run?(s.ksn?'o':s.tun&&s.el<100?'g':'o'):s.en?'o':'',ru=Math.round((s.memt-s.mema)/1024),rt=Math.round(s.memt/1024),rp=Math.round(100*(1-s.mema/s.memt)),fp=s.ft?Math.round(100*s.fu/s.ft):0,cl=s.cpu!=null?Math.max(0,Math.min(100,s.cpu)):Math.min(100,Math.round(100*s.load/s.cores));
+ $('#pg').innerHTML=`<div class=card><div class=hero><div class="sh ${k}" onclick="quickT(${s.en?0:1})" title="روشن / خاموش کردن فیلترشکن">${shd()}</div><div><h2>${!s.en?'فیلترشکن خاموش است':!s.pw?'فیلترشکن روشن است':s.ksn?'اتصال قطع است؛ کلید اضطراری فعال شد':s.tun&&s.el<100?'اینترنت بین‌الملل متصل است':'در حال اتصال…'}</h2><p id=ipl>${(CK=ipk(s),ipText())}</p></div>
  <div class=spd><div>${ic('down')}<b>${spd(dl)}</b>دانلود</div><div>${ic('up')}<b>${spd(ul)}</b>آپلود</div></div></div>
  <div class=chips>${chip('نت داخلی',s.nm,s.nl)}${chip('روتر',s.gm,s.gl)}${(c=>chip('نت بین‌الملل',s.em,c?100:s.el,'',c))(!s.en||!s.pw||!s.tun)}</div></div>
  <div class=grid><div class=tile><small>${ic('shield')} فیلترشکن</small><b>${s.en?'روشن':'خاموش'}</b></div>
@@ -160,7 +178,7 @@ const pcol=(ms,ok)=>!ok?'var(--r)':ms<100?'var(--g)':ms<250?'var(--o)':'var(--r)
 async function loadSites(){try{const r=await api('sites');if(NT!='q'||!$('#sg'))return;r.forEach(x=>{const e=$('#s_'+x.k);if(e)e.innerHTML=x.ok?`<span class=ltr>${fa(x.ms)} ms</span>`:'قطع';if(e)e.style.color=pcol(x.ms,x.ok)})}catch(e){}}
 R.net=()=>{NT='q';netTab('q')};
 window.netTab=async t=>{NT=t;$('#pg').innerHTML=tabs([['q','کیفیت خط'],['speed','تست سرعت'],['game','بازی']],t,'netTab')+'<div id=nb></div>';clearInterval(T);
- if(t=='q'){const r=await api('quality',{r:QR}),n=r.length;
+ if(t=='q'){$('#nb').innerHTML='<div class=card><div class=cb><p class=m style="text-align:center;margin:18px 0">در حال بارگذاری…</p></div></div>';let r;try{r=await api('quality',{r:QR})}catch(e){if(e===0||NT!='q'||!$('#nb'))return;$('#nb').innerHTML='<div class=card><div class=cb><p class=m style="text-align:center;margin:12px 0">دریافت اطلاعات کیفیت خط ناموفق بود</p><button class=p style="width:100%" onclick="netTab(\'q\')">تلاش دوباره</button></div></div>';return}if(NT!='q'||!$('#nb'))return;const n=r.length;
   const ok=n?Math.round(100*r.filter(x=>x[2]<100).length/n):0,nk=n?Math.round(100*r.filter(x=>x[4]<100).length/n):0,v=r.filter(x=>x[2]<100),av=v.length?Math.round(v.reduce((a,x)=>a+x[1],0)/v.length):0,v2=r.filter(x=>x[4]<100),an=v2.length?Math.round(v2.reduce((a,x)=>a+x[3],0)/v2.length):0,mx=Math.max(50,...r.map(x=>Math.max(x[2]<100?x[1]:0,x[4]<100?x[3]:0))),nice=Math.ceil(mx/50)*50;
   const W=600,HH=340,L=48,RM=10,TP=14,BM=34,pw=W-L-RM,ph=HH-TP-BM,X=j=>L+j/Math.max(1,n-1)*pw,Y=v=>TP+ph-Math.min(v,nice)/nice*ph;
   const segs=(i,li,col)=>{const o=[];let c=[];r.forEach((x,j)=>{if(x[li]<100)c.push([X(j),Y(x[i])]);else{if(c.length)o.push(c);c=[]}});if(c.length)o.push(c);return o.map(g=>g.length>1?`<polyline points="${g.map(p=>p[0].toFixed(1)+','+p[1].toFixed(1)).join(' ')}" fill=none stroke="${col}" stroke-width=3 stroke-linejoin=round stroke-linecap=round />`:`<circle cx="${g[0][0].toFixed(1)}" cy="${g[0][1].toFixed(1)}" r=3.5 fill="${col}" />`).join('')};
