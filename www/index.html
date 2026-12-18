@@ -158,7 +158,7 @@ function theme(){const d=document.documentElement.dataset.t=='dark'?'light':'dar
 if(MQ){const f=()=>applyT();MQ.addEventListener?MQ.addEventListener('change',f):MQ.addListener&&MQ.addListener(f)}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)applyT()});
 applyT();
-const PV='1.39';
+const PV='1.40';
 async function vchk(){let r;try{r=await api('ver')}catch(e){return}if(r&&r.v&&r.v!==PV&&location.search!=='?v='+r.v){wpFlag(1);location.replace(location.pathname+'?v='+r.v)}}
 function start(){$('#login').hidden=true;$('#app').hidden=false;let sp='home';try{sp=sessionStorage.pg||'home'}catch(e){}go(NAV.some(n=>n[0]==sp)?sp:'home');vchk()}
 function go(p){if(p!=PG)DGH='';PG=p;document.documentElement.dataset.pg=p;document.querySelectorAll('.nv').forEach(b=>b.classList.toggle('on',b.dataset.p==p));clearInterval(T);const m=NAV.find(n=>n[0]==p);$('#v').innerHTML=`<h1>${m[1]}</h1><div id=pg></div>`;scrollTo(0,0);try{sessionStorage.pg=p}catch(e){}R[p]()}
@@ -193,7 +193,8 @@ const chipsH=s=>{const m=LP&&Date.now()-LP.t<20000?LP:s,tn=!!s.tun&&!irNow(s);re
 function lpGo(){if(LPb||PG!='home')return;if(LP&&Date.now()-LP.t<2500)return;LPb=1;api('lping').then(r=>{if(!r||r.err)return;LP={nm:r.nm,nl:r.nl,gm:r.gm,gl:r.gl,em:r.em,el:r.el,t:Date.now()};const e=document.querySelector('.chips');if(PG=='home'&&HS&&e)e.outerHTML=chipsH(HS)}).catch(()=>{}).then(()=>{LPb=0})}
 // ---------- Home
 R.home=async()=>{
- const draw=async()=>{const s=await api('status'),now=Date.now();const cu_={rx:s.rx,tx:s.tx,lrx:s.lrx,ltx:s.ltx,wrx:s.wrx,wtx:s.wtx,t:now,ts:s.ts};if(!prev)prev=cu_;else{const r=spdCalc(cu_,prev);if(r!==0){prev=cu_;SPD=r?[r[0]*.7+SPD[0]*.3,r[1]*.7+SPD[1]*.3]:[0,0];if(SPD[0]<1)SPD[0]=0;if(SPD[1]<1)SPD[1]=0}}const dl=SPD[0],ul=SPD[1];lpGo();HS=s;const tn=!!s.tun&&!irNow(s),cg=!!(s.en&&(!s.pw||!tn||s.ksn));window.FASTP=cg;
+ const draw=async()=>{const s=await api('status'),now=Date.now();if(PG!='home')return;   /* v1.40: the answer came after another tab was opened - do not paint the home tiles over that page */
+ const cu_={rx:s.rx,tx:s.tx,lrx:s.lrx,ltx:s.ltx,wrx:s.wrx,wtx:s.wtx,t:now,ts:s.ts};if(!prev)prev=cu_;else{const r=spdCalc(cu_,prev);if(r!==0){prev=cu_;SPD=r?[r[0]*.7+SPD[0]*.3,r[1]*.7+SPD[1]*.3]:[0,0];if(SPD[0]<1)SPD[0]=0;if(SPD[1]<1)SPD[1]=0}}const dl=SPD[0],ul=SPD[1];lpGo();HS=s;const tn=!!s.tun&&!irNow(s),cg=!!(s.en&&(!s.pw||!tn||s.ksn));window.FASTP=cg;
  const run=s.en&&s.pw,k=run?(s.ksn?'o':tn?'g':'o'):s.en?'o':'',ru=Math.round((s.memu!=null?s.memu:s.memt-s.mema)/1024),rt=Math.round(s.memt/1024),rp=Math.round(100*(s.memu!=null?s.memu:s.memt-s.mema)/s.memt),fp=s.ft?Math.round(100*s.fu/s.ft):0,cl=s.cpu!=null?Math.max(0,Math.min(100,s.cpu)):Math.min(100,Math.round(100*s.load/s.cores));
  $('#pg').innerHTML=`<div class=card><div class=hero><div class="sh ${k}" onclick="quickT(${s.en?0:1})" title="روشن / خاموش کردن فیلترشکن">${shd()}</div><div><h2>${!s.en?'فیلترشکن خاموش است':!s.pw?'فیلترشکن روشن است':s.ksn?'اتصال قطع است؛ کلید اضطراری فعال شد':tn?'اینترنت بین‌الملل متصل است':'در حال اتصال…'}</h2><p id=ipl>${(CK=ipk(s),ipText())}</p></div>
  <div class=spd><div>${ic('down')}<b>${spd(dl)}</b>دانلود</div><div>${ic('up')}<b>${spd(ul)}</b>آپلود</div></div></div>
@@ -209,7 +210,7 @@ R.home=async()=>{
   <button onclick=restartPw()>${ic('refresh')}راه‌اندازی مجدد</button>
   <button onclick=clrCache()>${ic('trash')}پاک‌کردن کش</button><button onclick="go('net');setTimeout(()=>netTab('speed'),50)">${ic('spd')}تست سرعت</button>
   <button onclick=diag()>${ic('pulse')}عیب‌یابی</button><button onclick="go('dev')">${ic('dev')}دستگاه‌ها</button></div><div id=dg></div>`)}`;fitIc();ipFill(s);if(DGH){const e=$('#dg');if(e)e.innerHTML=DGH}};
- window.FASTP=0;prev=null;SPD=[0,0];await draw();poll(draw,2000)};
+ window.FASTP=0;prev=null;SPD=[0,0];await draw();if(PG=='home')poll(draw,2000)};
 // v1.5: quick-action icons: each glyph is cropped to its own outline (same scale as before), so the gap icon->text is identical on every button
 const fitIc=()=>document.querySelectorAll('.acts svg.i').forEach(v=>{try{const b=v.querySelector('path').getBBox(),e=.9,w=b.width+2*e,h=b.height+2*e;v.setAttribute('viewBox',`${b.x-e} ${b.y-e} ${w} ${h}`);v.style.width=w*.75+'px';v.style.height=h*.75+'px'}catch(x){}});
 const quickT=async v=>{const e=document.querySelector('.hero .sh'),h=document.querySelector('.hero h2');if(e)e.className='sh '+(v?'o':'');if(h)h.textContent=v?'فیلترشکن روشن است':'فیلترشکن خاموش است';const r=await api('toggle',{v});if(r.err)toast('کانفیگی انتخاب نشده یا کانفیگ معتبر نیست؛ اول از «کانفیگ‌ها» یکی را انتخاب کنید');else toast(v?'فیلترشکن روشن شد':'فیلترشکن خاموش شد');setTimeout(()=>{if(PG=='home')R.home()},r.err?100:1500)};
