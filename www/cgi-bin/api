@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro API (v1.75) - no daemon, one short-lived shell per request (low RAM)
+# Passwall Pro API (v1.76) - no daemon, one short-lived shell per request (low RAM)
 echo "Content-Type: application/json"; echo
 D=/tmp/wp; mkdir -p $D
 q(){ echo "$QUERY_STRING"|tr '&' '\n'|sed -n "s/^$1=//p"|head -n1|sed 's/+/ /g;s/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g'|while IFS= read -r x;do printf '%b' "$x";done; }
@@ -595,7 +595,20 @@ log)
   logread 2>/dev/null|grep -iE 'passwall|xray|passwallpro'|tail -n 40|awk 'BEGIN{printf "["}{gsub(/\\/,"\\\\");gsub(/"/,"\\\"");gsub(/\t/," ");printf "%s\"%s\"",s,$0;s=","}END{print "]"}';;
 pwlog)
   # Passwall's own runtime log (the same file as Passwall -> Log in LuCI): last 60 lines, shows which connection step is running
-  tail -n 60 /tmp/log/passwall.log 2>/dev/null|tr -d '\000-\010\013-\037\177'|awk 'BEGIN{printf "["}{gsub(/\\/,"\\\\");gsub(/"/,"\\\"");gsub(/\t/," ");printf "%s\"%s\"",s,$0;s=","}END{print "]"}';;
+  # Passwall writes its log in Chinese: known messages and common words are translated to English here (unknown text stays as it is)
+  tail -n 60 /tmp/log/passwall.log 2>/dev/null|tr -d '\000-\010\013-\037\177'|sed \
+   -e 's/清空并关闭相关程序和缓存完成/Cleared and closed related programs and cache: done/g' \
+   -e 's/执行启动延时 *\([0-9]*\) *秒后再启动/Startup delay: starting after \1 s/g' \
+   -e 's/删除 *\([A-Za-z0-9_]*\) *规则完成/Removed \1 rules: done/g' \
+   -e 's/运行完成/Startup complete/g' \
+   -e 's/开始运行/Starting/g' -e 's/正在启动/Starting/g' -e 's/启动延时/startup delay/g' -e 's/秒后再启动/s then start/g' -e 's/秒后/s later/g' \
+   -e 's/清空/Clear/g' -e 's/并/ and /g' -e 's/关闭/close/g' -e 's/相关/related/g' -e 's/程序/programs/g' -e 's/缓存/cache/g' \
+   -e 's/完成/done/g' -e 's/删除/Delete/g' -e 's/规则/rules/g' -e 's/运行/run/g' -e 's/启动/start/g' -e 's/重启/restart/g' -e 's/停止/stop/g' \
+   -e 's/执行/Run/g' -e 's/开始/start/g' -e 's/结束/end/g' -e 's/成功/success/g' -e 's/失败/failed/g' -e 's/错误/error/g' -e 's/警告/warning/g' \
+   -e 's/节点/node/g' -e 's/订阅/subscription/g' -e 's/代理/proxy/g' -e 's/配置/config/g' -e 's/文件/file/g' -e 's/连接/connection/g' -e 's/检测/check/g' -e 's/检查/check/g' \
+   -e 's/添加/add/g' -e 's/更新/update/g' -e 's/下载/download/g' -e 's/设置/set/g' -e 's/使用/use/g' -e 's/不支持/not supported/g' -e 's/支持/supported/g' -e 's/存在/exists/g' -e 's/没有/no/g' -e 's/无法/cannot/g' -e 's/已经/already/g' -e 's/已/already /g' \
+   -e 's/，/, /g' -e 's/。/./g' -e 's/！/!/g' -e 's/：/: /g' -e 's/（/(/g' -e 's/）/)/g' \
+   |awk 'BEGIN{printf "["}{gsub(/\\/,"\\\\");gsub(/"/,"\\\"");gsub(/\t/," ");printf "%s\"%s\"",s,$0;s=","}END{print "]"}';;
 frag)
   T=$(fsec|head -n1); [ -n "$T" ] || T=$(cur); MS=$(msname); g(){ uci -q get passwall.$T.$1; }
   sup=0; grep -rqs fragment /usr/lib/lua/luci/passwall /usr/share/passwall 2>/dev/null && sup=1
@@ -785,6 +798,7 @@ dropcache) # free the kernel page cache / dentries / inodes (RAM cache only; no 
   mav(){ awk '/^MemAvailable/{a=$2}/^MemFree/{f=$2}/^Buffers/{b=$2}/^Cached/{c=$2}END{print (a?a:f+b+c)+0}' /proc/meminfo; }
   b=$(mav); sync; echo 3 >/proc/sys/vm/drop_caches 2>/dev/null || { echo '{"err":"fail"}';exit; }; a=$(mav)
   echo "{\"b\":$b,\"a\":$a}";;
+pwlogclear) : >/tmp/log/passwall.log 2>/dev/null; ok;;
 heal) heal; ok;;
 restartpw) heal || { echo '{"err":"nonode"}';exit; }; rst; ok;;
 reboot) bgs 'sleep 2; reboot'; ok;;
