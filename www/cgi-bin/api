@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro API (v1.9) - no daemon, one short-lived shell per request (low RAM)
+# Passwall Pro API (v2.0) - no daemon, one short-lived shell per request (low RAM)
 echo "Content-Type: application/json"; echo
 D=/tmp/wp; mkdir -p $D
 q(){ echo "$QUERY_STRING"|tr '&' '\n'|sed -n "s/^$1=//p"|head -n1|sed 's/+/ /g;s/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g'|while IFS= read -r x;do printf '%b' "$x";done; }
@@ -162,6 +162,8 @@ status)
   mt=$1; ma=$2
   set -- $(ip route|awk '/^default/{print $3,$5;exit}'); gw=$1; w=$2
   t=$(awk -v i="$w:" '$1==i{print $2,$10}' /proc/net/dev); t=${t:-0 0}; ts=$(cut -d' ' -f1 /proc/uptime 2>/dev/null)
+  # v2.0: LAN bridge counters too: traffic that is not counted on the WAN interface (flow offloading, direct/Iran traffic) is still seen on br-lan
+  bl=$(awk '{sub(/^ *br-lan:/,"br-lan: ")}$1=="br-lan:"{print $2,$10}' /proc/net/dev 2>/dev/null); bl=${bl:-0 0}
   read -r l1 _ </proc/loadavg; cp=$(cpu)
   set -- $(df /overlay 2>/dev/null|awk 'NR==2{print $2,$3}'); ft=${1:-0}; fu=${2:-0}
   nid=$(cur); nn=$(uci -q get passwall.$nid.remarks|esc)
@@ -169,9 +171,9 @@ status)
   dv=$(ip -4 neigh show dev br-lan 2>/dev/null|grep -vcE 'FAILED|INCOMPLETE')
   v6=1; [ "$(uci -q get dhcp.lan.ra)" = disabled ] && v6=0
   cu=0; [ -f $D/tun_since ] && { ts=$(cat $D/tun_since 2>/dev/null); case "$ts" in ""|*[!0-9]*) ;; *) cu=$(( $(date +%s) - ts )); [ $cu -ge 0 ] || cu=0;; esac; }
-  printf '{"pw":%s,"en":%s,"memt":%s,"mema":%s,"rx":%s,"tx":%s,"up":%s,"load":"%s","cores":%s,"ft":%s,"fu":%s,"dev":%s,"node":"%s","gw":"%s","em":%s,"el":%s,"nm":%s,"nl":%s,"gm":%s,"gl":%s,"ks":%s,"ksn":%s,"wd":%s,"v6":%s,"tun":%s,"as":%s,"asl":"%s","cu":%s,"cpu":%s,"ts":%s}\n' \
+  printf '{"pw":%s,"en":%s,"memt":%s,"mema":%s,"rx":%s,"tx":%s,"up":%s,"load":"%s","cores":%s,"ft":%s,"fu":%s,"dev":%s,"node":"%s","gw":"%s","em":%s,"el":%s,"nm":%s,"nl":%s,"gm":%s,"gl":%s,"ks":%s,"ksn":%s,"wd":%s,"v6":%s,"tun":%s,"as":%s,"asl":"%s","cu":%s,"cpu":%s,"ts":%s,"lrx":%s,"ltx":%s}\n' \
    $pw $(bit "$(uci -q get $G.enabled)") ${mt:-0} ${ma:-0} ${t% *} ${t#* } "$(cut -d. -f1 /proc/uptime)" "$l1" "$(grep -c ^processor /proc/cpuinfo)" $ft $fu $dv "$nn" "$gw" \
-   ${em:-0} ${el:-100} ${nm:-0} ${nl:-100} ${gm:-0} ${gl:-100} $([ "$(uci -q get $P.ks)" != 0 ] && echo 1 || echo 0) $([ -f $D/ks_on ] && echo 1 || echo 0) $(bit "$(uci -q get $P.wd)") $v6 $([ -f $D/tun_ok ] && echo 1 || echo 0) $([ "$(uci -q get $P.as)" != 0 ] && echo 1 || echo 0) "$(cat $D/aslast 2>/dev/null|esc)" $cu ${cp:-0} ${ts:-0};;
+   ${em:-0} ${el:-100} ${nm:-0} ${nl:-100} ${gm:-0} ${gl:-100} $([ "$(uci -q get $P.ks)" != 0 ] && echo 1 || echo 0) $([ -f $D/ks_on ] && echo 1 || echo 0) $(bit "$(uci -q get $P.wd)") $v6 $([ -f $D/tun_ok ] && echo 1 || echo 0) $([ "$(uci -q get $P.as)" != 0 ] && echo 1 || echo 0) "$(cat $D/aslast 2>/dev/null|esc)" $cu ${cp:-0} ${ts:-0} ${bl% *} ${bl#* };;
 lping)
   # v1.9: fresh ping of the three home chips (router / domestic / international), 3 pings in parallel (~1 s), result also saved as the collector's "last" values.
   # Answers from cache if called again within 2 s (several open panels never multiply the work).
