@@ -122,10 +122,10 @@ async function login(){const r=await(await fetch('/ubus',{method:'POST',body:JSO
 function logout(){S='';try{sessionStorage.sid=''}catch(e){}clearInterval(T);$('#app').hidden=true;$('#login').hidden=false}
 function theme(){const d=document.documentElement.dataset.t=='dark'?'light':'dark';document.documentElement.dataset.t=d;try{localStorage.t=d}catch(e){}}
 try{document.documentElement.dataset.t=localStorage.t||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light')}catch(e){}
-const PV='1.68';
+const PV='1.69';
 async function vchk(){let r;try{r=await api('ver')}catch(e){return}if(r&&r.v&&r.v!==PV&&location.search!=='?v='+r.v)location.replace(location.pathname+'?v='+r.v)}
-function start(){$('#login').hidden=true;$('#app').hidden=false;go('home');vchk()}
-function go(p){PG=p;document.documentElement.dataset.pg=p;document.querySelectorAll('.nv').forEach(b=>b.classList.toggle('on',b.dataset.p==p));clearInterval(T);const m=NAV.find(n=>n[0]==p);$('#v').innerHTML=`<h1>${m[1]}</h1><div id=pg></div>`;scrollTo(0,0);R[p]()}
+function start(){$('#login').hidden=true;$('#app').hidden=false;let sp='home';try{sp=sessionStorage.pg||'home'}catch(e){}go(NAV.some(n=>n[0]==sp)?sp:'home');vchk()}
+function go(p){PG=p;document.documentElement.dataset.pg=p;document.querySelectorAll('.nv').forEach(b=>b.classList.toggle('on',b.dataset.p==p));clearInterval(T);const m=NAV.find(n=>n[0]==p);$('#v').innerHTML=`<h1>${m[1]}</h1><div id=pg></div>`;scrollTo(0,0);try{sessionStorage.pg=p}catch(e){}R[p]()}
 // polling only while this tab is visible and only for the open page: keeps router work minimal
 // one request at a time (a slow router never gets stacked requests); hidden tab = nothing; window without focus = every 2nd tick
 const poll=(f,ms)=>{clearInterval(T);let b=0,n=0;T=setInterval(async()=>{if(document.hidden||b)return;if(!document.hasFocus()&&++n%2)return;b=1;try{await f()}catch(e){}b=0},ms)};
