@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro API (v1.2) - no daemon, one short-lived shell per request (low RAM)
+# Passwall Pro API (v1.14) - no daemon, one short-lived shell per request (low RAM)
 echo "Content-Type: application/json"; echo
 D=/tmp/wp; mkdir -p $D
 q(){ echo "$QUERY_STRING"|tr '&' '\n'|sed -n "s/^$1=//p"|head -n1|sed 's/+/ /g;s/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g'|while IFS= read -r x;do printf '%b' "$x";done; }
@@ -825,7 +825,7 @@ myip)
   en=$(bit "$(uci -q get $G.enabled)"); tn=0; [ -f $D/tun_ok ] && tn=1; v6=1; [ "$(uci -q get dhcp.lan.ra)" = disabled ] && v6=0
   # tunnel verified only a moment ago: give the routing a few seconds to settle, or the router would still answer with its Iranian address
   if [ $en = 1 ] && [ $tn = 1 ] && [ -f $D/tun_since ]; then ts=$(cat $D/tun_since 2>/dev/null); case "$ts" in ""|*[!0-9]*) ;; *) ag=$(( $(date +%s) - ts )); [ $ag -ge 0 ] && [ $ag -lt 6 ] && sleep $((6-ag));; esac; fi
-  key="$en-$tn-$v6-$(cur)"; now=$(cut -d. -f1 /proc/uptime)
+  key="$en-$tn-$v6-$(cur)-3"; now=$(cut -d. -f1 /proc/uptime)
   if [ -f $D/ipc ]; then read -r ck ct cc ip <$D/ipc; if [ "$ck" = "$key" ] && [ $((now-${ct:-0})) -lt 300 ] && [ -n "$ip" ]; then echo "{\"cc\":\"${cc#-}\",\"ip\":\"$ip\"}"; exit; fi; fi
   jv(){ sed -n 's/.*"'"$1"'" *: *"\{0,1\}\([^",}]*\).*/\1/p' | head -n1 | tr -d ' \r\n'; }
   okip(){ case "$1" in ""|*[!0-9a-fA-F.:]*) return 1;; esac; return 0; }
@@ -841,15 +841,37 @@ myip)
   v4cc(){ for u in "https://ipwho.is/|country_code" "https://api.country.is/|country" "https://ipinfo.io/json|country" "http://ip-api.com/json/?fields=countryCode|countryCode"; do
       [ $(( $(cut -d. -f1 /proc/uptime) - t0 )) -gt 28 ] && break
       c4=$(gj -4 "${u%|*}"|jv "${u#*|}"); case "$c4" in [A-Z][A-Z]) echo "$c4"; return;; esac; done; }
-  if [ $v6 = 1 ]; then
+  # v1.3: with the VPN up, IPv6 is asked FIRST through Xray's local SOCKS port (socks5h = remote DNS, the real exit path). That works even when the
+  # router's own IPv6 is switched off in the panel, and it shows the exit's IPv6 whenever the exit has one (IPv6 first, IPv4 only as a fallback).
+  gsv=; PXL=
+  if [ $en = 1 ] && [ $tn = 1 ]; then
+    SK=$(cat /tmp/etc/passwall_tmp/var/GLOBAL_TCP_SOCKS_server /tmp/etc/passwall/var/GLOBAL_TCP_SOCKS_server 2>/dev/null|head -n1)
+    SP=$(uci -q get $G.tcp_node_socks_port); SP=${SP:-1070}
+    for sv in $(cat $D/socks 2>/dev/null) $SK 127.0.0.1:$SP; do
+      echo "$sv"|grep -qE '^127\.0\.0\.1:[0-9]+$' || continue
+      case " $PXL " in *" $sv "*) continue;; esac; PXL="$PXL $sv"
+    done
+  fi
+  gs(){ curl -s -m 4 --connect-timeout 3 -x "socks5h://$1" "$2" 2>/dev/null; }
+  gg(){ r=; [ -n "$gsv" ] && r=$(gs "$gsv" "$1"); [ -n "$r" ] || r=$(gj "$1"); echo "$r"; }   # geo lookups: through the tunnel first, direct as fallback
+  viat=0
+  for sv in $PXL; do
+    for u in https://api6.ipify.org https://v6.ident.me; do
+      [ $(( $(cut -d. -f1 /proc/uptime) - t0 )) -gt 9 ] && break 2
+      ip=$(gs "$sv" "$u"|tr -d ' \r\n'); case "$ip" in *:*) okip "$ip" && { gsv=$sv; viat=1; break 2; };; esac; ip=
+    done
+  done
+  if [ -z "$ip" ] && [ $v6 = 1 ]; then
     for u in https://api6.ipify.org https://v6.ident.me https://ipv6.icanhazip.com https://api64.ipify.org https://ipv6.wtfismyip.com/text; do
       [ $(( $(cut -d. -f1 /proc/uptime) - t0 )) -gt 14 ] && break
       ip=$(gj -6 "$u"|tr -d ' \r\n'); case "$ip" in *:*) okip "$ip" && break;; esac; ip=
     done
-    if [ -n "$ip" ]; then
-      for u in "https://ipwho.is/$ip|country_code" "https://api.country.is/$ip|country" "https://ipinfo.io/$ip/json|country"; do r=$(gj "${u%|*}"); cc=$(echo "$r"|jv "${u#*|}"); case "$cc" in [A-Z][A-Z]) break;; *) cc=;; esac; done
+  fi
+  if [ -n "$ip" ]; then
+    if true; then
+      for u in "https://ipwho.is/$ip|country_code" "https://api.country.is/$ip|country" "https://ipinfo.io/$ip/json|country"; do r=$(gg "${u%|*}"); cc=$(echo "$r"|jv "${u#*|}"); case "$cc" in [A-Z][A-Z]) break;; *) cc=;; esac; done
       [ -n "$cc" ] || cc=$(v4cc)
-      if [ "$cc" = IR ] && [ $en = 1 ] && [ $tn = 1 ]; then ip=; cc=; fi
+      if [ "$cc" = IR ] && [ $en = 1 ] && [ $tn = 1 ] && [ $viat = 0 ]; then ip=; cc=; fi
     fi
   fi
   if [ -z "$ip" ] || { [ -z "$cc" ] && ! echo "$ip"|grep -q :; }; then

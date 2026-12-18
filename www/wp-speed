@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro speed test v1.2 (Speedtest.net servers): ping, jitter, download, upload. Run in the background by the panel.
+# Passwall Pro speed test v1.14 (Speedtest.net servers): ping, jitter, download, upload. Run in the background by the panel.
 # Result goes to /tmp/wp/speed as key=value lines. Traffic leaves the router, so with the filter ON it goes through the tunnel.
 D=/tmp/wp; mkdir -p $D; O=$D/speed; T=$D/spt; mkdir -p $T
 W=8   # seconds per phase (download / upload)
@@ -53,15 +53,18 @@ st run download
 a=$(now); rm -f $T/d.*
 for n in 1 2 3; do ( curl -s $CK -m $W -o /dev/null -w '%{size_download}\n' "$DLU" >$T/d.$n 2>/dev/null ) & done; wait
 b=$(now); DL=$(cat $T/d.* 2>/dev/null|awk -v a=$a -v b=$b '{n+=$1}END{s=b-a; printf "%.1f",(s>0?n*8/s/1e6:0)}')
-# 5) upload: 2 parallel streams posting 512 KB blocks for $W seconds (block file lives in RAM, deleted afterwards)
+# 5) upload: 2 parallel streams posting 256 KB blocks for $W seconds (block file lives in RAM, deleted afterwards)
 st run upload
-head -c 524288 /dev/urandom >$T/blk 2>/dev/null
+head -c 262144 /dev/urandom >$T/blk 2>/dev/null
 # the upload speed is the number of bytes really sent / time, whatever the server answers (Cloudflare answers differently from Ookla; the data is thrown away either way)
 UH=; [ $MODE = cf ] && UH='-H Origin:https://speed.cloudflare.com -e https://speed.cloudflare.com/'
-upl(){   # $1 = upload URL: 2 parallel streams posting 512 KB blocks for $W seconds
+# v1.13 FIX (upload always "—"): a 512 KB block did not finish within the 8 s limit of ONE request on a slow upstream (typical through a tunnel), so curl was
+# stopped with code 000 and the old code threw away every byte of such a request -> 0. Now: smaller blocks, a few seconds more per request, and the bytes that
+# really left the router (size_upload) are counted even when a request is cut off by the time limit.
+upl(){   # $1 = upload URL: 2 parallel streams posting 256 KB blocks for $W seconds
   a=$(now); rm -f $T/u.*; end=$(awk -v a=$a -v w=$W 'BEGIN{print a+w}')
-  for n in 1 2; do ( while awk -v c=$(now) -v e=$end 'BEGIN{exit !(c<e)}'; do curl -s $CK -m $W -o /dev/null -w '%{size_upload} %{http_code}\n' $UH -H 'Expect:' -H 'Content-Type: application/octet-stream' --data-binary @$T/blk "$1" 2>/dev/null; done >$T/u.$n ) & done; wait
-  b=$(now); UL=$(cat $T/u.* 2>/dev/null|awk -v a=$a -v b=$b '$2!="000"&&$2!=""{n+=$1}END{s=b-a; printf "%.1f",(s>0?n*8/s/1e6:0)}')
+  for n in 1 2; do ( while awk -v c=$(now) -v e=$end 'BEGIN{exit !(c<e)}'; do curl -s $CK -m $((W+4)) -o /dev/null -w '%{size_upload} %{http_code}\n' $UH -H 'Expect:' -H 'Content-Type: application/octet-stream' --data-binary @$T/blk "$1" 2>/dev/null; done >$T/u.$n ) & done; wait
+  b=$(now); UL=$(cat $T/u.* 2>/dev/null|awk -v a=$a -v b=$b '$1+0>0{n+=$1}END{s=b-a; printf "%.1f",(s>0?n*8/s/1e6:0)}')
 }
 upl "$UPU"
 # nothing got through: try the other service once (Cloudflare <-> the Speedtest.net server)
