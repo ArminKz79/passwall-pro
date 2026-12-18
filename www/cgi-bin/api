@@ -692,6 +692,8 @@ pwlog)
    -e 's~失败~failed~g' \
    -e 's~错误~error~g' \
    -e 's~警告~warning~g' \
+   -e 's~更新\[全局节点\]匹配节点: *~Updated [Global Node]. Matched node: ~' \
+   -e 's~更新\[全局节点\]匹配节点： *~Updated [Global Node]. Matched node: ~' \
    -e 's~节点~node~g' \
    -e 's~订阅~subscription~g' \
    -e 's~代理~proxy~g' \
