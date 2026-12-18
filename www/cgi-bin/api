@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro API (v1.81) - no daemon, one short-lived shell per request (low RAM)
+# Passwall Pro API (v1.82) - no daemon, one short-lived shell per request (low RAM)
 echo "Content-Type: application/json"; echo
 D=/tmp/wp; mkdir -p $D
 q(){ echo "$QUERY_STRING"|tr '&' '\n'|sed -n "s/^$1=//p"|head -n1|sed 's/+/ /g;s/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g'|while IFS= read -r x;do printf '%b' "$x";done; }
@@ -257,24 +257,26 @@ subinfo)
 nping)
   id=$(q id); case "$id" in ""|*[!0-9a-zA-Z_]*) echo '{"ms":-1,"tcp":-1}';exit;; esac
   [ "$(uci -q get passwall.$id)" = nodes ] || { echo '{"ms":-1,"tcp":-1}';exit; }
-  # v1.81: only the URL test (like Passwall's "URL Test" column) - no TCP ping any more
+  # v1.82: only the URL test (like Passwall's "URL Test" column) - no TCP ping any more
   tcp=-1
   # the real-delay test always uses gstatic generate_204 (Passwall reads the test address from its own setting "url_test_url")
   UT=https://www.gstatic.com/generate_204
   [ "$(uci -q get passwall.@global_other[0].url_test_url)" = "$UT" ] || { uci -q set passwall.@global_other[0].url_test_url="$UT" && uci commit passwall; }
   # 2) real delay: Passwall's own URL test (starts a temporary core for this node), called through LuCI with this session.
   #    Passwall versions answer with "use_time" or "ping" (number or quoted text), so both are accepted.
-  ms=-1
+  ms=-1; why=noans
   # Passwall keeps its temporary files in /tmp/etc/passwall, which exists only while Passwall runs; without it the test fails ("nonexistent directory")
   mkdir -p /tmp/etc/passwall /tmp/etc/passwall_tmp
   for ck in "sysauth_http=$SID; sysauth=$SID" "sysauth_https=$SID; sysauth_http=$SID; sysauth=$SID"; do
-    r=$(wget -q -T 12 -O - --header="Cookie: $ck" "http://127.0.0.1/cgi-bin/luci/admin/services/passwall/urltest_node?id=$id&index=1" 2>/dev/null)
+    r=$(wget -q -T 20 -O - --header="Cookie: $ck" "http://127.0.0.1/cgi-bin/luci/admin/services/passwall/urltest_node?id=$id&index=1" 2>/dev/null)
     v=$(echo "$r"|sed -n 's/.*"\(use_time\|ping\)" *: *"\{0,1\}\([0-9][0-9]*\.\{0,1\}[0-9]*\).*/\2/p'|head -n1)
+    [ -n "$r" ] && why=nores
     [ -n "$v" ] && { ms=$(awk -v t="$v" 'BEGIN{printf "%d",t+0.5}'); [ "$ms" -gt 0 ] || ms=-1; }
     [ "$ms" -gt 0 ] && break
     [ -n "$r" ] && break   # LuCI answered (just no result): a second try with another cookie would only double the wait
   done
-  echo "{\"ms\":$ms,\"tcp\":$tcp}";;
+  [ "$ms" -gt 0 ] && why=ok
+  echo "{\"ms\":$ms,\"tcp\":$tcp,\"w\":\"$why\"}";;
 delnode)
   id=$(q id); case "$id" in ""|*[!0-9a-zA-Z_]*) echo '{"err":"bad"}';exit;; esac
   [ "$(uci -q get passwall.$id)" = nodes ] || { echo '{"err":"bad"}';exit; }
