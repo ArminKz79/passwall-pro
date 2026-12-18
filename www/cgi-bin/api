@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro API (v1.40) - no daemon, one short-lived shell per request (low RAM)
+# Passwall Pro API (v1.41) - no daemon, one short-lived shell per request (low RAM)
 echo "Content-Type: application/json"; echo
 D=/tmp/wp; mkdir -p $D
 q(){ echo "$QUERY_STRING"|tr '&' '\n'|sed -n "s/^$1=//p"|head -n1|sed 's/+/ /g;s/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g'|while IFS= read -r x;do printf '%b' "$x";done; }
@@ -510,7 +510,9 @@ dev)
     /usr/bin/wp-ks blk
   else
     if [ "$V" = 1 ]; then F=passwall.wd_$k; uci set $F=acl_rule; uci set $F.remarks=$M; uci set $F.sources=$M; uci set $F.tcp_proxy_mode=disable; uci set $F.udp_proxy_mode=disable; else uci -q delete passwall.wd_$k; fi
-    uci commit passwall; rst
+    uci commit passwall
+    # v1.41: take effect at once without restarting Passwall (the VPN stays up for every device); restart only if that is not possible
+    /usr/bin/wp-ks direct "$M" "$([ "$V" = 1 ] && echo 1 || echo 0)" || rst
   fi; ok;;
 wifi)
   W=$(wmain); R0=$(uci -q get wireless.$W.device)

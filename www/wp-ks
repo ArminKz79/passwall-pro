@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro kill switch + device blocking (v1.40). Own nft tables (survive firewall/passwall reloads, nothing written to flash).
+# Passwall Pro kill switch + device blocking (v1.41). Own nft tables (survive firewall/passwall reloads, nothing written to flash).
 # Kill switch (table wpks): while armed, LAN and guest -> outside forwarding is dropped (IPv4+IPv6). The router itself,
 #   the panel, DNS and the Passwall transparent proxy (redirected to the router) keep working.
 # Blocking (table wpblk): devices listed in /etc/passwallpro-blocked are dropped at the very first hook, so they are cut
@@ -30,7 +30,30 @@ table inet wpblk {
 }
 NFT
 }
+# v1.41: "direct" (bypass the VPN) for one device WITHOUT restarting Passwall. The panel still writes the normal Passwall ACL entry (it is what survives a restart/reboot);
+# this only makes it take effect at once: a "return" rule for the device's MAC is put on top of Passwall's own NAT/MANGLE chains (found at run time, nothing is assumed).
+# exit 0 = done live, exit 1 = not possible here (the caller then restarts Passwall as before). /tmp/wp/direct_live lists the MACs that are live-only (wp-pw clears it on every restart).
+direct(){ M=$1; V=$2; LV=$D/direct_live; touch $LV
+  CH=$(nft list table inet fw4 2>/dev/null|sed -n 's/^[[:space:]]*chain \([A-Za-z0-9_]*\) {.*/\1/p'|grep -xE 'PSW_(NAT|MANGLE)(_V6)?')
+  [ -n "$CH" ] || return 1
+  if [ "$V" = 1 ]; then n=0
+    for c in $CH; do nft insert rule inet fw4 $c ether saddr $M counter return comment wpdirect >/dev/null 2>&1 && n=$((n+1)); done
+    [ $n -gt 0 ] || return 1
+    grep -qxF "$M" $LV || echo "$M" >>$LV
+    ip=$(ip -4 neigh show 2>/dev/null|awk -v m="$M" '{for(i=1;i<NF;i++)if($i=="lladdr"&&tolower($(i+1))==m){print $1;exit}}')
+    [ -n "$ip" ] && command -v conntrack >/dev/null 2>&1 && conntrack -D -s $ip >/dev/null 2>&1
+    return 0
+  fi
+  grep -qxF "$M" $LV || return 1   # the bypass was applied by a Passwall restart (not live): only a restart can undo it
+  for c in $CH; do
+    for h in $(nft -a list chain inet fw4 $c 2>/dev/null|grep wpdirect|grep -i "$M"|sed -n 's/.*# handle \([0-9]*\).*/\1/p'); do nft delete rule inet fw4 $c handle $h >/dev/null 2>&1; done
+  done
+  grep -vxF "$M" $LV >$LV.n; mv $LV.n $LV
+  ip=$(ip -4 neigh show 2>/dev/null|awk -v m="$M" '{for(i=1;i<NF;i++)if($i=="lladdr"&&tolower($(i+1))==m){print $1;exit}}')
+  [ -n "$ip" ] && command -v conntrack >/dev/null 2>&1 && conntrack -D -s $ip >/dev/null 2>&1
+  return 0; }
 case "$1" in
+  direct) command -v nft >/dev/null 2>&1 || exit 1; direct "$2" "$3"; exit $?;;
   arm) command -v nft >/dev/null 2>&1 && arm;;
   disarm) disarm;;
   off) uci set passwallpro.main=main; uci set passwallpro.main.ks=0; uci commit passwallpro; disarm; echo "Kill switch is OFF (re-enable it from the panel: Filter -> Protection).";;   # emergency: disarm AND stop the collector from re-arming
