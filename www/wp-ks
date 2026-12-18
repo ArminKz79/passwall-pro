@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro kill switch + device blocking (v1.62: unchanged). Own nft tables (survive firewall/passwall reloads, nothing written to flash).
+# Passwall Pro kill switch + device blocking (v1.0). Own nft tables (survive firewall/passwall reloads, nothing written to flash).
 # Kill switch (table wpks): while armed, LAN and guest -> outside forwarding is dropped (IPv4+IPv6). The router itself,
 #   the panel, DNS and the Passwall transparent proxy (redirected to the router) keep working.
 # Blocking (table wpblk): devices listed in /etc/passwallpro-blocked are dropped at the very first hook, so they are cut
