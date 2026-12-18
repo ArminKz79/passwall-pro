@@ -1,11 +1,11 @@
 #!/bin/sh
-# Passwall Pro v1.34 installer / uninstaller (OpenWrt 24.10 = opkg, OpenWrt 25.12+ = apk).
+# Passwall Pro v1.35 installer / uninstaller (OpenWrt 24.10 = opkg, OpenWrt 25.12+ = apk).
 # Usage: sh install.sh        -> asks what to do
 #        sh install.sh 1      -> install      |  sh install.sh 2 -> quick update (panel files only)
 #        sh install.sh 3      -> remove completely
 REPO="https://raw.githubusercontent.com/ArminKz79/passwall-pro/main"
 IRD=/usr/share/passwallpro
-VER=1.34
+VER=1.35
 VF=/etc/passwallpro-version
 clr(){ [ -t 1 ] && { clear 2>/dev/null || printf '\033[2J\033[H'; }; }
 is_inst(){ [ -f /www/passwallpro/index.html ] && [ -f /www/cgi-bin/passwallpro-api ]; }
@@ -18,7 +18,7 @@ prog(){ _n=$(( $1 / 5 )); _b=; _i=0; while [ $_i -lt 20 ]; do if [ $_i -lt $_n ]
 free_kb(){ df -k "$1" 2>/dev/null | awk 'END{print $4+0}'; }
 mem_kb(){ awk '/^MemAvailable/{a=$2}/^MemFree/{f=$2}/^Buffers/{b=$2}/^Cached/{c=$2}END{print (a?a:f+b+c)+0}' /proc/meminfo; }
 mkdir -p /tmp/wp
-# v1.34: GitHub through the VPN tunnel when it is up (the plain line may block / throttle GitHub), directly when it is not, and the other way round as a fallback
+# v1.35: GitHub through the VPN tunnel when it is up (the plain line may block / throttle GitHub), directly when it is not, and the other way round as a fallback
 wpsock(){ [ -f /tmp/wp/tun_ok ] && command -v curl >/dev/null 2>&1 || return 1
   _p=$(uci -q get passwall.@global[0].tcp_node_socks_port); _p=${_p:-1070}
   netstat -lnt 2>/dev/null | grep -q "127.0.0.1:$_p " || return 1; echo 127.0.0.1:$_p; }
@@ -62,7 +62,7 @@ gh_repo
 wpget 12 https://raw.githubusercontent.com/ArminKz79/passwall-pro/main/README.md >/dev/null || die "no internet (or GitHub is unreachable). Connect the router to the internet and try again."
 # 1) download every panel file first: if anything is missing we stop before touching the system
 W=/tmp/wpdl; rm -rf $W; mkdir -p $W/cgi-bin
-fetch $REPO/www/index.html $W/index.html 20000 'Passwall Pro' || die "could not download www/index.html from $REPO (is the GitHub repo updated to v1.34?)"
+fetch $REPO/www/index.html $W/index.html 20000 'Passwall Pro' || die "could not download www/index.html from $REPO (is the GitHub repo updated to v1.35?)"
 fetch $REPO/www/vazirmatn.woff2 $W/vazirmatn.woff2 10000 || die "could not download www/vazirmatn.woff2"
 fetch $REPO/www/cgi-bin/api $W/cgi-bin/api 5000 '^#!/bin/sh' || die "could not download www/cgi-bin/api"
 fetch $REPO/www/wp-collect $W/wp-collect 500 '^#!/bin/sh' || die "could not download www/wp-collect"

@@ -112,9 +112,9 @@ html[data-pg=home] #pg{min-height:0}
 .chip small{margin-top:1px}
 @media(max-width:480px){html[data-pg=home] .chips{padding:0 10px 12px;gap:6px}html[data-pg=home] .chip{padding:6px 8px;gap:5px}.chip b{font-size:12.5px;letter-spacing:-.2px}.chip .dot{width:8px;height:8px;margin-top:7px}}
 @media(max-width:360px){.chip b{font-size:11.5px}.chip small{font-size:10.5px}}
-/* v1.34: home chips - label and ping centred on the tile width; the dot sits at the edge, exactly on the label's centre line */
+/* v1.35: home chips - label and ping centred on the tile width; the dot sits at the edge, exactly on the label's centre line */
 .chip{display:block;text-align:center}.chip>div{width:100%}.chip b{position:relative;padding:0 13px;text-align:center}.chip b .dot{position:absolute;inset-inline-start:0;top:50%;transform:translateY(-50%);margin:0}.chip small{text-align:center!important}
-/* v1.34: the dot sits right next to the label text, same gap (8px) on all three chips; the text itself stays centred */
+/* v1.35: the dot sits right next to the label text, same gap (8px) on all three chips; the text itself stays centred */
 .chip b{padding:0!important}.chip b .cl{position:relative;display:inline-block}.chip b .dot{inset-inline-start:auto!important;inset-inline-end:calc(100% + 8px)!important}
 /* v1.4: home tiles - all the same size (as the RAM tile), main value exactly centred */
 html[data-pg=home] #pg>.grid{grid-auto-rows:1fr}
@@ -130,7 +130,7 @@ html[data-pg=home] .tile b{flex:1;display:flex;align-items:center;justify-conten
 .st b.pgb{display:inline-block;margin-top:4px;padding:5px 20px;border:1.5px solid var(--a);border-radius:10px;background:var(--as);color:var(--a);font-size:15px;font-weight:800}
 /* v1.14: the subscription's first (info) entry is listed on top like in Happ: display only, not selectable, no ping, no delete */
 .nd.inf{cursor:default}.nd.inf:hover{background:none}.nd.inf .dxph{display:block;min-width:34px;min-height:28px;flex:none}.nd.inf .gi{display:flex;color:var(--m);flex:none}.nd.inf .nm2{color:var(--m)}
-/* v1.34: on a computer the home page is as wide as every other page (860px) and no longer stretched to the full window */
+/* v1.35: on a computer the home page is as wide as every other page (860px) and no longer stretched to the full window */
 @media(min-width:781px){html[data-pg=home] main{max-width:860px;padding:18px 16px 40px}html[data-pg=home] #pg{display:block;min-height:0}html[data-pg=home] #pg>.grid{grid-template-columns:repeat(3,1fr);grid-auto-rows:auto}html[data-pg=home] #pg>.card:last-child{display:block}html[data-pg=home] .acts{grid-template-columns:repeat(3,1fr)}}
 </style>
 <div id=login><div class=card><div class=cb><div class=brand><div class=logo id=lg></div><div><b>Passwall Pro</b><span>پنل مدیریت روتر</span></div></div>
@@ -151,14 +151,14 @@ async function api(a,p={},b){if(b==null&&!/^(speedstart|restore|sites|factoryres
 async function api1(a,p={},b,to){const u='/cgi-bin/passwallpro-api?a='+a+'&sid='+S+Object.entries(p).map(([k,v])=>'&'+k+'='+encodeURIComponent(v)).join('');const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),to||(a=='speedstart'||a=='restore'?60000:30000));let r,x,t='';try{x=await fetch(u,b==null?{signal:ac.signal}:{method:'POST',body:b,signal:ac.signal});t=await x.text()}catch(e){throw new Error(e.name=='AbortError'?'timeout (پاسخ نیامد)':'network: '+e.message)}finally{clearTimeout(tm)}try{r=JSON.parse(t)}catch(e){throw new Error(a+' HTTP '+x.status+': '+t.slice(0,100).replace(/\s+/g,' '))}if(r.err=='auth'){logout();throw 0}if(r.err=='busy'&&!/^(import|subupd)$/.test(a))throw new Error('busy');return r}
 async function login(){const r=await(await fetch('/ubus',{method:'POST',body:JSON.stringify({jsonrpc:'2.0',id:1,method:'call',params:['0'.repeat(32),'session','login',{username:'root',password:$('#pw').value,timeout:3600}]})})).json(),d=r.result&&r.result[1];if(!d)return $('#err').textContent='رمز اشتباه است';S=d.ubus_rpc_session;try{sessionStorage.sid=S}catch(e){}start()}
 function logout(){S='';try{sessionStorage.sid=''}catch(e){}clearInterval(T);$('#app').hidden=true;$('#login').hidden=false}
-/* v1.34: automatic day/night - follows the phone/computer setting live; the button sets a manual choice, choosing the system's own mode again goes back to automatic */
+/* v1.35: automatic day/night - follows the phone/computer setting live; the button sets a manual choice, choosing the system's own mode again goes back to automatic */
 const MQ=window.matchMedia?matchMedia('(prefers-color-scheme: dark)'):null,sysT=()=>MQ&&MQ.matches?'dark':'light',getM=()=>{try{const v=localStorage.wpTheme;return v=='dark'||v=='light'?v:''}catch(e){return ''}};
 function applyT(){const d=getM()||sysT(),h=document.documentElement;h.dataset.t=d;h.style.colorScheme=d;let m=document.querySelector('meta[name=theme-color]');if(!m){m=document.createElement('meta');m.name='theme-color';document.head.appendChild(m)}m.content=d=='dark'?'#111316':'#f4f2ee'}
 function theme(){const d=document.documentElement.dataset.t=='dark'?'light':'dark';try{if(d==sysT())localStorage.removeItem('wpTheme');else localStorage.wpTheme=d}catch(e){}applyT()}
 if(MQ){const f=()=>applyT();MQ.addEventListener?MQ.addEventListener('change',f):MQ.addListener&&MQ.addListener(f)}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)applyT()});
 applyT();
-const PV='1.34';
+const PV='1.35';
 async function vchk(){let r;try{r=await api('ver')}catch(e){return}if(r&&r.v&&r.v!==PV&&location.search!=='?v='+r.v){wpFlag(1);location.replace(location.pathname+'?v='+r.v)}}
 function start(){$('#login').hidden=true;$('#app').hidden=false;let sp='home';try{sp=sessionStorage.pg||'home'}catch(e){}go(NAV.some(n=>n[0]==sp)?sp:'home');vchk()}
 function go(p){if(p!=PG)DGH='';PG=p;document.documentElement.dataset.pg=p;document.querySelectorAll('.nv').forEach(b=>b.classList.toggle('on',b.dataset.p==p));clearInterval(T);const m=NAV.find(n=>n[0]==p);$('#v').innerHTML=`<h1>${m[1]}</h1><div id=pg></div>`;scrollTo(0,0);try{sessionStorage.pg=p}catch(e){}R[p]()}
@@ -201,7 +201,7 @@ R.home=async()=>{
  <div class=grid><div class=tile><small>${ic('shield')} فیلترشکن</small><b>${s.en?'روشن':'خاموش'}</b><div class="bar ph"></div></div>
  <div class=tile><small>${ic('dev')} دستگاه متصل</small><b>${fa(s.dev)}</b><div class="bar ph"></div></div>
  <div class=tile><small>${ic('cpu')} پردازنده</small><b>${fa(cl)}٪</b><div class=bar><i style="width:${cl}%"></i></div></div>
- <div class=tile><small>${ic('ram')} حافظه رم</small><b><span class=ltr>${fa(ru)} / ${fa(rt)} MB</span></b><div class=bar><i style="width:${rp}%;background:${rp>85?'var(--r)':rp>70?'var(--o)':'var(--g)'}"></i></div></div>
+ <div class=tile><small>${ic('ram')} حافظه رم</small><b>${fa(rp)}٪</b><div class=bar><i style="width:${rp}%;background:${rp>85?'var(--r)':rp>70?'var(--o)':'var(--g)'}"></i></div></div>
  <div class=tile><small>${ic('disk')} فضای ذخیره</small><b>${fa(fp)}٪</b><div class=bar><i style="width:${fp}%"></i></div></div>
  <div class=tile><small>${ic('clk')} مدت زمان اتصال</small><b style="font-size:15px">${s.en&&s.pw&&s.cu>0?dur(s.cu):'&nbsp;'}</b><div class="bar ph"></div></div></div>
  ${card('pulse','کارهای پرکاربرد','یک کلیک دورتر',`<div class=acts>
@@ -215,7 +215,7 @@ const fitIc=()=>document.querySelectorAll('.acts svg.i').forEach(v=>{try{const b
 const quickT=async v=>{const e=document.querySelector('.hero .sh'),h=document.querySelector('.hero h2');if(e)e.className='sh '+(v?'o':'');if(h)h.textContent=v?'فیلترشکن روشن است':'فیلترشکن خاموش است';const r=await api('toggle',{v});if(r.err)toast('کانفیگی انتخاب نشده یا کانفیگ معتبر نیست؛ اول از «کانفیگ‌ها» یکی را انتخاب کنید');else toast(v?'فیلترشکن روشن شد':'فیلترشکن خاموش شد');setTimeout(()=>{if(PG=='home')R.home()},r.err?100:1500)};
 const restartPw=async()=>{const r=await api('restartpw');toast(r.err?'کانفیگی انتخاب نشده یا کانفیگ معتبر نیست؛ اول از «کانفیگ‌ها» یکی را انتخاب کنید':'در حال راه‌اندازی مجدد…')};
 const DG={modem:'ارتباط با روتر',dns:'پاسخگویی DNS',nat:'نت داخلی',ext:'نت بین‌الملل',tunnel:'تونل',time:'ساعت روتر'};
-/* v1.34: the home page redraws every 2 s, which used to wipe the diagnosis result at once: the result is now kept (DGH) and put back after every redraw, until another page is opened or the button is pressed again */
+/* v1.35: the home page redraws every 2 s, which used to wipe the diagnosis result at once: the result is now kept (DGH) and put back after every redraw, until another page is opened or the button is pressed again */
 var DGH='';
 async function diag(){DGH='<div class="cb m">در حال بررسی…</div>';$('#dg').innerHTML=DGH;let r;try{r=await api('diag')}catch(e){DGH='';const d=$('#dg');if(d)d.innerHTML='';return}DGH='<div class=cb>'+r.map(x=>`<div class=row><span>${DG[x.k]}</span><b class=${x.ok?'ok':'bad'}>${x.ok?'سالم':'مشکل'} <small class=ltr>${H(x.d)}</small></b></div>`).join('')+'</div>';const d=$('#dg');if(d)d.innerHTML=DGH}
 // ---------- Internet
@@ -453,7 +453,7 @@ card('refresh','نسخه و به‌روزرسانی','نسخه‌ی نصب‌ش�
 async function clrCache(){toast('در حال پاک‌کردن کش رم…');let r;try{r=await api('dropcache')}catch(e){return toast('پاسخی نیامد')}if(r.err)return toast('پاک‌کردن کش ناموفق بود');const f=Math.max(0,Math.round((r.a-r.b)/1024));toast('کش رم پاک شد'+(f?' (حدود '+fa(f)+' مگابایت آزاد شد)':''))}
 // v1.9: the "panel updated successfully" message fades out after 10 s and the normal hint comes back (so the next successful update shows it again)
 const UPH='<span class=ok>پنل به روز است.</span>';
-/* v1.34: "panel is up to date" is shown for 5 seconds only, then fades out and the line shows the hint (PMH) */
+/* v1.35: "panel is up to date" is shown for 5 seconds only, then fades out and the line shows the hint (PMH) */
 function upShow(){const m=$('#pm');if(!m)return;clearTimeout(window.UPT);m.style.transition='';m.style.opacity=1;m.innerHTML=UPH;window.UPT=setTimeout(()=>{const e=$('#pm');if(!e||!e.querySelector('.ok:not([data-o])'))return;e.style.transition='opacity .6s';e.style.opacity=0;setTimeout(()=>{const x=$('#pm');if(x&&x.querySelector('.ok:not([data-o])')){x.innerHTML=PMH;x.style.opacity=1}},650)},5000)}
 const wpFlag=(s)=>{try{if(s===1)localStorage.setItem('wpUpdOk','1');else if(s===0)localStorage.removeItem('wpUpdOk');else return localStorage.getItem('wpUpdOk')=='1'}catch(e){}return false};
 const PMH='برای آپدیت اینترنت روتر وصل کنید.';
