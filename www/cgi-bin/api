@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro API (v2.1) - no daemon, one short-lived shell per request (low RAM)
+# Passwall Pro API (v2.2) - no daemon, one short-lived shell per request (low RAM)
 echo "Content-Type: application/json"; echo
 D=/tmp/wp; mkdir -p $D
 q(){ echo "$QUERY_STRING"|tr '&' '\n'|sed -n "s/^$1=//p"|head -n1|sed 's/+/ /g;s/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g'|while IFS= read -r x;do printf '%b' "$x";done; }
@@ -39,7 +39,8 @@ curfix(){ nodeok "$(cur)" && return 0
 # $1 = 1 apply, 0 remove. Prints nothing; commits only when something changed.
 v6papply(){ ch=0
   if [ "$1" = 1 ]; then
-    [ "$(uci -q get $G.ipv6_tproxy)" = 1 ] || { uci set $G.ipv6_tproxy=1; ch=1; }
+    FW='passwall.@global_forwarding[0]'   # "IPv6 TProxy" lives in Passwall's Forwarding section (next to "TCP Proxy Way"), not in the global one
+    [ "$(uci -q get $FW.ipv6_tproxy)" = 1 ] || { uci set $FW.ipv6_tproxy=1; ch=1; }
     for i in $(uci -q show passwall|awk -F'[.=]' '$3=="type"&&$0~/Xray/{t[$2]=1}$3=="domain_strategy"&&$0~/UseIPv6v4/{d[$2]=1}END{for(i in t)if(!d[i])print i}'); do
       uci set passwall.$i.domain_strategy=UseIPv6v4; uci -q delete passwall.$i.happy_eyeballs; ch=1; done
   else
