@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro API (v1.14) - no daemon, one short-lived shell per request (low RAM)
+# Passwall Pro API (v1.26) - no daemon, one short-lived shell per request (low RAM)
 echo "Content-Type: application/json"; echo
 D=/tmp/wp; mkdir -p $D
 q(){ echo "$QUERY_STRING"|tr '&' '\n'|sed -n "s/^$1=//p"|head -n1|sed 's/+/ /g;s/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g'|while IFS= read -r x;do printf '%b' "$x";done; }
@@ -14,7 +14,9 @@ ksarm(){ [ "$(uci -q get $P.ks)" != 0 ] && [ "$(uci -q get $G.enabled)" = 1 ] &&
 # subscription "info" entries (traffic left / expiry) look like nodes but are not: never select them
 isinfo(){ case "$1" in *اعتبار*|*xpire*|*emaining*|*raffic*|*⌛*|*حجم*|*ترافیک*|*باقی*) return 0;; esac
   # a name with only a traffic number ("95.19GB") is an info entry only if its address / port is fake; a real config that carries the remaining traffic in its name stays a normal config
+  # v1.26: a name that carries real text next to the numbers (e.g. "(Update)|v6.0|S100|28.88GB|11D,8H") is a normal config (it can ping and connect), only a bare "28.88GB" / "23.3GB/50.0GB" can be an info entry
   case "$1" in *[0-9]GB*|*[0-9]\ GB*|*[0-9]MB*|*[0-9]\ MB*|*[0-9]TB*)
+    case "$(printf %s "$1"|sed 's/[0-9.,\/]*[0-9] *[GMT]B//g')" in *[A-Za-z]*) return 1;; esac
     case "$2" in ""|0.0.0.0|localhost|127.*) return 0;; esac; case "$3" in ""|0|1) return 0;; esac;; esac; return 1; }
 # is $1 an existing Passwall node?
 nodeok(){ [ -n "$1" ] && [ "$(uci -q get passwall.$1)" = nodes ]; }
@@ -174,8 +176,8 @@ status)
       fi
     fi
   fi
-  set -- $(awk '/^MemTotal/{a=$2}/^MemAvailable/{b=$2}/^MemFree/{f=$2}/^Buffers/{u=$2}/^Cached/{c=$2}END{print a,(b?b:f+u+c)}' /proc/meminfo)
-  mt=$1; ma=$2
+  set -- $(awk '/^MemTotal/{a=$2}/^MemAvailable/{b=$2}/^MemFree/{f=$2}/^Buffers/{u=$2}/^Cached/{c=$2}END{print a,(b?b:f+u+c),a-f-u-c}' /proc/meminfo)
+  mt=$1; ma=$2; mu=$3   # v1.26: mu = used like OpenWrt/LuCI (total - free - buffers - cached)
   set -- $(ip route|awk '/^default/{print $3,$5;exit}'); gw=$1; w=$2
   t=$(awk -v i="$w:" '$1==i{print $2,$10}' /proc/net/dev); t=${t:-0 0}; upt=$(cut -d' ' -f1 /proc/uptime 2>/dev/null)   # v1.1: own name; 'ts' used to be overwritten by tun_since below (constant -> speed always 0)
   # v2.0: LAN bridge counters too: traffic that is not counted on the WAN interface (flow offloading, direct/Iran traffic) is still seen on br-lan
@@ -189,8 +191,8 @@ status)
   dv=$(ip -4 neigh show dev br-lan 2>/dev/null|grep -vcE 'FAILED|INCOMPLETE')
   v6=1; [ "$(uci -q get dhcp.lan.ra)" = disabled ] && v6=0
   cu=0; [ -f $D/tun_since ] && { tsn=$(cat $D/tun_since 2>/dev/null); case "$tsn" in ""|*[!0-9]*) ;; *) cu=$(( $(date +%s) - tsn )); [ $cu -ge 0 ] || cu=0;; esac; }
-  printf '{"pw":%s,"en":%s,"memt":%s,"mema":%s,"rx":%s,"tx":%s,"up":%s,"load":"%s","cores":%s,"ft":%s,"fu":%s,"dev":%s,"node":"%s","gw":"%s","em":%s,"el":%s,"nm":%s,"nl":%s,"gm":%s,"gl":%s,"ks":%s,"ksn":%s,"wd":%s,"v6":%s,"v6p":%s,"tun":%s,"as":%s,"asl":"%s","cu":%s,"cpu":%s,"ts":%s,"lrx":%s,"ltx":%s,"wrx":%s,"wtx":%s}\n' \
-   $pw $(bit "$(uci -q get $G.enabled)") ${mt:-0} ${ma:-0} ${t% *} ${t#* } "$(cut -d. -f1 /proc/uptime)" "$l1" "$(grep -c ^processor /proc/cpuinfo)" $ft $fu $dv "$nn" "$gw" \
+  printf '{"pw":%s,"en":%s,"memt":%s,"mema":%s,"memu":%s,"rx":%s,"tx":%s,"up":%s,"load":"%s","cores":%s,"ft":%s,"fu":%s,"dev":%s,"node":"%s","gw":"%s","em":%s,"el":%s,"nm":%s,"nl":%s,"gm":%s,"gl":%s,"ks":%s,"ksn":%s,"wd":%s,"v6":%s,"v6p":%s,"tun":%s,"as":%s,"asl":"%s","cu":%s,"cpu":%s,"ts":%s,"lrx":%s,"ltx":%s,"wrx":%s,"wtx":%s}\n' \
+   $pw $(bit "$(uci -q get $G.enabled)") ${mt:-0} ${ma:-0} ${mu:-0} ${t% *} ${t#* } "$(cut -d. -f1 /proc/uptime)" "$l1" "$(grep -c ^processor /proc/cpuinfo)" $ft $fu $dv "$nn" "$gw" \
    ${em:-0} ${el:-100} ${nm:-0} ${nl:-100} ${gm:-0} ${gl:-100} $([ "$(uci -q get $P.ks)" != 0 ] && echo 1 || echo 0) $([ -f $D/ks_on ] && echo 1 || echo 0) $(bit "$(uci -q get $P.wd)") $v6 $(bit "$(uci -q get $P.v6p)") $([ -f $D/tun_ok ] && echo 1 || echo 0) $([ "$(uci -q get $P.as)" != 0 ] && echo 1 || echo 0) "$(cat $D/aslast 2>/dev/null|esc)" $cu ${cp:-0} ${upt:-0} ${bl% *} ${bl#* } ${wl% *} ${wl#* };;
 lping)
   # v1.9: fresh ping of the three home chips (router / domestic / international), 3 pings in parallel (~1 s), result also saved as the collector's "last" values.
@@ -236,7 +238,7 @@ nodes)
    /^passwall\.[^.=]+\.port=/{split($0,a,/[.=]/);pt[a[2]]=unq(substr($0,index($0,"=")+1));next}
    /^passwall\.[^.=]+\.url=/{split($0,a,/[.=]/);su[a[2]]=substr($0,index($0,"=")+1);next}
    function fake(i,  x,y){x=ad[i];y=pt[i];return (x==""||x=="0.0.0.0"||x=="localhost"||index(x,"127.")==1||y==""||y==0||y==1)}
-   function inf(i,  m){m=r[i];if(m ~ /اعتبار|xpire|emaining|raffic|⌛|حجم|ترافیک|باقی/)return 1;if(m ~ /[0-9] ?(GB|MB|TB)/)return fake(i);return 0}
+   function inf(i,  m){m=r[i];if(m ~ /اعتبار|xpire|emaining|raffic|⌛|حجم|ترافیک|باقی/)return 1;if(m ~ /[0-9] ?(GB|MB|TB)/){t=m;gsub(/[0-9.,\/]*[0-9] ?(GB|MB|TB)/,"",t);if(t ~ /[A-Za-z]/)return 0;return fake(i)}return 0}
    END{printf "{\"cur\":\"%s\",\"list\":[",cur;for(i=1;i<=n&&i<=400;i++){printf "%s{\"id\":\"%s\",\"n\":\"%s\",\"g\":\"%s\",\"i\":%d}",(i>1?",":""),o[i],r[o[i]],g[o[i]],inf(o[i])};printf "],\"subs\":[";
      for(i=1;i<=m;i++){u=su[sl[i]];rem=(index(u,"http://")==2||index(u,"https://")==2)&&!index(u,"/passwallpro/l-");printf "%s{\"id\":\"%s\",\"r\":\"%s\",\"nm\":\"%s\",\"u\":%d}",(i>1?",":""),sl[i],sr[sl[i]],nmv[sl[i]],rem?1:0};print "]}"}' >$C.n; mv $C.n $C; cat $C;;
 subname)
@@ -431,19 +433,29 @@ import)
   # update only the new entries; if that adds no node at all (older Passwall may not take an entry id), fall back to updating everything
   bgs "for i in $ids; do lua /usr/share/passwall/subscribe.lua start \$i manual; done; [ \$(uci -q show passwall|grep -c '=nodes\$') = $N0 ] && lua /usr/share/passwall/subscribe.lua start all manual; rm -f /www/passwallpro/l-*.txt /www/passwallpro/j-*.txt $D/links $D/sub.txt; QUERY_STRING='a=heal&sid=$SID' /www/cgi-bin/passwallpro-api >/dev/null"; ok;;
 devices)
+  # v1.15: robust parsing. The MAC is the word after "lladdr" (its column differs between iproute2 / busybox and with "dev" in the command),
+  # every MAC / IPv4 is validated, and several sources are merged: DHCP leases, neighbour table (ARP) and /proc/net/arp.
   BL=" $([ -f /etc/passwallpro-blocked ] && tr -d ':' </etc/passwallpro-blocked|tr 'A-F' 'a-f'|tr '\n' ' ')"
-  WF=" $(for i in $(iw dev 2>/dev/null|awk '/Interface/{print $2}'); do iw dev $i station dump 2>/dev/null|awk '/^Station/{gsub(":","",$2);print $2}'; done|tr '\n' ' ')"
-  NB=" $(ip -4 neigh 2>/dev/null|awk '/lladdr/&&$NF!="FAILED"{gsub(":","",$5);print $5}'|tr '\n' ' ')"
-  # device list = DHCP leases + the router's neighbour table (devices with a static IP, or a lease file that is empty / elsewhere, are still listed)
+  WF=" $(for i in $(iw dev 2>/dev/null|awk '/Interface/{print $2}'); do iw dev $i station dump 2>/dev/null|awk '/^Station/{gsub(":","",$2);print tolower($2)}'; done|tr '\n' ' ')"
   LF=$(uci -q get dhcp.@dnsmasq[0].leasefile); [ -r "$LF" ] || LF=/tmp/dhcp.leases
-  NT=$(ip -4 neigh show dev br-lan 2>/dev/null); [ -n "$NT" ] || NT=$(ip -4 neigh show 2>/dev/null)
-  LST=$( { cat "$LF" 2>/dev/null|awk '{print "L",tolower($2),$3,($4=="*"?"":$4)}'; printf '%s\n' "$NT"|awk '/lladdr/&&$NF!="FAILED"&&$NF!="INCOMPLETE"{print "N",tolower($5),$1}'; }|awk '
-    $1=="L"{m=$2;if(!(m in ip))ord[++c]=m;ip[m]=$3;nm[m]=$4;next}
-    $1=="N"{m=$2;if(!(m in ip)){ord[++c]=m;nm[m]=""}ip[m]=$3;next}
-    END{for(i=1;i<=c;i++)print ord[i],ip[ord[i]],nm[ord[i]]}')
+  # neighbour lines normalised to "ip mac state" (only LAN-side interfaces when the interface is known)
+  NT=$(ip -4 neigh show 2>/dev/null|awk '{ip=$1;m="";dv="";for(i=2;i<=NF;i++){if($i=="lladdr")m=tolower($(i+1));if($i=="dev")dv=$(i+1)}
+    if(m==""||$NF=="FAILED"||$NF=="INCOMPLETE")next; if(dv!=""&&dv!~/^(br-|lan|wlan|phy|ra|rai|eth0)/)next; print ip,m,$NF}')
+  AR=$(awk 'NR>1&&$4!="00:00:00:00:00:00"&&$3!="0x0"&&$6~/^(br-|lan|wlan|eth0)/{print $1,tolower($4),"ARP"}' /proc/net/arp 2>/dev/null)
+  NB=" $(printf '%s\n%s\n' "$NT" "$AR"|awk 'NF>=2{m=$2;gsub(":","",m);print m}'|tr '\n' ' ')"
+  NF_=/etc/passwallpro-names
+  LST=$( { cat "$LF" 2>/dev/null|awk '{print "L",tolower($2),$3,($4=="*"||$4==""?"-":$4)}'
+           printf '%s\n%s\n' "$NT" "$AR"|awk 'NF>=2{print "N",$2,$1}'
+           [ -r $NF_ ] && awk 'NF>=2{print "C",tolower($1),substr($0,index($0,$2))}' $NF_; }|awk '
+    function okm(m){return m ~ /^[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]$/}
+    function oki(v){return v ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/}
+    $1=="L"{m=$2;if(!okm(m)||!oki($3))next;if(!(m in ip))ord[++c]=m;ip[m]=$3;nm[m]=($4=="-"?"":$4);next}
+    $1=="N"{m=$2;if(!okm(m)||!oki($3))next;if(!(m in ip)){ord[++c]=m;nm[m]=""}ip[m]=$3;next}
+    $1=="C"{cn[$2]=substr($0,index($0,$3));next}
+    END{for(i=1;i<=c;i++){m=ord[i];n=(m in cn)?cn[m]:nm[m];printf "%s %s %s\n",m,ip[m],(n==""?"-":n)}}')
   printf '['; s=
   printf '%s\n' "$LST"|while read -r m i n; do
-    [ -n "$m" ] || continue
+    [ -n "$m" ] || continue; [ "$n" = - ] && n=
     k=$(echo $m|tr -d :); b=0; d=0; w=0; o=0
     case "$BL" in *" $k "*) b=1;; esac
     case "$WF" in *" $k "*) w=1; o=1;; esac
@@ -451,6 +463,11 @@ devices)
     uci -q get passwall.wd_$k >/dev/null && d=1
     printf '%s{"mac":"%s","ip":"%s","n":"%s","b":%s,"d":%s,"w":%s,"o":%s}' "$s" "$m" "$i" "$(echo "$n"|esc)" $b $d $w $o; s=,
   done; echo ']';;
+devname)
+  # custom device name (stored by MAC, shown instead of the DHCP name; empty = back to the automatic name)
+  M=$(q mac|tr A-F a-f); case "$M" in *[!0-9a-f:]*|"") echo '{"err":"bad"}';exit;; esac; [ ${#M} = 17 ] || { echo '{"err":"bad"}';exit; }
+  v=$(q v|tr -d '\000-\037"\\'|sed 's/^ *//;s/ *$//'); [ ${#v} -le 120 ] || { echo '{"err":"bad"}';exit; }
+  NF_=/etc/passwallpro-names; touch $NF_; grep -vi "^$M " $NF_ >$NF_.n 2>/dev/null; [ -n "$v" ] && echo "$M $v" >>$NF_.n; mv $NF_.n $NF_; ok;;
 traffic)
   # v1.62: result reused for 4 s (several open panels = one scan), and each conntrack line is read only up to its second "bytes="
   tn=$(date +%s); tt=$(cat $D/traffic.t 2>/dev/null); case "$tt" in ""|*[!0-9]*) tt=0;; esac
@@ -711,6 +728,7 @@ pwlog)
    -e 's~【默认】，代理 UDP 使用节点\[\(.*\)\](\(.*\))~[Default], proxying UDP traffic through node [\1] (\2)~' \
    -e 's~防火墙规则加载完成！~Firewall rules loaded successfully!~' \
    -e 's~执行启动延时 *\([0-9]*\) *秒后再启动~Startup delay: starting after \1 s~' \
+   -e 's~开启实验性IPv6透明代理(TProxy).\{1,4\}请确认您的节点及类型支持IPv6.\{1,3\}~Enable experimental IPv6 transparent proxy (TProxy). Please make sure your node and its protocol type support IPv6!~' \
    -e 's~清空~Clear~g' \
    -e 's~并~ and ~g' \
    -e 's~关闭~close~g' \
@@ -815,7 +833,8 @@ irsave)
     elif echo "$l"|grep -qE '^[A-Za-z0-9._:*-]+$'; then echo "$l" >>$CU.host.n; fi; done
   mv $CU.ip.n $CU.ip; mv $CU.host.n $CU.host; ircompose; rst; ok;;
 irupd)
-  bgs "cd $IRD 2>/dev/null || { mkdir -p $IRD; cd $IRD; }; U=https://raw.githubusercontent.com/amirhosseinchoghaei/iran-iplist/main; g=0; for f in ip host; do if timeout 60 wget -qO iran_\$f.new \$U/direct_\$f && [ -s iran_\$f.new ]; then mv iran_\$f.new iran_\$f; g=1; else rm -f iran_\$f.new; fi; done; [ \$g = 1 ] && uci set $P.ir_upd=\$(date +%F) && uci commit passwallpro; QUERY_STRING='a=ircomp&sid=$SID' /www/cgi-bin/passwallpro-api"
+  # the lists come from the panel's own GitHub repo (folder iran). "main" is cached for minutes, so the newest commit is asked first and the files are taken from that exact commit
+  bgs "cd $IRD 2>/dev/null || { mkdir -p $IRD; cd $IRD; }; B=https://raw.githubusercontent.com/ArminKz79/passwall-pro; s=\$(timeout 8 wget -qO- -T6 --header='Accept: application/vnd.github.sha' https://api.github.com/repos/ArminKz79/passwall-pro/commits/main 2>/dev/null | head -c 40); case \"\$s\" in *[!0-9a-f]*|'') s=main;; esac; [ \${#s} = 40 ] || s=main; U=\$B/\$s/iran; g=0; for f in ip host; do m=100; [ \$f = ip ] && m=500; if timeout 60 wget -qO iran_\$f.new --header='Cache-Control: no-cache' \"\$U/direct_\$f?t=\$(date +%s)\" && [ \"\$(wc -c <iran_\$f.new)\" -ge \$m ]; then mv iran_\$f.new iran_\$f; g=1; else rm -f iran_\$f.new; fi; done; [ \$g = 1 ] && uci set $P.ir_upd=\$(date +%F) && uci commit passwallpro; QUERY_STRING='a=ircomp&sid=$SID' /www/cgi-bin/passwallpro-api"
   ok;;
 ircomp) ircompose; rst; ok;;
 myip)
@@ -892,7 +911,7 @@ myip)
   if [ -n "$ip" ]; then echo "$key $ct ${cc:--} $ip" >$D/ipc; echo "{\"cc\":\"$cc\",\"ip\":\"$ip\"}"; else echo '{"cc":"","ip":""}'; fi;;
 backup)
   # settings backup: one .tar.gz (base64 inside JSON) with the Passwall config (nodes, subscriptions, options), the panel settings and its helper lists
-  BKF="etc/config/passwall etc/config/passwallpro etc/passwallpro-blocked etc/passwallpro-custom.ip etc/passwallpro-custom.host etc/passwallpro-jcfg etc/passwallpro-links"
+  BKF="etc/config/passwall etc/config/passwallpro etc/passwallpro-blocked etc/passwallpro-names etc/passwallpro-custom.ip etc/passwallpro-custom.host etc/passwallpro-jcfg etc/passwallpro-links"
   T=$D/bk; rm -rf $T $D/bk.tgz; mkdir -p $T
   for f in $BKF; do [ -s /$f ] || continue; mkdir -p $T/$(dirname $f); cp /$f $T/$f; done
   echo "passwallpro-backup 1 $(cat /etc/passwallpro-version 2>/dev/null)" >$T/BACKUP
@@ -902,7 +921,7 @@ backup)
   rm -rf $T $D/bk.tgz;;
 restore)
   # restore a backup made by "backup": the file is checked first (only known file names, regular files, valid config), then copied over
-  BKF="etc/config/passwall etc/config/passwallpro etc/passwallpro-blocked etc/passwallpro-custom.ip etc/passwallpro-custom.host etc/passwallpro-jcfg etc/passwallpro-links"
+  BKF="etc/config/passwall etc/config/passwallpro etc/passwallpro-blocked etc/passwallpro-names etc/passwallpro-custom.ip etc/passwallpro-custom.host etc/passwallpro-jcfg etc/passwallpro-links"
   T=$D/rs; rm -rf $T $D/rs.tgz; mkdir -p $T
   [ -f /etc/init.d/passwall ] && [ -f /etc/config/passwall ] || { echo '{"err":"nopw"}';exit; }
   [ "${CONTENT_LENGTH:-0}" -gt 0 ] && [ "${CONTENT_LENGTH:-0}" -le 4000000 ] || { echo '{"err":"bad"}';exit; }
@@ -953,7 +972,7 @@ factoryreset)
   uci commit passwall
   # 3) the panel's own settings (kill switch on, watchdog on, auto switch / ping hosts / Iran bypass / tab names all default) and its helper files
   : >/etc/config/passwallpro; uci set $P=main; uci set $P.wd=1; uci set $P.ks=1; uci set $P.ksv=2; uci commit passwallpro
-  rm -f /etc/passwallpro-links /etc/passwallpro-links.n /etc/passwallpro-jcfg /etc/passwallpro-blocked /etc/passwallpro-custom.ip /etc/passwallpro-custom.host /www/passwallpro/links.txt /www/passwallpro/l-*.txt
+  rm -f /etc/passwallpro-links /etc/passwallpro-links.n /etc/passwallpro-jcfg /etc/passwallpro-blocked /etc/passwallpro-names /etc/passwallpro-custom.ip /etc/passwallpro-custom.host /www/passwallpro/links.txt /www/passwallpro/l-*.txt
   rm -rf $D/si-* $D/nodes.json $D/hist $D/last $D/hunt $D/swn $D/hstop $D/aslast $D/tfail $D/rn $D/tun_since $D/tun_ok $D/traffic* $D/qchk $D/speed* $D/dtab $D/ptab $D/links $D/sub.txt $D/pw_pause $D/pw_rs $D/pw_next $D/xdown $D/ipc
   ircompose
   # 4) the two router switches that live in the panel: IPv6 (default on) and UPnP (default off), only if the panel had changed them
