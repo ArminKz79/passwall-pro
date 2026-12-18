@@ -122,7 +122,7 @@ async function login(){const r=await(await fetch('/ubus',{method:'POST',body:JSO
 function logout(){S='';try{sessionStorage.sid=''}catch(e){}clearInterval(T);$('#app').hidden=true;$('#login').hidden=false}
 function theme(){const d=document.documentElement.dataset.t=='dark'?'light':'dark';document.documentElement.dataset.t=d;try{localStorage.t=d}catch(e){}}
 try{document.documentElement.dataset.t=localStorage.t||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light')}catch(e){}
-const PV='1.70';
+const PV='1.71';
 async function vchk(){let r;try{r=await api('ver')}catch(e){return}if(r&&r.v&&r.v!==PV&&location.search!=='?v='+r.v)location.replace(location.pathname+'?v='+r.v)}
 function start(){$('#login').hidden=true;$('#app').hidden=false;let sp='home';try{sp=sessionStorage.pg||'home'}catch(e){}go(NAV.some(n=>n[0]==sp)?sp:'home');vchk()}
 function go(p){PG=p;document.documentElement.dataset.pg=p;document.querySelectorAll('.nv').forEach(b=>b.classList.toggle('on',b.dataset.p==p));clearInterval(T);const m=NAV.find(n=>n[0]==p);$('#v').innerHTML=`<h1>${m[1]}</h1><div id=pg></div>`;scrollTo(0,0);try{sessionStorage.pg=p}catch(e){}R[p]()}
@@ -291,7 +291,7 @@ async function ngDel(b){if(!SDX){SDX=1;b.textContent='⚠ مطمئنید؟ دو�
 async function ngRename(){const x=gTabs().find(y=>y.id==NG);if(!x)return;const v=prompt('نام جدید این سربرگ (خالی = نام پیش‌فرض)',gName(x));if(v===null)return;const r=await api('subname',{id:x.id,r:x.r,v:v.trim().slice(0,24)});if(r.err)return toast('نام نامعتبر است');ND=await api('nodes');nodeList();toast('نام تغییر کرد')}
 async function pingAll(force){const my=++PQ,ids=gList(NG).slice(0,80).map(n=>n.id);for(const id of ids){if(my!=PQ||PG!='vpn'||VT!='node')return;if(!force&&PING[id]!==undefined&&PING[id]!=='…')continue;PING[id]='…';let e=$('#p_'+id);if(e)e.innerHTML=pingCell(id);try{const q=await api('nping',{id});PING[id]={r:q.ms,t:q.tcp}}catch(x){PING[id]={r:-1,t:-1}}e=$('#p_'+id);if(e)e.innerHTML=pingCell(id)}}
 let SUBI={};
-const isInfo=n=>/\d\s?(GB|MB|TB)|اعتبار|xpire|emaining|raffic|⌛|حجم|ترافیک|باقی/.test(String(n??''));
+const isInfo=n=>n&&typeof n=='object'?(n.i!==undefined?!!n.i:isInfo(n.n)):/\d\s?(GB|MB|TB)|اعتبار|xpire|emaining|raffic|⌛|حجم|ترافیک|باقی/.test(String(n??''));
 const bytes=n=>{const g=n/1073741824;return g>=1024?(g/1024).toFixed(1)+'TB':g>=1?g.toFixed(1)+'GB':(n/1048576).toFixed(0)+'MB'};
 const siBox=(s,d,ls)=>{const nm=(d&&d.n)||(s?gName(s):'');let b='';
  if(d){const u=d.u||0,t=d.t||0,p=t?Math.min(100,u/t*100):0,c=p>=95?'var(--r)':p>=80?'var(--o)':'var(--g)';
@@ -303,10 +303,10 @@ const LNK='Default';
 const gTabs=()=>(ND.subs||[]).filter(x=>x.r!=LNK&&x.r!='Passwall Pro Links');
 const gName=x=>x.nm||((m=>m?'Sub'+(m[1]||1):x.r)(/^Passwall Pro Subs(?: (\d+))?$/.exec(x.r)));
 const gOf=n=>{const x=gTabs().find(y=>y.r==n.g);return x?x.id:'def'};
-const gList=g=>ND.list.filter(n=>!isInfo(n.n)&&gOf(n)==g);
+const gList=g=>ND.list.filter(n=>!isInfo(n)&&gOf(n)==g);
 let NG='';
-const siBoxes=()=>{const x=gTabs().find(y=>y.id==NG);if(x){const d=SUBI[x.id]&&SUBI[x.id].t!=null?SUBI[x.id]:null,ls=ND.list.filter(n=>n.g==x.r&&isInfo(n.n));return d||ls.length?siBox(x,d,ls):''}
- const o=ND.list.filter(n=>isInfo(n.n)&&gOf(n)=='def');return o.length?siBox(null,null,o):''};
+const siBoxes=()=>{const x=gTabs().find(y=>y.id==NG);if(x){const d=SUBI[x.id]&&SUBI[x.id].t!=null?SUBI[x.id]:null,ls=ND.list.filter(n=>n.g==x.r&&isInfo(n));return d||ls.length?siBox(x,d,ls):''}
+ const o=ND.list.filter(n=>isInfo(n)&&gOf(n)=='def');return o.length?siBox(null,null,o):''};
 let SIB=0;async function siLoad(){if(SIB)return;SIB=1;try{for(const s of (ND.subs||[]).filter(s=>s.u)){if(PG!='vpn'||VT!='node')break;try{const r=await api('subinfo',{id:s.id});if(r&&r.t!=null)SUBI[s.id]=r}catch(e){}if(PG=='vpn'&&VT=='node'&&$('#sib'))$('#sib').innerHTML=siBoxes()}}finally{SIB=0}}
 function nodeList(){const gs=gTabs();if(NG!='def'&&!gs.some(x=>x.id==NG)){const c=ND.list.find(n=>n.id==ND.cur);NG=c?gOf(c):'def'}
  const q=NQ.toLowerCase(),l=gList(NG).filter(n=>!q||n.n.toLowerCase().includes(q)),sh=l.slice(0,80),tb=tabs([['def','Default ('+fa(gList('def').length)+')'],...gs.map(x=>[x.id,H(gName(x))+' ('+fa(gList(x.id).length)+')'])],NG,'ngSel');
