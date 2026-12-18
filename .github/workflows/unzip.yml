@@ -9,12 +9,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # optional secret WORKFLOW_PAT (token with "workflow" permission): needed only to change the .github/workflows folder
+          token: ${{ secrets.WORKFLOW_PAT || github.token }}
       - name: Extract and commit
         env:
           ACTOR: ${{ github.actor }}
           ACTOR_ID: ${{ github.actor_id }}
         run: |
-          ls Passwall_Pro_v*.zip >/dev/null 2>&1 || exit 0
+          if ! ls Passwall_Pro_v*.zip >/dev/null 2>&1; then
+            echo "no zip found"
+            exit 0
+          fi
           VER=""
           for z in Passwall_Pro_v*.zip; do
             VER=$(echo "$z" | sed -n 's/^Passwall_Pro_\(v[0-9.]*[0-9]\).*\.zip$/\1/p')
@@ -25,13 +31,27 @@ jobs:
           done
           git config user.name "$ACTOR"
           git config user.email "${ACTOR_ID}+${ACTOR}@users.noreply.github.com"
-          # commit 1: the extracted files (www, install.sh, ...) show as "Add files via upload"
+
+          # commit 1: the extracted files (www, install.sh, luci, ...) -> "Add files via upload"
           git add -A
-          git commit -m "Add files via upload" || exit 0
+          if git diff --cached --quiet; then
+            echo "nothing changed"
+            exit 0
+          fi
+          git commit -q -m "Add files via upload"
           git push
-          # commit 2: touches only .github/workflows, so that folder (and the top bar) shows "Update vX.Y"
+
+          # commit 2: only .github/workflows -> that folder shows "Update Passwall Pro"
+          # (GitHub refuses this with the default token; it works when the secret WORKFLOW_PAT is set, otherwise it is skipped)
           mkdir -p .github/workflows
-          echo "${VER:-unknown}" > .github/workflows/VERSION
+          echo "${VER:-unknown} $(date -u +%Y-%m-%dT%H:%M:%SZ)" > .github/workflows/VERSION
           git add .github/workflows/VERSION
-          git commit -m "Update ${VER:-from zip}" || exit 0
-          git push || echo "second push refused (workflow-folder permission); version commit skipped"
+          git commit -q -m "Update Passwall Pro"
+          if ! git push; then
+            echo "workflow-folder push refused (set the WORKFLOW_PAT secret to enable it); skipped"
+            git reset -q --hard HEAD~1
+          fi
+
+          # commit 3: empty commit -> the top bar shows "Update vX.Y" without touching any file's message
+          git commit -q --allow-empty -m "Update ${VER:-from zip}"
+          git push
