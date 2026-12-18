@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro API (v1.76) - no daemon, one short-lived shell per request (low RAM)
+# Passwall Pro API (v1.77) - no daemon, one short-lived shell per request (low RAM)
 echo "Content-Type: application/json"; echo
 D=/tmp/wp; mkdir -p $D
 q(){ echo "$QUERY_STRING"|tr '&' '\n'|sed -n "s/^$1=//p"|head -n1|sed 's/+/ /g;s/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g'|while IFS= read -r x;do printf '%b' "$x";done; }
@@ -257,21 +257,8 @@ subinfo)
 nping)
   id=$(q id); case "$id" in ""|*[!0-9a-zA-Z_]*) echo '{"ms":-1,"tcp":-1}';exit;; esac
   [ "$(uci -q get passwall.$id)" = nodes ] || { echo '{"ms":-1,"tcp":-1}';exit; }
-  # 1) TCPing (like the "TCPing" column in Passwall): time to open a TCP connection to the server, measured here
-  ad=$(uci -q get passwall.$id.address); pt=$(uci -q get passwall.$id.port); tcp=-1
-  case "$ad" in ""|*[!0-9a-zA-Z.:_-]*) ad=;; esac; case "$pt" in ""|*[!0-9]*) pt=;; esac
-  if [ -n "$ad" ] && [ -n "$pt" ]; then
-    if command -v tcping >/dev/null 2>&1; then
-      t=$(tcping -q -c 1 -i 1 -t 2000 -p "$pt" "$ad" 2>/dev/null|tr -d '\r'|awk '{for(i=1;i<=NF;i++){x=$i;sub(/^time=/,"",x);sub(/ms$/,"",x);if(x~/^[0-9]+(\.[0-9]+)?$/){print x;exit}}}')
-    fi
-    if [ -z "$t" ]; then
-      t=$(curl -s -m 3 --connect-timeout 3 -o /dev/null -w '%{time_connect}' "telnet://$ad:$pt" 2>/dev/null|awk '$1>0{printf "%.0f",$1*1000}')
-    fi
-    if [ -z "$t" ] && command -v nc >/dev/null 2>&1; then   # last resort: plain TCP connect with nc
-      a=$(cut -d' ' -f1 /proc/uptime); if echo|timeout 3 nc "$ad" "$pt" >/dev/null 2>&1; then b=$(cut -d' ' -f1 /proc/uptime); t=$(awk -v a=$a -v b=$b 'BEGIN{printf "%d",(b-a)*1000}'); fi
-    fi
-    case "$t" in ""|*[!0-9.]*) ;; *) tcp=$(awk -v t="$t" 'BEGIN{printf "%d",t+0.5}'); [ "$tcp" -gt 0 ] || tcp=1;; esac
-  fi
+  # v1.77: only the URL test (like Passwall's "URL Test" column) - no TCP ping any more
+  tcp=-1
   # the real-delay test always uses gstatic generate_204 (Passwall reads the test address from its own setting "url_test_url")
   UT=https://www.gstatic.com/generate_204
   [ "$(uci -q get passwall.@global_other[0].url_test_url)" = "$UT" ] || { uci -q set passwall.@global_other[0].url_test_url="$UT" && uci commit passwall; }

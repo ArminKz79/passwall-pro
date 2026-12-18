@@ -122,7 +122,7 @@ async function login(){const r=await(await fetch('/ubus',{method:'POST',body:JSO
 function logout(){S='';try{sessionStorage.sid=''}catch(e){}clearInterval(T);$('#app').hidden=true;$('#login').hidden=false}
 function theme(){const d=document.documentElement.dataset.t=='dark'?'light':'dark';document.documentElement.dataset.t=d;try{localStorage.t=d}catch(e){}}
 try{document.documentElement.dataset.t=localStorage.t||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light')}catch(e){}
-const PV='1.76';
+const PV='1.77';
 async function vchk(){let r;try{r=await api('ver')}catch(e){return}if(r&&r.v&&r.v!==PV&&location.search!=='?v='+r.v)location.replace(location.pathname+'?v='+r.v)}
 function start(){$('#login').hidden=true;$('#app').hidden=false;let sp='home';try{sp=sessionStorage.pg||'home'}catch(e){}go(NAV.some(n=>n[0]==sp)?sp:'home');vchk()}
 function go(p){PG=p;document.documentElement.dataset.pg=p;document.querySelectorAll('.nv').forEach(b=>b.classList.toggle('on',b.dataset.p==p));clearInterval(T);const m=NAV.find(n=>n[0]==p);$('#v').innerHTML=`<h1>${m[1]}</h1><div id=pg></div>`;scrollTo(0,0);try{sessionStorage.pg=p}catch(e){}R[p]()}
@@ -282,7 +282,7 @@ async function fragTab(){const f=await api('frag');NE=f.ne??0;NS=f.ns;$('#vb').i
 const saveMsg=()=>{const f=$('#ff').checked,n=NE,m=$('#fm').checked;let t=f&&n?'فرگمنت و نویز اعمال شد':f?'فرگمنت فعال شد':n?'نویز فعال شد':'فرگمنت و نویز خاموش شد';return m?t+'؛ Mux روی کانفیگ انتخابی اعمال شد':t};
 async function fragSave(){nzSync();const r=await api('fragset',{f:$('#ff').checked?1:0,pk:$('#fp').value,len:$('#fl').value,iv:$('#fi').value,ms:$('#fx').value,m:$('#fm').checked?1:0,mc:$('#fc').value,xc:$('#fxc').value,ne:NE});toast(r.err?'مقدارها نامعتبر است':r.n?saveMsg():'کانفیگ Xray یافت نشد')}
 const PING={};let PQ=0;
-const pingCell=id=>{const v=PING[id];if(v===undefined)return '';if(v==='…')return '<span class=m>…</span>';const r=v.r,t=v.t,c=(ms,l)=>`<span class=ltr style="color:${pcol(ms,1)}">${fa(ms)} ms</span>${l||''}`;if(r>0)return c(r,t>0?` <small class=m>TCP ${fa(t)}</small>`:'');if(t>0)return c(t,' <small class=m>TCP</small>');return '<span style="color:var(--r)">خطا</span>'};
+const pingCell=id=>{const v=PING[id];if(v===undefined)return '';if(v==='…')return '<span class=m>…</span>';const r=v.r;if(r>0)return `<span class=ltr style="color:${pcol(r,1)}">${fa(r)} ms</span>`;return '<span class=ltr style="color:var(--r)">timeout</span>'};
 async function subUpd(){const b=$('#subb');if(!b||b.classList.contains('spin'))return;b.classList.add('spin');toast('در حال به‌روزرسانی لینک اشتراک…');const g=NG=='def'?'':NG;let r;try{r=await api('subupd',{id:g})}catch(e){r={err:1}}if(r&&r.err){b.classList.remove('spin');toast(r.err=='none'?'این سربرگ لینک اشتراک ندارد':r.err=='lowmem'?'حافظه (رم) روتر کم است؛ چند دقیقه بعد دوباره امتحان کنید':r.err=='busy'?'یک به‌روزرسانی در حال انجام است؛ کمی صبر کنید':'به‌روزرسانی نشد');return}
  for(let i=0;i<8;i++){await new Promise(z=>setTimeout(z,5000));if(PG!='vpn'||VT!='node')return;await nodeRefresh()}const c=$('#subb');if(c)c.classList.remove('spin');toast('به‌روزرسانی انجام شد')}
 function ngSel(g){NG=g;NQ='';NSO=0;nodeList()}
