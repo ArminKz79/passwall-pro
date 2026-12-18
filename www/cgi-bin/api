@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro API (v1.26) - no daemon, one short-lived shell per request (low RAM)
+# Passwall Pro API (v1.27) - no daemon, one short-lived shell per request (low RAM)
 echo "Content-Type: application/json"; echo
 D=/tmp/wp; mkdir -p $D
 q(){ echo "$QUERY_STRING"|tr '&' '\n'|sed -n "s/^$1=//p"|head -n1|sed 's/+/ /g;s/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g'|while IFS= read -r x;do printf '%b' "$x";done; }
@@ -14,7 +14,7 @@ ksarm(){ [ "$(uci -q get $P.ks)" != 0 ] && [ "$(uci -q get $G.enabled)" = 1 ] &&
 # subscription "info" entries (traffic left / expiry) look like nodes but are not: never select them
 isinfo(){ case "$1" in *اعتبار*|*xpire*|*emaining*|*raffic*|*⌛*|*حجم*|*ترافیک*|*باقی*) return 0;; esac
   # a name with only a traffic number ("95.19GB") is an info entry only if its address / port is fake; a real config that carries the remaining traffic in its name stays a normal config
-  # v1.26: a name that carries real text next to the numbers (e.g. "(Update)|v6.0|S100|28.88GB|11D,8H") is a normal config (it can ping and connect), only a bare "28.88GB" / "23.3GB/50.0GB" can be an info entry
+  # v1.27: a name that carries real text next to the numbers (e.g. "(Update)|v6.0|S100|28.88GB|11D,8H") is a normal config (it can ping and connect), only a bare "28.88GB" / "23.3GB/50.0GB" can be an info entry
   case "$1" in *[0-9]GB*|*[0-9]\ GB*|*[0-9]MB*|*[0-9]\ MB*|*[0-9]TB*)
     case "$(printf %s "$1"|sed 's/[0-9.,\/]*[0-9] *[GMT]B//g')" in *[A-Za-z]*) return 1;; esac
     case "$2" in ""|0.0.0.0|localhost|127.*) return 0;; esac; case "$3" in ""|0|1) return 0;; esac;; esac; return 1; }
@@ -177,7 +177,7 @@ status)
     fi
   fi
   set -- $(awk '/^MemTotal/{a=$2}/^MemAvailable/{b=$2}/^MemFree/{f=$2}/^Buffers/{u=$2}/^Cached/{c=$2}END{print a,(b?b:f+u+c),a-f-u-c}' /proc/meminfo)
-  mt=$1; ma=$2; mu=$3   # v1.26: mu = used like OpenWrt/LuCI (total - free - buffers - cached)
+  mt=$1; ma=$2; mu=$3   # v1.27: mu = used like OpenWrt/LuCI (total - free - buffers - cached)
   set -- $(ip route|awk '/^default/{print $3,$5;exit}'); gw=$1; w=$2
   t=$(awk -v i="$w:" '$1==i{print $2,$10}' /proc/net/dev); t=${t:-0 0}; upt=$(cut -d' ' -f1 /proc/uptime 2>/dev/null)   # v1.1: own name; 'ts' used to be overwritten by tun_since below (constant -> speed always 0)
   # v2.0: LAN bridge counters too: traffic that is not counted on the WAN interface (flow offloading, direct/Iran traffic) is still seen on br-lan
