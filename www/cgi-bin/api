@@ -34,7 +34,19 @@ heal(){ c=$(cur); nodeok "$c" && { [ "$(uci -q get $G.node)" = "$c" ] && [ "$(uc
 curfix(){ nodeok "$(cur)" && return 0
   if heal; then [ "$(uci -q get $G.enabled)" = 1 ] && rst
   else uci set $G.enabled=0; uci commit passwall; /usr/bin/wp-ks disarm; bgs '/usr/bin/wp-pw stop; sync'; fi; }
-rst(){ heal; ksarm; rm -f $D/tun_since; bgs '/usr/bin/wp-pw restart; sleep 25; /usr/bin/wp-collect'; }
+# "IPv6 first" (switch in the Protection tab): every Xray config gets domain_strategy=UseIPv6v4 (Xray tries IPv6, falls back to IPv4 only if there is no IPv6 address),
+# Happy Eyeballs off (it would replace the strategy) and Passwall's "IPv6 TProxy" on. Re-applied on every restart, so configs added by a subscription update get it too.
+# $1 = 1 apply, 0 remove. Prints nothing; commits only when something changed.
+v6papply(){ ch=0
+  if [ "$1" = 1 ]; then
+    [ "$(uci -q get $G.ipv6_tproxy)" = 1 ] || { uci set $G.ipv6_tproxy=1; ch=1; }
+    for i in $(uci -q show passwall|awk -F'[.=]' '$3=="type"&&$0~/Xray/{t[$2]=1}$3=="domain_strategy"&&$0~/UseIPv6v4/{d[$2]=1}END{for(i in t)if(!d[i])print i}'); do
+      uci set passwall.$i.domain_strategy=UseIPv6v4; uci -q delete passwall.$i.happy_eyeballs; ch=1; done
+  else
+    for i in $(uci -q show passwall|sed -n "s/^passwall\.\([^.=]*\)\.domain_strategy='UseIPv6v4'.*/\1/p"); do uci -q delete passwall.$i.domain_strategy; ch=1; done
+  fi
+  [ $ch = 1 ] && uci commit passwall; return 0; }
+rst(){ [ "$(uci -q get $P.v6p)" = 1 ] && v6papply 1; heal; ksarm; rm -f $D/tun_since; bgs '/usr/bin/wp-pw restart; sleep 25; /usr/bin/wp-collect'; }
 ok(){ echo '{}'; }
 # available RAM in KB
 memav(){ awk '/^MemAvailable/{a=$2}/^MemFree/{f=$2}/^Buffers/{b=$2}/^Cached/{c=$2}END{print (a?a:f+b+c)+0}' /proc/meminfo; }
@@ -171,9 +183,9 @@ status)
   dv=$(ip -4 neigh show dev br-lan 2>/dev/null|grep -vcE 'FAILED|INCOMPLETE')
   v6=1; [ "$(uci -q get dhcp.lan.ra)" = disabled ] && v6=0
   cu=0; [ -f $D/tun_since ] && { ts=$(cat $D/tun_since 2>/dev/null); case "$ts" in ""|*[!0-9]*) ;; *) cu=$(( $(date +%s) - ts )); [ $cu -ge 0 ] || cu=0;; esac; }
-  printf '{"pw":%s,"en":%s,"memt":%s,"mema":%s,"rx":%s,"tx":%s,"up":%s,"load":"%s","cores":%s,"ft":%s,"fu":%s,"dev":%s,"node":"%s","gw":"%s","em":%s,"el":%s,"nm":%s,"nl":%s,"gm":%s,"gl":%s,"ks":%s,"ksn":%s,"wd":%s,"v6":%s,"tun":%s,"as":%s,"asl":"%s","cu":%s,"cpu":%s,"ts":%s,"lrx":%s,"ltx":%s}\n' \
+  printf '{"pw":%s,"en":%s,"memt":%s,"mema":%s,"rx":%s,"tx":%s,"up":%s,"load":"%s","cores":%s,"ft":%s,"fu":%s,"dev":%s,"node":"%s","gw":"%s","em":%s,"el":%s,"nm":%s,"nl":%s,"gm":%s,"gl":%s,"ks":%s,"ksn":%s,"wd":%s,"v6":%s,"v6p":%s,"tun":%s,"as":%s,"asl":"%s","cu":%s,"cpu":%s,"ts":%s,"lrx":%s,"ltx":%s}\n' \
    $pw $(bit "$(uci -q get $G.enabled)") ${mt:-0} ${ma:-0} ${t% *} ${t#* } "$(cut -d. -f1 /proc/uptime)" "$l1" "$(grep -c ^processor /proc/cpuinfo)" $ft $fu $dv "$nn" "$gw" \
-   ${em:-0} ${el:-100} ${nm:-0} ${nl:-100} ${gm:-0} ${gl:-100} $([ "$(uci -q get $P.ks)" != 0 ] && echo 1 || echo 0) $([ -f $D/ks_on ] && echo 1 || echo 0) $(bit "$(uci -q get $P.wd)") $v6 $([ -f $D/tun_ok ] && echo 1 || echo 0) $([ "$(uci -q get $P.as)" != 0 ] && echo 1 || echo 0) "$(cat $D/aslast 2>/dev/null|esc)" $cu ${cp:-0} ${ts:-0} ${bl% *} ${bl#* };;
+   ${em:-0} ${el:-100} ${nm:-0} ${nl:-100} ${gm:-0} ${gl:-100} $([ "$(uci -q get $P.ks)" != 0 ] && echo 1 || echo 0) $([ -f $D/ks_on ] && echo 1 || echo 0) $(bit "$(uci -q get $P.wd)") $v6 $(bit "$(uci -q get $P.v6p)") $([ -f $D/tun_ok ] && echo 1 || echo 0) $([ "$(uci -q get $P.as)" != 0 ] && echo 1 || echo 0) "$(cat $D/aslast 2>/dev/null|esc)" $cu ${cp:-0} ${ts:-0} ${bl% *} ${bl#* };;
 lping)
   # v1.9: fresh ping of the three home chips (router / domestic / international), 3 pings in parallel (~1 s), result also saved as the collector's "last" values.
   # Answers from cache if called again within 2 s (several open panels never multiply the work).
@@ -634,6 +646,10 @@ opt)
   k=$(q k); v=$(bit "$(q v)")
   case "$k" in ks|wd|as) uci set $P=main; uci set $P.$k=$v; uci commit passwallpro
     [ $k = ks ] && { if [ $v = 0 ]; then /usr/bin/wp-ks disarm; elif [ ! -f $D/tun_ok ]; then ksarm; fi; };; esac; ok;;
+v6p)
+  # IPv6 first (v6 -> v4). Needs IPv6 switched on in the panel; applied to all Xray configs, then Passwall restarts if it is running
+  v=$(bit "$(q v)"); uci set $P=main; uci set $P.v6p=$v; uci commit passwallpro; v6papply $v
+  [ "$(uci -q get $G.enabled)" = 1 ] && rst; rm -f $D/ipc; ok;;
 v6)
   if [ "$(q v)" = 0 ]; then
     uci set dhcp.lan.dhcpv6=disabled; uci set dhcp.lan.ra=disabled; uci set dhcp.lan.ndp=disabled; uci set dhcp.@dnsmasq[0].filter_aaaa=1
