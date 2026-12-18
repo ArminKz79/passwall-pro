@@ -52,6 +52,7 @@ h1{font-size:22px;margin:4px 0 12px}.sub{color:var(--m);margin:0 0 14px}
 .tbx button.arm{background:var(--r);color:#fff}
 .nsr button.on{background:var(--c2);box-shadow:inset 0 0 0 1.5px var(--a)}.nqi{width:100%;margin:0 0 10px}.nsr button.spin svg{animation:spn 1s linear infinite}@keyframes spn{to{transform:rotate(360deg)}}
 .sgrid{grid-template-columns:repeat(auto-fit,minmax(108px,1fr))}.st{text-align:center;padding:12px 6px}.st small{justify-content:center}.st .si{width:46px;height:46px;border-radius:16px;display:grid;place-items:center;color:#fff;margin:0 auto 8px}.st .si svg{width:26px;height:26px}.st b{display:block;font-size:18px;margin-top:2px}.st small{color:var(--m);font-size:13px}.lg2{display:flex;gap:16px;flex-wrap:wrap;font-size:14px;margin-top:8px}.lg2 i{display:inline-block;width:18px;height:4px;border-radius:2px;vertical-align:middle;margin-left:6px}.wsig{display:grid;grid-template-columns:repeat(4,5px);gap:3px;align-items:end;justify-content:center;direction:ltr;flex:none;min-width:48px}.wsig i{display:block;border-radius:3px}.wsig small{grid-column:1/-1;text-align:center;margin-top:8px;color:var(--m);font-size:12px;line-height:1}.wlr{padding:14px 0!important;cursor:pointer}.wbtns{display:flex;gap:10px;margin:14px 0 4px}.wbtns button{flex:1;display:flex;align-items:center;justify-content:center;gap:8px;padding:13px 10px}.wsec{font-size:13px;color:var(--m);font-weight:600;margin:18px 0 6px;padding-top:12px;border-top:1px solid var(--ln)}.wopt{background:var(--c2);border-radius:12px;border:0!important;padding:11px 14px;margin-top:8px}.m{color:var(--m)}.ok{color:var(--g)}.bad{color:var(--r)}.ltr{direction:ltr;unicode-bidi:embed;display:inline-block}
+.hero p{overflow-wrap:anywhere}.hero p .ltr{max-width:100%;overflow-wrap:anywhere}
 .dv{display:flex;gap:10px;align-items:center;padding:11px 15px;border-bottom:1px solid var(--ln)}.dv:last-child{border:0}.dv .ic{width:36px;height:36px;border-radius:10px;background:var(--c2);display:grid;place-items:center;position:relative;flex:none}.dv .ic .dot{position:absolute;bottom:-1px;right:-1px;border:2px solid var(--c);width:12px;height:12px}
 .dv .nm{flex:1;min-width:0}.dv .nm b{display:block;overflow:hidden;text-overflow:ellipsis}.dv .sp2{direction:ltr;font-size:11px;color:var(--m);text-align:left;min-width:74px}
 .dpm{min-width:78px;text-align:center;font-size:12px;font-weight:600;direction:ltr}
@@ -127,7 +128,7 @@ async function login(){const r=await(await fetch('/ubus',{method:'POST',body:JSO
 function logout(){S='';try{sessionStorage.sid=''}catch(e){}clearInterval(T);$('#app').hidden=true;$('#login').hidden=false}
 function theme(){const d=document.documentElement.dataset.t=='dark'?'light':'dark';document.documentElement.dataset.t=d;try{localStorage.t=d}catch(e){}}
 try{document.documentElement.dataset.t=localStorage.t||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light')}catch(e){}
-const PV='1.0';
+const PV='1.2';
 async function vchk(){let r;try{r=await api('ver')}catch(e){return}if(r&&r.v&&r.v!==PV&&location.search!=='?v='+r.v)location.replace(location.pathname+'?v='+r.v)}
 function start(){$('#login').hidden=true;$('#app').hidden=false;let sp='home';try{sp=sessionStorage.pg||'home'}catch(e){}go(NAV.some(n=>n[0]==sp)?sp:'home');vchk()}
 function go(p){PG=p;document.documentElement.dataset.pg=p;document.querySelectorAll('.nv').forEach(b=>b.classList.toggle('on',b.dataset.p==p));clearInterval(T);const m=NAV.find(n=>n[0]==p);$('#v').innerHTML=`<h1>${m[1]}</h1><div id=pg></div>`;scrollTo(0,0);try{sessionStorage.pg=p}catch(e){}R[p]()}
@@ -140,7 +141,12 @@ const tabs=(a,cur,fn)=>`<div class=tabs>${a.map(([k,l])=>`<button class="${k==cu
 const spd=b=>b>=1e6?fa((b/1e6).toFixed(1))+' MB/s':fa((b/1e3).toFixed(1))+' KB/s';
 const dur=s=>{const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return d?fa(d)+' روز '+fa(h)+' ساعت':h?fa(h)+' ساعت '+fa(m)+' دقیقه':fa(m)+' دقیقه'};
 const chip=(t,ms,loss,sub,neg)=>{const k=loss>=100?'r':loss>0||ms>300?'o':'';return `<div class="chip ${k}"><span class="dot ${loss>=100?'r':'g'}"></span><div><b>${t}</b><small>${loss>=100?(neg?'<span class=ltr>-۱ ms</span>':'بدون پاسخ'):fa(ms)+' ms'}</small>${sub?`<small>${sub}</small>`:''}</div></div>`};
-const R={};let prev;
+const R={};let prev,SPD=[0,0];
+// v1.1 speed: bytes/s from two counter snapshots. Returns [dl,ul]; 0 = snapshots too close (keep the old baseline); null = too old (restart).
+// Time base = router uptime ('ts'); if it is missing/not increasing the browser clock is used instead. Sources: WAN, br-lan, Wi-Fi - the largest wins.
+const spdCalc=(c,p)=>{let dt=(c.ts>0&&p.ts>0)?c.ts-p.ts:0;if(!(dt>0.2))dt=(c.t-p.t)/1000;if(!(dt>0.2))return 0;if(dt>60)return null;
+ const d=(a,b)=>(a>=0&&b>=0&&a>=b)?a-b:0;
+ return[Math.max(d(c.rx,p.rx),d(c.ltx,p.ltx),d(c.wtx,p.wtx))/dt,Math.max(d(c.tx,p.tx),d(c.lrx,p.lrx),d(c.wrx,p.wrx))/dt]};
 // exit country + IP (what the router sees): through the tunnel when the filter is on, direct when it is off
 let IPI={k:'',cc:'',ip:'',t:0,l:0},CK='';
 const ipk=s=>s.en+'-'+s.tun+'-'+s.v6;
@@ -157,7 +163,7 @@ const chipsH=s=>{const m=LP&&Date.now()-LP.t<20000?LP:s,tn=!!s.tun&&!irNow(s);re
 function lpGo(){if(LPb||PG!='home')return;if(LP&&Date.now()-LP.t<2500)return;LPb=1;api('lping').then(r=>{if(!r||r.err)return;LP={nm:r.nm,nl:r.nl,gm:r.gm,gl:r.gl,em:r.em,el:r.el,t:Date.now()};const e=document.querySelector('.chips');if(PG=='home'&&HS&&e)e.outerHTML=chipsH(HS)}).catch(()=>{}).then(()=>{LPb=0})}
 // ---------- Home
 R.home=async()=>{
- const draw=async()=>{const s=await api('status'),now=Date.now();let dl=0,ul=0;if(prev){const dt=(s.ts>0&&prev.ts>0)?(s.ts-prev.ts):(now-prev.t)/1000,d=(x,y)=>(x>=0&&y>=0&&x>=y)?x-y:0;if(dt>0.2){dl=Math.max(d(s.rx,prev.rx),d(s.ltx,prev.ltx))/dt;ul=Math.max(d(s.tx,prev.tx),d(s.lrx,prev.lrx))/dt}}prev={rx:s.rx,tx:s.tx,lrx:s.lrx,ltx:s.ltx,t:now,ts:s.ts};lpGo();HS=s;const tn=!!s.tun&&!irNow(s),cg=!!(s.en&&(!s.pw||!tn||s.ksn));window.FASTP=cg;
+ const draw=async()=>{const s=await api('status'),now=Date.now();const cu_={rx:s.rx,tx:s.tx,lrx:s.lrx,ltx:s.ltx,wrx:s.wrx,wtx:s.wtx,t:now,ts:s.ts};if(!prev)prev=cu_;else{const r=spdCalc(cu_,prev);if(r!==0){prev=cu_;SPD=r?[r[0]*.7+SPD[0]*.3,r[1]*.7+SPD[1]*.3]:[0,0];if(SPD[0]<1)SPD[0]=0;if(SPD[1]<1)SPD[1]=0}}const dl=SPD[0],ul=SPD[1];lpGo();HS=s;const tn=!!s.tun&&!irNow(s),cg=!!(s.en&&(!s.pw||!tn||s.ksn));window.FASTP=cg;
  const run=s.en&&s.pw,k=run?(s.ksn?'o':tn?'g':'o'):s.en?'o':'',ru=Math.round((s.memt-s.mema)/1024),rt=Math.round(s.memt/1024),rp=Math.round(100*(1-s.mema/s.memt)),fp=s.ft?Math.round(100*s.fu/s.ft):0,cl=s.cpu!=null?Math.max(0,Math.min(100,s.cpu)):Math.min(100,Math.round(100*s.load/s.cores));
  $('#pg').innerHTML=`<div class=card><div class=hero><div class="sh ${k}" onclick="quickT(${s.en?0:1})" title="روشن / خاموش کردن فیلترشکن">${shd()}</div><div><h2>${!s.en?'فیلترشکن خاموش است':!s.pw?'فیلترشکن روشن است':s.ksn?'اتصال قطع است؛ کلید اضطراری فعال شد':tn?'اینترنت بین‌الملل متصل است':'در حال اتصال…'}</h2><p id=ipl>${(CK=ipk(s),ipText())}</p></div>
  <div class=spd><div>${ic('down')}<b>${spd(dl)}</b>دانلود</div><div>${ic('up')}<b>${spd(ul)}</b>آپلود</div></div></div>
@@ -173,7 +179,7 @@ R.home=async()=>{
  <button onclick="go('net');setTimeout(()=>netTab('speed'),50)">${ic('spd')}تست سرعت</button>
  <button onclick=clrCache()>${ic('trash')}پاک‌کردن کش رم</button><button onclick="go('dev')">${ic('dev')}دستگاه‌ها</button>
  <button onclick=diag()>${ic('pulse')}عیب‌یابی</button><button onclick=restartPw()>${ic('refresh')}راه‌اندازی مجدد</button></div><div id=dg></div>`)}`;ipFill(s)};
- window.FASTP=0;prev=null;await draw();poll(draw,2000)};
+ window.FASTP=0;prev=null;SPD=[0,0];await draw();poll(draw,2000)};
 const quickT=async v=>{const e=document.querySelector('.hero .sh'),h=document.querySelector('.hero h2');if(e)e.className='sh '+(v?'o':'');if(h)h.textContent=v?'فیلترشکن روشن است':'فیلترشکن خاموش است';const r=await api('toggle',{v});if(r.err)toast('کانفیگی انتخاب نشده یا کانفیگ معتبر نیست؛ اول از «کانفیگ‌ها» یکی را انتخاب کنید');else toast(v?'فیلترشکن روشن شد':'فیلترشکن خاموش شد');setTimeout(()=>{if(PG=='home')R.home()},r.err?100:1500)};
 const restartPw=async()=>{const r=await api('restartpw');toast(r.err?'کانفیگی انتخاب نشده یا کانفیگ معتبر نیست؛ اول از «کانفیگ‌ها» یکی را انتخاب کنید':'در حال راه‌اندازی مجدد…')};
 const DG={modem:'ارتباط با روتر',dns:'پاسخگویی DNS',nat:'نت داخلی',ext:'نت بین‌الملل',tunnel:'تونل',time:'ساعت روتر'};

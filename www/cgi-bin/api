@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro API (v1.0) - no daemon, one short-lived shell per request (low RAM)
+# Passwall Pro API (v1.2) - no daemon, one short-lived shell per request (low RAM)
 echo "Content-Type: application/json"; echo
 D=/tmp/wp; mkdir -p $D
 q(){ echo "$QUERY_STRING"|tr '&' '\n'|sed -n "s/^$1=//p"|head -n1|sed 's/+/ /g;s/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g'|while IFS= read -r x;do printf '%b' "$x";done; }
@@ -177,19 +177,21 @@ status)
   set -- $(awk '/^MemTotal/{a=$2}/^MemAvailable/{b=$2}/^MemFree/{f=$2}/^Buffers/{u=$2}/^Cached/{c=$2}END{print a,(b?b:f+u+c)}' /proc/meminfo)
   mt=$1; ma=$2
   set -- $(ip route|awk '/^default/{print $3,$5;exit}'); gw=$1; w=$2
-  t=$(awk -v i="$w:" '$1==i{print $2,$10}' /proc/net/dev); t=${t:-0 0}; ts=$(cut -d' ' -f1 /proc/uptime 2>/dev/null)
+  t=$(awk -v i="$w:" '$1==i{print $2,$10}' /proc/net/dev); t=${t:-0 0}; upt=$(cut -d' ' -f1 /proc/uptime 2>/dev/null)   # v1.1: own name; 'ts' used to be overwritten by tun_since below (constant -> speed always 0)
   # v2.0: LAN bridge counters too: traffic that is not counted on the WAN interface (flow offloading, direct/Iran traffic) is still seen on br-lan
   bl=$(awk '{sub(/^ *br-lan:/,"br-lan: ")}$1=="br-lan:"{print $2,$10}' /proc/net/dev 2>/dev/null); bl=${bl:-0 0}
+  # v1.1: Wi-Fi counters as a third source: wtx = sent to Wi-Fi clients (their download), wrx = received from them (their upload)
+  wl=$(awk '$1~/^(wlan[0-9.-]*|phy[0-9]+-ap[0-9]+):$/{r+=$2;t+=$10}END{printf "%.0f %.0f",r,t}' /proc/net/dev 2>/dev/null); wl=${wl:-0 0}
   read -r l1 _ </proc/loadavg; cp=$(cpu)
   set -- $(df /overlay 2>/dev/null|awk 'NR==2{print $2,$3}'); ft=${1:-0}; fu=${2:-0}
   nid=$(cur); nn=$(uci -q get passwall.$nid.remarks|esc)
   [ -f $D/last ] && read -r em el nm nl gm gl <$D/last
   dv=$(ip -4 neigh show dev br-lan 2>/dev/null|grep -vcE 'FAILED|INCOMPLETE')
   v6=1; [ "$(uci -q get dhcp.lan.ra)" = disabled ] && v6=0
-  cu=0; [ -f $D/tun_since ] && { ts=$(cat $D/tun_since 2>/dev/null); case "$ts" in ""|*[!0-9]*) ;; *) cu=$(( $(date +%s) - ts )); [ $cu -ge 0 ] || cu=0;; esac; }
-  printf '{"pw":%s,"en":%s,"memt":%s,"mema":%s,"rx":%s,"tx":%s,"up":%s,"load":"%s","cores":%s,"ft":%s,"fu":%s,"dev":%s,"node":"%s","gw":"%s","em":%s,"el":%s,"nm":%s,"nl":%s,"gm":%s,"gl":%s,"ks":%s,"ksn":%s,"wd":%s,"v6":%s,"v6p":%s,"tun":%s,"as":%s,"asl":"%s","cu":%s,"cpu":%s,"ts":%s,"lrx":%s,"ltx":%s}\n' \
+  cu=0; [ -f $D/tun_since ] && { tsn=$(cat $D/tun_since 2>/dev/null); case "$tsn" in ""|*[!0-9]*) ;; *) cu=$(( $(date +%s) - tsn )); [ $cu -ge 0 ] || cu=0;; esac; }
+  printf '{"pw":%s,"en":%s,"memt":%s,"mema":%s,"rx":%s,"tx":%s,"up":%s,"load":"%s","cores":%s,"ft":%s,"fu":%s,"dev":%s,"node":"%s","gw":"%s","em":%s,"el":%s,"nm":%s,"nl":%s,"gm":%s,"gl":%s,"ks":%s,"ksn":%s,"wd":%s,"v6":%s,"v6p":%s,"tun":%s,"as":%s,"asl":"%s","cu":%s,"cpu":%s,"ts":%s,"lrx":%s,"ltx":%s,"wrx":%s,"wtx":%s}\n' \
    $pw $(bit "$(uci -q get $G.enabled)") ${mt:-0} ${ma:-0} ${t% *} ${t#* } "$(cut -d. -f1 /proc/uptime)" "$l1" "$(grep -c ^processor /proc/cpuinfo)" $ft $fu $dv "$nn" "$gw" \
-   ${em:-0} ${el:-100} ${nm:-0} ${nl:-100} ${gm:-0} ${gl:-100} $([ "$(uci -q get $P.ks)" != 0 ] && echo 1 || echo 0) $([ -f $D/ks_on ] && echo 1 || echo 0) $(bit "$(uci -q get $P.wd)") $v6 $(bit "$(uci -q get $P.v6p)") $([ -f $D/tun_ok ] && echo 1 || echo 0) $([ "$(uci -q get $P.as)" != 0 ] && echo 1 || echo 0) "$(cat $D/aslast 2>/dev/null|esc)" $cu ${cp:-0} ${ts:-0} ${bl% *} ${bl#* };;
+   ${em:-0} ${el:-100} ${nm:-0} ${nl:-100} ${gm:-0} ${gl:-100} $([ "$(uci -q get $P.ks)" != 0 ] && echo 1 || echo 0) $([ -f $D/ks_on ] && echo 1 || echo 0) $(bit "$(uci -q get $P.wd)") $v6 $(bit "$(uci -q get $P.v6p)") $([ -f $D/tun_ok ] && echo 1 || echo 0) $([ "$(uci -q get $P.as)" != 0 ] && echo 1 || echo 0) "$(cat $D/aslast 2>/dev/null|esc)" $cu ${cp:-0} ${upt:-0} ${bl% *} ${bl#* } ${wl% *} ${wl#* };;
 lping)
   # v1.9: fresh ping of the three home chips (router / domestic / international), 3 pings in parallel (~1 s), result also saved as the collector's "last" values.
   # Answers from cache if called again within 2 s (several open panels never multiply the work).
@@ -831,22 +833,34 @@ myip)
   inir(){ [ -s $IRD/iran_ip ] || return 1; awk -v ip="$1" 'BEGIN{n=split(ip,a,".");if(n!=4)exit 1;x=((a[1]*256+a[2])*256+a[3])*256+a[4]}
     $0!~/:/&&$0~/\//{split($0,p,"/");m=split(p[1],b,".");if(m!=4)next;s=((b[1]*256+b[2])*256+b[3])*256+b[4];z=2^(32-p[2]);if(x>=s&&x<s+z){f=1;exit}}END{exit !f}' $IRD/iran_ip; }
   cc=; ip=; t0=$(cut -d. -f1 /proc/uptime)
-  gj(){ curl -s -m 5 --connect-timeout 3 "$1" 2>/dev/null; }
+  gj(){ curl -s -m 5 --connect-timeout 3 "$@" 2>/dev/null; }
+  # v1.2: the exit address shown on the home page is IPv6 whenever the exit has working IPv6, otherwise IPv4.
+  # IPv6 is asked explicitly (curl -6) from several services, one after another (max ~14 s); the flag comes from the country of that IPv6 address,
+  # or, if no service can locate it, from the country of the IPv4 exit. An Iranian IPv6 answer while the tunnel is up means IPv6 is NOT going through
+  # the tunnel (it leaves directly), so it is dropped and the IPv4 exit is shown instead.
+  v4cc(){ for u in "https://ipwho.is/|country_code" "https://api.country.is/|country" "https://ipinfo.io/json|country" "http://ip-api.com/json/?fields=countryCode|countryCode"; do
+      [ $(( $(cut -d. -f1 /proc/uptime) - t0 )) -gt 28 ] && break
+      c4=$(gj -4 "${u%|*}"|jv "${u#*|}"); case "$c4" in [A-Z][A-Z]) echo "$c4"; return;; esac; done; }
   if [ $v6 = 1 ]; then
-    ip=$(gj https://api6.ipify.org|tr -d ' \r\n'); case "$ip" in *:*) okip "$ip" || ip=;; *) ip=;; esac
+    for u in https://api6.ipify.org https://v6.ident.me https://ipv6.icanhazip.com https://api64.ipify.org https://ipv6.wtfismyip.com/text; do
+      [ $(( $(cut -d. -f1 /proc/uptime) - t0 )) -gt 14 ] && break
+      ip=$(gj -6 "$u"|tr -d ' \r\n'); case "$ip" in *:*) okip "$ip" && break;; esac; ip=
+    done
     if [ -n "$ip" ]; then
-      for u in "https://ipwho.is/$ip|country_code" "https://api.country.is/$ip|country"; do r=$(gj "${u%|*}"); cc=$(echo "$r"|jv "${u#*|}"); case "$cc" in [A-Z][A-Z]) break;; *) cc=;; esac; done
+      for u in "https://ipwho.is/$ip|country_code" "https://api.country.is/$ip|country" "https://ipinfo.io/$ip/json|country"; do r=$(gj "${u%|*}"); cc=$(echo "$r"|jv "${u#*|}"); case "$cc" in [A-Z][A-Z]) break;; *) cc=;; esac; done
+      [ -n "$cc" ] || cc=$(v4cc)
+      if [ "$cc" = IR ] && [ $en = 1 ] && [ $tn = 1 ]; then ip=; cc=; fi
     fi
   fi
   if [ -z "$ip" ] || { [ -z "$cc" ] && ! echo "$ip"|grep -q :; }; then
     [ -n "$ip" ] || cc=
     for u in "https://ipwho.is/|ip|country_code" "https://api.country.is/|ip|country" "https://ipinfo.io/json|ip|country" "http://ip-api.com/json/?fields=query,countryCode|query|countryCode"; do
-      [ $(( $(cut -d. -f1 /proc/uptime) - t0 )) -gt 20 ] && break
-      r=$(gj "${u%%|*}"); rest=${u#*|}; i2=$(echo "$r"|jv "${rest%%|*}"); c2=$(echo "$r"|jv "${rest#*|}")
+      [ $(( $(cut -d. -f1 /proc/uptime) - t0 )) -gt 28 ] && break
+      r=$(gj -4 "${u%%|*}"); rest=${u#*|}; i2=$(echo "$r"|jv "${rest%%|*}"); c2=$(echo "$r"|jv "${rest#*|}")
       okip "$i2" || continue; case "$c2" in [A-Z][A-Z]) ip=$i2; cc=$c2; break;; *) [ -z "$ip" ] && ip=$i2;; esac
     done
     if [ -z "$ip" ]; then   # no geo service answered: just get the IP
-      for u in https://api.ipify.org https://icanhazip.com https://ifconfig.me/ip http://checkip.amazonaws.com; do i2=$(gj $u|tr -d ' \r\n'); okip "$i2" && { ip=$i2; break; }; done
+      for u in https://api.ipify.org https://icanhazip.com https://ifconfig.me/ip http://checkip.amazonaws.com; do i2=$(gj -4 $u|tr -d ' \r\n'); okip "$i2" && { ip=$i2; break; }; done
     fi
   fi
   case "$cc" in [A-Z][A-Z]) ;; *) cc=;; esac
