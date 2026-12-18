@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro API (v1.1) - no daemon, one short-lived shell per request (low RAM)
+# Passwall Pro API (v1.2) - no daemon, one short-lived shell per request (low RAM)
 echo "Content-Type: application/json"; echo
 D=/tmp/wp; mkdir -p $D
 q(){ echo "$QUERY_STRING"|tr '&' '\n'|sed -n "s/^$1=//p"|head -n1|sed 's/+/ /g;s/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g'|while IFS= read -r x;do printf '%b' "$x";done; }
@@ -239,11 +239,11 @@ subupd)
   bgs "for i in $ids; do lua /usr/share/passwall/subscribe.lua start \$i manual; done; QUERY_STRING='a=heal&sid=$SID' /www/cgi-bin/passwallpro-api >/dev/null"; ok;;
 subinfo)
   # traffic / expiry of a subscription, read from the "Subscription-Userinfo" and "Profile-Title" headers of the subscription link (the same data Happ shows)
-  id=$(q id); case "$id" in ""|*[!0-9a-zA-Z_]*) echo '{}';exit;; esac
-  [ "$(uci -q get passwall.$id)" = subscribe_list ] || { echo '{}';exit; }
+  id=$(q id); case "$id" in ""|*[!0-9a-zA-Z_]*) echo '{"w":"bad"}';exit;; esac
+  [ "$(uci -q get passwall.$id)" = subscribe_list ] || { echo '{"w":"bad"}';exit; }
   u=$(uci -q get passwall.$id.url)
-  case "$u" in http://*|https://*) ;; *) echo '{}';exit;; esac
-  case "$u" in */passwallpro/l-*) echo '{}';exit;; esac
+  case "$u" in http://*|https://*) ;; *) echo '{"w":"bad"}';exit;; esac
+  case "$u" in */passwallpro/l-*) echo '{"w":"bad"}';exit;; esac
   # JSON subscription tabs are served from a temporary file: the info comes from the original link
   case "$u" in */passwallpro/j-*) ju=$(awk -v i="$id" '$1==i{print $2}' /etc/passwallpro-jsub 2>/dev/null|head -n1|base64 -d 2>/dev/null); case "$ju" in http://*|https://*) u=$ju; isj=1;; *) echo '{"w":"nomap"}';exit;; esac;; esac
   C=$D/si-$id
@@ -257,12 +257,26 @@ subinfo)
     h=; for ua in $UAS; do h=$(hdr "" "$ua" $t1 "$1"); hasui && return 0; done
     for sv in $(cat $D/socks 2>/dev/null) 127.0.0.1:$(uci -q get $G.tcp_node_socks_port || echo 1070); do h=$(hdr "-x socks5h://$sv" "Happ/1.7.0/ios" $t2 "$1"); hasui && return 0; [ -n "$isj" ] && break; done; return 1; }
   if command -v curl >/dev/null 2>&1; then
-    geth "$u"
-    # a JSON subscription link often has no traffic header while the normal link of the same subscription does: try that form too
-    if ! hasui && [ -n "$isj" ]; then
-      u2=$(printf '%s' "$u"|sed 's#/json/#/#;s#/json$##;s#/v2ray-json##;s#[?&]format=json##;s#[?&]type=json##')
-      [ "$u2" != "$u" ] && { isj=; geth "$u2"; isj=1; }
+    h=
+    if [ -n "$isj" ]; then
+      # a JSON subscription link usually has no traffic header, but the NORMAL link of the same client does (same host, same subscription id): look for it first
+      # 1) another tab whose link ends with the same subscription id (e.g. Sub1 is the normal link of the client that Sub2 shows as JSON)
+      # 2) the JSON link written in the normal form (/json/ID, /ID/json, ...-json/ID, json-.../ID, ?format=json)
+      jp=${u%%[?#]*}; jid=${jp##*/}; cands=
+      case "$jid" in ""|*[!A-Za-z0-9_.-]*) jid=;; esac
+      if [ -n "$jid" ]; then
+        for i2 in $(uci -q show passwall|sed -n 's/^passwall\.\([^.=]*\)\.url=.*/\1/p'); do
+          [ "$i2" = "$id" ] && continue
+          o=$(uci -q get passwall.$i2.url)
+          case "$o" in */passwallpro/*) continue;; "http://"*"/$jid"|"https://"*"/$jid") [ "$o" != "$u" ] && cands="$cands $o";; esac
+        done
+      fi
+      for u2 in "$(printf '%s' "$u"|sed 's#/json/#/#;s#/json$##;s#/v2ray-json##;s#[?&]format=json##;s#[?&]type=json##')" "$(printf '%s' "$u"|sed 's#[-_.]json/#/#;s#/json[-_.]#/#')"; do
+        [ "$u2" != "$u" ] && cands="$cands $u2"
+      done
+      for c in $cands; do isj=; geth "$c"; isj=1; hasui && break; done
     fi
+    hasui || geth "$u"
   else h=$(wget -S -q -T6 -O /dev/null --no-check-certificate -U "Happ/1.0 PasswallPro" "$u" 2>&1|tr -d '\r'|sed 's/^ *//'); fi
   ui=$(printf '%s\n' "$h"|awk -F: 'tolower($1)=="subscription-userinfo"{sub(/^[^:]*:/,"");x=$0}END{print x}')
   if [ -z "$ui" ]; then echo '{"w":"nohdr"}' >$C; echo '{"w":"nohdr"}'; exit; fi
