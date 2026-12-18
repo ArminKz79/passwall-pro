@@ -1,12 +1,12 @@
 #!/bin/sh
-# Passwall Pro v1.59 installer / uninstaller (OpenWrt 24.10 = opkg, OpenWrt 25.12+ = apk).
+# Passwall Pro v1.65 installer / uninstaller (OpenWrt 24.10 = opkg, OpenWrt 25.12+ = apk).
 # Usage: sh install.sh        -> asks what to do
 #        sh install.sh 1      -> install      |  sh install.sh 2 -> quick update (panel files only)
 #        sh install.sh 3      -> remove completely
 REPO="https://raw.githubusercontent.com/ArminKz79/passwall-pro/main"
 IRURL="https://raw.githubusercontent.com/amirhosseinchoghaei/iran-iplist/main"
 IRD=/usr/share/passwallpro
-VER=1.59
+VER=1.65
 VF=/etc/passwallpro-version
 clr(){ [ -t 1 ] && { clear 2>/dev/null || printf '\033[2J\033[H'; }; }
 is_inst(){ [ -f /www/passwallpro/index.html ] && [ -f /www/cgi-bin/passwallpro-api ]; }
@@ -42,15 +42,17 @@ dl_panel() {
 wget -q -T8 -O /dev/null https://raw.githubusercontent.com/ArminKz79/passwall-pro/main/README.md 2>/dev/null || die "no internet (or GitHub is unreachable). Connect the router to the internet and try again."
 # 1) download every panel file first: if anything is missing we stop before touching the system
 W=/tmp/wpdl; rm -rf $W; mkdir -p $W/cgi-bin
-fetch $REPO/www/index.html $W/index.html 20000 'Passwall Pro' || die "could not download www/index.html from $REPO (is the GitHub repo updated to v1.59?)"
+fetch $REPO/www/index.html $W/index.html 20000 'Passwall Pro' || die "could not download www/index.html from $REPO (is the GitHub repo updated to v1.65?)"
 fetch $REPO/www/vazirmatn.woff2 $W/vazirmatn.woff2 10000 || die "could not download www/vazirmatn.woff2"
 fetch $REPO/www/cgi-bin/api $W/cgi-bin/api 5000 '^#!/bin/sh' || die "could not download www/cgi-bin/api"
 fetch $REPO/www/wp-collect $W/wp-collect 500 '^#!/bin/sh' || die "could not download www/wp-collect"
 fetch $REPO/www/wp-ks $W/wp-ks 500 '^#!/bin/sh' || die "could not download www/wp-ks"
 fetch $REPO/www/wp-speed $W/wp-speed 500 '^#!/bin/sh' || die "could not download www/wp-speed"
+fetch $REPO/www/wp-pw $W/wp-pw 500 '^#!/bin/sh' || die "could not download www/wp-pw"
+fetch $REPO/www/wp-mem $W/wp-mem 500 '^#!/bin/sh' || die "could not download www/wp-mem"
 fetch $REPO/luci/menu.json $W/menu.json 20 || die "could not download luci/menu.json"
 fetch $REPO/luci/main.js $W/main.js 20 || die "could not download luci/main.js"
-for f in cgi-bin/api wp-collect wp-ks wp-speed; do sh -n $W/$f || die "downloaded $f is damaged"; done
+for f in cgi-bin/api wp-collect wp-ks wp-speed wp-pw wp-mem; do sh -n $W/$f || die "downloaded $f is damaged"; done
 echo "Panel files downloaded and verified."
 }
 put_panel() {
@@ -61,6 +63,8 @@ cp $W/cgi-bin/api /www/cgi-bin/passwallpro-api; chmod 755 /www/cgi-bin/passwallp
 cp $W/wp-collect /usr/bin/wp-collect; chmod 755 /usr/bin/wp-collect
 cp $W/wp-ks /usr/bin/wp-ks; chmod 755 /usr/bin/wp-ks
 cp $W/wp-speed /usr/bin/wp-speed; chmod 755 /usr/bin/wp-speed
+cp $W/wp-pw /usr/bin/wp-pw; chmod 755 /usr/bin/wp-pw
+cp $W/wp-mem /usr/bin/wp-mem; chmod 755 /usr/bin/wp-mem
 # router name (System -> Hostname) is set to WRT-Pro after every install and update
 if [ "$(uci -q get system.@system[0].hostname)" != WRT-Pro ]; then
   uci set system.@system[0].hostname='WRT-Pro'; uci commit system
@@ -84,6 +88,26 @@ if uci -q get $D >/dev/null; then
 fi
 }
 
+# v1.62 protection against running out of RAM (a router that runs out of memory freezes or hard-resets, and a hard reset while the USB / extroot drive
+# is being written is what damages it). 1) wp-mem: cron, twice a minute, no daemon. 2) kernel settings: a free-memory reserve, and less unsaved data in RAM.
+put_guard() {
+if ! grep -q wp-mem /etc/crontabs/root 2>/dev/null; then
+  echo "* * * * * /usr/bin/wp-mem" >> /etc/crontabs/root
+  echo "* * * * * sleep 30; /usr/bin/wp-mem" >> /etc/crontabs/root
+fi
+mkdir -p /etc/sysctl.d
+cat >/etc/sysctl.d/99-passwallpro.conf <<'EOF'
+# Passwall Pro: keep a small free-memory reserve so a spike does not freeze the router
+vm.min_free_kbytes=4096
+# less unsaved data waiting in RAM (smaller loss / corruption window on the USB drive if the router resets, no long write stalls)
+vm.dirty_background_bytes=2097152
+vm.dirty_bytes=8388608
+vm.dirty_expire_centisecs=1500
+vm.dirty_writeback_centisecs=300
+EOF
+sysctl -p /etc/sysctl.d/99-passwallpro.conf >/dev/null 2>&1
+}
+
 do_update() {
 echo "Quick update: panel files only (Passwall, Xray and your settings are not touched)"
 [ "$(id -u)" = 0 ] || die "run as root"
@@ -99,6 +123,7 @@ if [ "$OLD" != "$VER" ] && [ "$(uci -q get passwall.@global[0].dns_mode)" = udp 
 printf '#!/bin/sh /etc/rc.common\nSTART=19\nstart() { /usr/bin/wp-ks boot; }\nstop() { :; }\n' >/etc/init.d/wp-ks; chmod 755 /etc/init.d/wp-ks; /etc/init.d/wp-ks enable
 grep -q wp-collect /etc/crontabs/root 2>/dev/null || echo "* * * * * /usr/bin/wp-collect" >> /etc/crontabs/root
 sed -i '/drop_caches/d' /etc/crontabs/root 2>/dev/null
+put_guard
 grep -q nf_conntrack_acct /etc/sysctl.conf || echo "net.netfilter.nf_conntrack_acct=1" >> /etc/sysctl.conf
 sysctl -w net.netfilter.nf_conntrack_acct=1 >/dev/null 2>&1
 prog 85 "[3/3] Restarting the panel"
@@ -288,6 +313,7 @@ sysctl -w net.netfilter.nf_conntrack_acct=1 >/dev/null 2>&1
 grep -q wp-collect /etc/crontabs/root 2>/dev/null || echo "* * * * * /usr/bin/wp-collect" >> /etc/crontabs/root
 # older versions added an hourly drop_caches job; it only slows the router down, so remove it
 sed -i '/drop_caches/d' /etc/crontabs/root 2>/dev/null
+put_guard
 /etc/init.d/cron enable; /etc/init.d/cron restart
 
 prog 96 "[6/6] Web panel (served by the system uhttpd, no extra process)"
@@ -313,7 +339,7 @@ echo "If you are ever locked out by the kill switch, run over SSH: /usr/bin/wp-k
 do_uninstall() {
 echo "[1/4] Stopping collector and web panel"
 /usr/bin/wp-ks disarm 2>/dev/null; /usr/bin/wp-ks unblk 2>/dev/null; /etc/init.d/wp-ks disable 2>/dev/null; rm -f /etc/init.d/wp-ks /usr/bin/wp-ks
-sed -i '/wp-collect/d;/drop_caches/d' /etc/crontabs/root 2>/dev/null; /etc/init.d/cron restart >/dev/null 2>&1
+sed -i '/wp-collect/d;/wp-mem/d;/drop_caches/d' /etc/crontabs/root 2>/dev/null; /etc/init.d/cron restart >/dev/null 2>&1
 uci -q delete uhttpd.wrt; uci commit uhttpd; /etc/init.d/uhttpd restart >/dev/null 2>&1
 echo "[2/4] Removing settings created by the panel (guest WiFi, blocks, kill switch, subscriptions)"
 for s in $(uci -q show firewall | sed -n 's/^firewall\.\(wb_[0-9a-f]*\|wp_ks\|wpg_[a-z]*\|wp_wan[a-z]*\)=.*/\1/p'); do uci -q delete firewall.$s; done
@@ -323,7 +349,7 @@ uci -q delete wireless.wp_guest; uci -q delete wireless.wp_sta; uci -q delete ne
 uci commit firewall; uci commit passwall; uci commit wireless; uci commit network; uci commit dhcp
 echo "[3/4] Removing files"
 rm -f /usr/share/luci/menu.d/luci-app-passwallpro.json; rm -rf /www/luci-static/resources/view/passwallpro; rm -f /tmp/luci-indexcache*; rm -rf /tmp/luci-modulecache
-rm -rf /www/passwallpro /www/wrtpanel /www/cgi-bin/passwallpro-api /usr/bin/wp-collect /usr/bin/wp-speed /etc/passwallpro-version /tmp/wp /etc/config/passwallpro /usr/share/passwallpro /etc/passwallpro-custom.ip /etc/passwallpro-custom.host /etc/passwallpro-blocked /etc/passwallpro-jcfg /etc/passwallpro-links
+rm -rf /www/passwallpro /www/wrtpanel /www/cgi-bin/passwallpro-api /usr/bin/wp-collect /usr/bin/wp-speed /usr/bin/wp-pw /usr/bin/wp-mem /etc/sysctl.d/99-passwallpro.conf /etc/passwallpro-version /tmp/wp /etc/config/passwallpro /usr/share/passwallpro /etc/passwallpro-custom.ip /etc/passwallpro-custom.host /etc/passwallpro-blocked /etc/passwallpro-jcfg /etc/passwallpro-links
 sed -i '/nf_conntrack_acct/d;/nf_conntrack_max/d' /etc/sysctl.conf 2>/dev/null
 echo "[4/4] Reloading services"
 /etc/init.d/firewall reload >/dev/null 2>&1; /etc/init.d/dnsmasq reload >/dev/null 2>&1

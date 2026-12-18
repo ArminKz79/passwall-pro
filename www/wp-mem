@@ -1,0 +1,45 @@
+#!/bin/sh
+# Passwall Pro v1.62 memory guard - run by cron twice a minute (no daemon, ~3 short processes per run).
+# Goal: relieve memory BEFORE the kernel's out-of-memory killer fires (an OOM on a 128 MB router can take down system daemons,
+# freeze the box and end in a hard reset, which is what damages the USB / extroot file system).
+#   low      (MemAvailable < ~10 % of RAM, at least 10 MB): stop the speed test, trim temporary files
+#   critical (< ~5 % of RAM, at least 5 MB): also stop a running subscription update; if it stays critical (or goes below 3 MB)
+#            Passwall is restarted (through wp-pw, which is rate limited)
+D=/tmp/wp; mkdir -p $D
+set -- $(awk '/^MemTotal/{t=$2}/^MemAvailable/{a=$2}/^MemFree/{f=$2}/^Buffers/{b=$2}/^Cached/{c=$2}END{print t+0,(a?a:f+b+c)+0}' /proc/meminfo)
+MT=$1; MA=$2
+[ "$MT" -gt 0 ] 2>/dev/null || exit 0
+LOW=$((MT/10)); [ $LOW -lt 10000 ] && LOW=10000
+CRIT=$((MT/20)); [ $CRIT -lt 5000 ] && CRIT=5000
+echo "$MA" >$D/memav
+
+# once per boot: protect the system daemons from the OOM killer, and make Xray the first one to be sacrificed
+# (the watchdog starts Xray again; a killed ubusd / dropbear / uhttpd would need a reboot)
+if [ ! -f $D/oomadj ]; then
+  for n in ubusd dropbear uhttpd; do for p in $(pidof $n 2>/dev/null); do echo -500 >/proc/$p/oom_score_adj 2>/dev/null; done; done
+  touch $D/oomadj
+fi
+for p in $(pidof xray 2>/dev/null); do echo 300 >/proc/$p/oom_score_adj 2>/dev/null; done
+
+if [ "$MA" -ge "$LOW" ]; then echo 0 >$D/memcrit; exit 0; fi
+
+# --- low: cheap relief ---
+if [ "$(sed -n 's/^st=//p' $D/speed 2>/dev/null)" = run ]; then
+  logger -t passwallpro "memory low (${MA} KB): speed test stopped"
+  killall wp-speed >/dev/null 2>&1; rm -rf $D/spt
+  printf 'st=fail\nphase=lowmem\nsrv=\nping=0\njit=0\ndl=0\nul=0\n' >$D/speed
+fi
+LG=/tmp/log/passwall.log
+[ -f $LG ] && [ "$(wc -c <$LG 2>/dev/null)" -gt 524288 ] && { tail -n 300 $LG >$LG.t 2>/dev/null && mv $LG.t $LG; }
+[ "$MA" -ge "$CRIT" ] && { echo 0 >$D/memcrit; exit 0; }
+
+# --- critical ---
+# a subscription update (Lua) can take tens of MB: stop it first, nothing is stored until it finishes
+sp=$(ps w 2>/dev/null|awk '/[s]ubscribe\.lua/{print $1}')
+[ -n "$sp" ] && { logger -t passwallpro "memory critical (${MA} KB): subscription update stopped"; kill $sp 2>/dev/null; }
+c=$(cat $D/memcrit 2>/dev/null); case "$c" in ""|*[!0-9]*) c=0;; esac; c=$((c+1)); echo $c >$D/memcrit
+if { [ $c -ge 2 ] || [ "$MA" -lt 3000 ]; } && [ "$(uci -q get passwall.@global[0].enabled)" = 1 ] && pidof xray >/dev/null 2>&1; then
+  logger -t passwallpro "memory critical (${MA} KB, ${c} checks): restarting Passwall to free memory"
+  /usr/bin/wp-pw restart auto && echo 0 >$D/memcrit
+fi
+exit 0

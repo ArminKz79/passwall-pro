@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro API - no daemon, one short-lived shell per request (low RAM)
+# Passwall Pro API (v1.65) - no daemon, one short-lived shell per request (low RAM)
 echo "Content-Type: application/json"; echo
 D=/tmp/wp; mkdir -p $D
 q(){ echo "$QUERY_STRING"|tr '&' '\n'|sed -n "s/^$1=//p"|head -n1|sed 's/+/ /g;s/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g'|while IFS= read -r x;do printf '%b' "$x";done; }
@@ -30,9 +30,26 @@ heal(){ c=$(cur); nodeok "$c" && { [ "$(uci -q get $G.node)" = "$c" ] && [ "$(uc
 # after the active config was deleted: pick another real node (and reconnect); with no node left the filter is switched off (and the kill switch released) so the internet is not cut
 curfix(){ nodeok "$(cur)" && return 0
   if heal; then [ "$(uci -q get $G.enabled)" = 1 ] && rst
-  else uci set $G.enabled=0; uci commit passwall; /usr/bin/wp-ks disarm; bgs '/etc/init.d/passwall stop; sync; echo 3 >/proc/sys/vm/drop_caches'; fi; }
-rst(){ heal; ksarm; rm -f $D/tun_since; bgs '/etc/init.d/passwall restart; sleep 25; /usr/bin/wp-collect'; }
+  else uci set $G.enabled=0; uci commit passwall; /usr/bin/wp-ks disarm; bgs '/usr/bin/wp-pw stop; sync'; fi; }
+rst(){ heal; ksarm; rm -f $D/tun_since; bgs '/usr/bin/wp-pw restart; sleep 25; /usr/bin/wp-collect'; }
 ok(){ echo '{}'; }
+# available RAM in KB
+memav(){ awk '/^MemAvailable/{a=$2}/^MemFree/{f=$2}/^Buffers/{b=$2}/^Cached/{c=$2}END{print (a?a:f+b+c)+0}' /proc/meminfo; }
+# a subscription update (Lua) can need tens of MB: never start one while another runs or when RAM is short
+subguard(){ ps w 2>/dev/null|grep -q '[s]ubscribe\.lua' && { echo '{"err":"busy"}'; return 1; }
+  [ "$(memav)" -ge 14000 ] || { echo '{"err":"lowmem"}'; return 1; }; return 0; }
+# heavy requests (many processes / big files) run at most 2 at a time: a third one waits up to 8 s, then answers "busy" (the panel retries by itself).
+# Without this, a slow router + the panel's automatic retries pile up processes and RAM.
+heavy(){ w=0
+  while :; do
+    for hn in 1 2; do
+      if mkdir $D/hv$hn 2>/dev/null; then echo $$ >$D/hv$hn/pid; HV=$D/hv$hn; trap 'rm -rf $HV' EXIT; return 0; fi
+      hp=$(cat $D/hv$hn/pid 2>/dev/null)
+      if [ -n "$hp" ]; then kill -0 "$hp" 2>/dev/null || rm -rf $D/hv$hn
+      elif [ -n "$(find $D/hv$hn -mmin +2 2>/dev/null)" ]; then rm -rf $D/hv$hn; fi
+    done
+    w=$((w+1)); [ $w -ge 8 ] && { echo '{"err":"busy"}'; exit; }; sleep 1
+  done; }
 snum(){ case "$1" in ""|*[!0-9-]*) echo -1;; *) echo "$1";; esac; }
 num(){ case "$1" in ""|*[!0-9]*) echo 0;; *) echo "$1";; esac; }
 bit(){ [ "$1" = 1 ] && echo 1 || echo 0; }
@@ -114,7 +131,9 @@ lkfilter(){ while IFS= read -r ln; do [ -n "$ln" ] || continue; lkchk "$ln" "$2"
 # write the saved links back and refresh the temporary subscription file
 lksave(){ [ -f /etc/passwallpro-links ] || return 0; cat >/etc/passwallpro-links.n; mv /etc/passwallpro-links.n /etc/passwallpro-links; }
 
-case "$(q a)" in
+A=$(q a)
+case "$A" in nodes|traffic|devices|subinfo|nping|site|myip|diag|dnsall|dnsping|dnstest|wscan|backup) heavy;; esac
+case "$A" in
 status)
   pw=0; pidof xray >/dev/null && pw=1
   # Fast "connected" detection: as soon as Passwall's log says the start finished ("Execution complete" / "运行完成") and xray runs, verify the tunnel
@@ -153,9 +172,12 @@ toggle)
   # never switch on without a valid node (otherwise Passwall has nothing to connect to while the kill switch cuts the internet)
   [ $v = 1 ] && { heal || { echo '{"err":"nonode"}';exit; }; }
   uci set $G.enabled=$v; uci commit passwall
-  # RAM cache is cleared once when the filter is switched on (before it starts) and once when it is switched off (after it stops)
-  if [ $v = 1 ]; then sync; echo 3 >/proc/sys/vm/drop_caches 2>/dev/null; rst; else /usr/bin/wp-ks disarm; bgs '/etc/init.d/passwall stop; sync; echo 3 >/proc/sys/vm/drop_caches'; fi; ok;;
+  # (v1.62: no more drop_caches here - it only evicts the page cache and makes the USB drive re-read programs; the kernel frees cache by itself when needed)
+  if [ $v = 1 ]; then rst; else /usr/bin/wp-ks disarm; bgs '/usr/bin/wp-pw stop; sync'; fi; ok;;
 nodes)
+  # v1.62: the answer is cached until the Passwall / panel config changes (max 1 min); with hundreds of configs "uci show" is slow and was run several times per call
+  C=$D/nodes.json
+  if [ -s $C ] && [ ! /etc/config/passwall -nt $C ] && [ ! /etc/config/passwallpro -nt $C ] && [ -n "$(find $C -mmin -1 2>/dev/null)" ]; then cat $C; exit; fi
   mglinks
   # subscription entries added through LuCI or by older versions can be unnamed ("@subscribe_list[0]"); the panel needs a real name to delete / rename / update them, so they get one
   rn=$(uci -q show passwall|grep -c '^passwall\.@subscribe_list\['); [ "$rn" -gt 300 ] && rn=300; rc=0
@@ -172,7 +194,7 @@ nodes)
    /^pwp\.n_[^.=]+=/{k=$0;sub(/^pwp\.n_/,"",k);sub(/=.*/,"",k);nmv[k]=unq(substr($0,index($0,"=")+1));next}
    /^passwall\.[^.=]+\.url=/{split($0,a,/[.=]/);su[a[2]]=substr($0,index($0,"=")+1);next}
    END{printf "{\"cur\":\"%s\",\"list\":[",cur;for(i=1;i<=n&&i<=400;i++){printf "%s{\"id\":\"%s\",\"n\":\"%s\",\"g\":\"%s\"}",(i>1?",":""),o[i],r[o[i]],g[o[i]]};printf "],\"subs\":[";
-     for(i=1;i<=m;i++){u=su[sl[i]];rem=(index(u,"http://")==2||index(u,"https://")==2)&&!index(u,"/passwallpro/l-");printf "%s{\"id\":\"%s\",\"r\":\"%s\",\"nm\":\"%s\",\"u\":%d}",(i>1?",":""),sl[i],sr[sl[i]],nmv[sl[i]],rem?1:0};print "]}"}';;
+     for(i=1;i<=m;i++){u=su[sl[i]];rem=(index(u,"http://")==2||index(u,"https://")==2)&&!index(u,"/passwallpro/l-");printf "%s{\"id\":\"%s\",\"r\":\"%s\",\"nm\":\"%s\",\"u\":%d}",(i>1?",":""),sl[i],sr[sl[i]],nmv[sl[i]],rem?1:0};print "]}"}' >$C.n; mv $C.n $C; cat $C;;
 subname)
   # display name of a subscription tab (the Passwall entry itself is never renamed, so Passwall keeps recognising its configs)
   id=$(subid) || { echo '{"err":"bad"}';exit; }
@@ -205,6 +227,7 @@ subupd)
     done
   fi
   [ -n "$ids" ] || { echo '{"err":"none"}';exit; }
+  subguard || exit
   for i in $ids; do rm -f $D/si-$i; done
   bgs "for i in $ids; do lua /usr/share/passwall/subscribe.lua start \$i manual; done; QUERY_STRING='a=heal&sid=$SID' /www/cgi-bin/passwallpro-api >/dev/null"; ok;;
 subinfo)
@@ -286,9 +309,10 @@ setnode)
   [ "$(uci -q get $G.node)" = "$id" ] && [ "$(uci -q get $G.tcp_node)" = "$id" ] || { setn $id; uci commit passwall; }
   [ "$(uci -q get $G.node)" = "$id" ] || { echo '{"err":"set"}';exit; }
   # filter on: switch off, then on again so it connects to the new node (kill switch stays armed in between)
-  [ "$(uci -q get $G.enabled)" = 1 ] && { ksarm; rm -f $D/tun_since; bgs '/etc/init.d/passwall stop; sleep 2; /etc/init.d/passwall start; sleep 25; /usr/bin/wp-collect'; }; ok;;
+  [ "$(uci -q get $G.enabled)" = 1 ] && { ksarm; rm -f $D/tun_since; bgs '/usr/bin/wp-pw cycle; sleep 25; /usr/bin/wp-collect'; }; ok;;
 import)
   body=$(head -c "${CONTENT_LENGTH:-0}" | head -c 30000)
+  subguard || exit
   IP=$(uci get network.lan.ipaddr); IP=${IP%%/*}
   # previous nodes are kept: every import adds a new subscription entry (same URL again = that entry is refreshed in place) and only the new/refreshed entries are updated
   ids=
@@ -343,10 +367,14 @@ devices)
     printf '%s{"mac":"%s","ip":"%s","n":"%s","b":%s,"d":%s,"w":%s,"o":%s}' "$s" "$m" "$i" "$(echo "$n"|esc)" $b $d $w $o; s=,
   done; echo ']';;
 traffic)
+  # v1.62: result reused for 4 s (several open panels = one scan), and each conntrack line is read only up to its second "bytes="
+  tn=$(date +%s); tt=$(cat $D/traffic.t 2>/dev/null); case "$tt" in ""|*[!0-9]*) tt=0;; esac
+  if [ -s $D/traffic.json ] && [ $((tn-tt)) -lt 4 ]; then cat $D/traffic.json; exit; fi
   [ "$(cat /proc/sys/net/netfilter/nf_conntrack_acct 2>/dev/null)" = 1 ] || echo 1 >/proc/sys/net/netfilter/nf_conntrack_acct 2>/dev/null
   F=/proc/net/nf_conntrack; [ -r $F ] || F=/proc/net/ip_conntrack
-  awk '{s="";nb=0;for(i=1;i<=NF;i++){if(s==""&&$i~/^src=/)s=substr($i,5);else if($i~/^bytes=/){nb++;if(nb==1)u=substr($i,7);else if(nb==2)d=substr($i,7)}}
-   if(s!=""&&nb>=2){U[s]+=u;D[s]+=d}}END{printf "{";for(k in U){printf "%s\"%s\":[%.0f,%.0f]",x,k,U[k],D[k];x=","};print "}"}' $F 2>/dev/null || echo '{}';;
+  awk '{s="";nb=0;for(i=1;i<=NF;i++){if(s==""&&$i~/^src=/)s=substr($i,5);else if($i~/^bytes=/){nb++;if(nb==1)u=substr($i,7);else{d=substr($i,7);break}}}
+   if(s!=""&&nb>=2){U[s]+=u;D[s]+=d}}END{printf "{";for(k in U){printf "%s\"%s\":[%.0f,%.0f]",x,k,U[k],D[k];x=","};print "}"}' $F >$D/traffic.n 2>/dev/null && mv $D/traffic.n $D/traffic.json || echo '{}' >$D/traffic.json
+  echo $tn >$D/traffic.t; cat $D/traffic.json;;
 dev)
   M=$(q mac|tr A-F a-f); T=$(q t); V=$(q v)
   case "$M" in *[!0-9a-f:]*|"") ok;exit;; esac; [ ${#M} = 17 ] || { ok;exit; }
@@ -431,6 +459,8 @@ wdisc)
 speedstart)
   # a run that is still going is left alone; a stuck one (killed, router restarted, no update for 3 min) is started again
   [ "$(sed -n 's/^st=//p' $D/speed 2>/dev/null)" = run ] && [ -n "$(find $D/speed -mmin -3 2>/dev/null)" ] && { ok;exit; }
+  # not with little free RAM (the test runs several parallel transfers; with the filter on they all pass through Xray)
+  [ "$(memav)" -ge 12000 ] || { printf 'st=fail\nphase=lowmem\n' >$D/speed; ok; exit; }
   printf 'st=run\nphase=list\n' >$D/speed
   bgs '/usr/bin/wp-speed'; ok;;
 speed)
@@ -556,6 +586,9 @@ upnpset)
   else uci set upnpd.config.enabled=0; uci commit upnpd; bgs '/etc/init.d/miniupnpd stop; /etc/init.d/miniupnpd disable'; fi; ok;;
 log)
   logread 2>/dev/null|grep -iE 'passwall|xray|passwallpro'|tail -n 40|awk 'BEGIN{printf "["}{gsub(/\\/,"\\\\");gsub(/"/,"\\\"");gsub(/\t/," ");printf "%s\"%s\"",s,$0;s=","}END{print "]"}';;
+pwlog)
+  # Passwall's own runtime log (the same file as Passwall -> Log in LuCI): last 60 lines, shows which connection step is running
+  tail -n 60 /tmp/log/passwall.log 2>/dev/null|tr -d '\000-\010\013-\037\177'|awk 'BEGIN{printf "["}{gsub(/\\/,"\\\\");gsub(/"/,"\\\"");gsub(/\t/," ");printf "%s\"%s\"",s,$0;s=","}END{print "]"}';;
 frag)
   T=$(fsec|head -n1); [ -n "$T" ] || T=$(cur); MS=$(msname); g(){ uci -q get passwall.$T.$1; }
   sup=0; grep -rqs fragment /usr/lib/lua/luci/passwall /usr/share/passwall 2>/dev/null && sup=1
@@ -686,6 +719,61 @@ restore)
   rm -rf $T $D/rs.tgz
   ircompose; [ -s /etc/passwallpro-blocked ] && /usr/bin/wp-ks blk
   rst; ok;;
+factoryreset)
+  # v1.63: full reset = a fresh install. Passwall is stopped; every config, every subscription entry (= tab) with its custom name, the blocked
+  # devices, the custom bypass domains/IPs and every setting of the panel and of the Passwall options it controls go back to the installer defaults
+  # (the same values install.sh sets). NOT touched: Wi-Fi name/password, the router password, the router's network, the installed packages.
+  [ -f /etc/config/passwall ] || { echo '{"err":"nopw"}';exit; }
+  # nothing may write to the config while it is being cleaned
+  for fp in $(ps w 2>/dev/null|awk '/[s]ubscribe\.lua/{print $1}'); do kill $fp 2>/dev/null; done
+  uci set $G.enabled=0; uci commit passwall
+  /usr/bin/wp-ks disarm; /usr/bin/wp-ks unblk
+  # 1) Passwall: all configs, all subscription entries, socks entries (they point to configs) and the per-device "direct" rules of the panel
+  uci -q show passwall|sed -n 's/^passwall\.\([^.=]*\)=\(nodes\|subscribe_list\|socks\)$/delete passwall.\1/p;s/^passwall\.\(wd_[0-9a-f]*\)=acl_rule$/delete passwall.\1/p'|uci -q batch
+  uci -q delete $G.node; uci -q delete $G.tcp_node; uci set $G.udp_node=tcp
+  # 2) the Passwall options the panel controls: back to the installer defaults
+  uci set $G.tcp_proxy_mode=proxy; uci set $G.udp_proxy_mode=proxy; uci set $G.localhost_proxy=1; uci set $G.chn_list=0
+  uci set $G.dns_shunt=chinadns-ng; uci -q delete $G.direct_dns_mode; uci -q delete $G.v2ray_dns_mode; uci -q delete $G.remote_dns_protocol
+  uci set $G.dns_mode=tcp; uci set $G.remote_dns=8.8.8.8; uci set $G.filter_proxy_ipv6=1
+  uci set $G.use_direct_list=1; uci set $G.use_proxy_list=0; uci set $G.use_block_list=0; uci set $G.use_gfw_list=0
+  FW='passwall.@global_forwarding[0]'
+  uci -q set $FW.tcp_no_redir_ports=disable; uci -q set $FW.udp_no_redir_ports=disable; uci -q set $FW.tcp_redir_ports='1:65535'; uci -q set $FW.udp_redir_ports='1:65535'
+  # Fragment / Noise off (Mux lived inside the configs, which are gone)
+  MSN=$(msname)
+  for fs in $(fsec); do
+    for fo in fragment_packets fragment_length fragment_lengths fragment_interval fragment_delays $MSN; do uci -q delete passwall.$fs.$fo; done
+    uci set passwall.$fs.fragment=0; [ -n "$(uci -q get passwall.$fs.noise)" ] && uci set passwall.$fs.noise=0
+  done
+  uci commit passwall
+  # 3) the panel's own settings (kill switch on, watchdog on, auto switch / ping hosts / Iran bypass / tab names all default) and its helper files
+  : >/etc/config/passwallpro; uci set $P=main; uci set $P.wd=1; uci set $P.ks=1; uci set $P.ksv=2; uci commit passwallpro
+  rm -f /etc/passwallpro-links /etc/passwallpro-links.n /etc/passwallpro-jcfg /etc/passwallpro-blocked /etc/passwallpro-custom.ip /etc/passwallpro-custom.host /www/passwallpro/links.txt /www/passwallpro/l-*.txt
+  rm -rf $D/si-* $D/nodes.json $D/hist $D/last $D/hunt $D/swn $D/hstop $D/aslast $D/tfail $D/rn $D/tun_since $D/tun_ok $D/traffic* $D/qchk $D/speed* $D/dtab $D/ptab $D/links $D/sub.txt $D/pw_pause $D/pw_rs $D/pw_next $D/xdown $D/ipc
+  ircompose
+  # 4) the two router switches that live in the panel: IPv6 (default on) and UPnP (default off), only if the panel had changed them
+  netr=
+  if [ "$(uci -q get dhcp.lan.dhcpv6)" = disabled ]; then
+    uci set dhcp.lan.dhcpv6=server; uci set dhcp.lan.ra=server; uci set dhcp.lan.ndp=hybrid; uci set dhcp.@dnsmasq[0].filter_aaaa=0
+    uci set network.lan.ip6assign=60; [ -n "$(uci -q get network.wan6)" ] && uci set network.wan6.disabled=0
+    uci commit dhcp; uci commit network; netr='ubus call network reload; /etc/init.d/dnsmasq reload; /etc/init.d/odhcpd restart; '
+  fi
+  upr=; [ -x /etc/init.d/miniupnpd ] && [ "$(uci -q get upnpd.config.enabled)" = 1 ] && { uci set upnpd.config.enabled=0; uci commit upnpd; upr='/etc/init.d/miniupnpd stop; /etc/init.d/miniupnpd disable; '; }
+  # the answer goes out first; the slow part (stopping Passwall, network reload) runs after it
+  bgs "sleep 2; ${upr}/usr/bin/wp-pw stop; ${netr}sync"
+  ok;;
+ver) # installed version + (optional) latest version on GitHub
+  iv=$(cat /etc/passwallpro-version 2>/dev/null | head -n1 | tr -cd '0-9.')
+  lv=
+  if [ "$(q chk)" = 1 ]; then lv=$(timeout 10 wget -qO- -T8 https://raw.githubusercontent.com/ArminKz79/passwall-pro/main/install.sh 2>/dev/null | sed -n 's/^VER=//p' | head -n1 | tr -cd '0-9.'); fi
+  echo "{\"v\":\"$iv\",\"l\":\"$lv\"}";;
+selfupd) # quick update of the panel files (same as: sh install.sh 2), runs detached so it survives the web server restart
+  if [ -f /tmp/wp/upd.pid ] && kill -0 "$(cat /tmp/wp/upd.pid 2>/dev/null)" 2>/dev/null; then echo '{"err":"busy"}';exit; fi
+  rm -f /tmp/wp/upd.log /tmp/wp/upd.done
+  bgs 'S=$(command -v setsid); echo $$ >/tmp/wp/upd.pid; if timeout 20 wget -qO /tmp/wp/install.sh https://raw.githubusercontent.com/ArminKz79/passwall-pro/main/install.sh && grep -q "^VER=" /tmp/wp/install.sh && sh -n /tmp/wp/install.sh; then $S sh /tmp/wp/install.sh 2 >/tmp/wp/upd.log 2>&1; echo $? >/tmp/wp/upd.done; else echo "download failed" >/tmp/wp/upd.log; echo 1 >/tmp/wp/upd.done; fi; rm -f /tmp/wp/upd.pid /tmp/wp/install.sh'
+  ok;;
+updstat) # state of the update started by selfupd
+  if [ -f /tmp/wp/upd.done ]; then st=$(cat /tmp/wp/upd.done); [ "$st" = 0 ] && r=ok || r=fail; else r=run; fi
+  echo "{\"s\":\"$r\",\"v\":\"$(cat /etc/passwallpro-version 2>/dev/null | head -n1 | tr -cd '0-9.')\"}";;
 heal) heal; ok;;
 restartpw) heal || { echo '{"err":"nonode"}';exit; }; rst; ok;;
 reboot) bgs 'sleep 2; reboot'; ok;;

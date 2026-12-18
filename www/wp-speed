@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro speed test (Speedtest.net servers): ping, jitter, download, upload. Run in the background by the panel.
+# Passwall Pro speed test v1.62 (Speedtest.net servers): ping, jitter, download, upload. Run in the background by the panel.
 # Result goes to /tmp/wp/speed as key=value lines. Traffic leaves the router, so with the filter ON it goes through the tunnel.
 D=/tmp/wp; mkdir -p $D; O=$D/speed; T=$D/spt; mkdir -p $T
 W=8   # seconds per phase (download / upload)
@@ -7,6 +7,8 @@ st(){ printf 'st=%s\nphase=%s\nsrv=%s\nping=%s\njit=%s\ndl=%s\nul=%s\n' "$1" "$2
 fail(){ st fail "$1"; rm -rf $T; exit 1; }
 now(){ cut -d' ' -f1 /proc/uptime; }
 SRV=; PING=0; JIT=0; DL=0; UL=0
+# v1.62: not with little free RAM; 3 download / 2 upload streams instead of 4 / 3 (every stream passes through Xray when the filter is on)
+[ "$(awk '/^MemAvailable/{a=$2}/^MemFree/{f=$2}/^Buffers/{b=$2}/^Cached/{c=$2}END{print (a?a:f+b+c)+0}' /proc/meminfo)" -ge 12000 ] || fail lowmem
 st run list
 # 1) nearest servers from speedtest.net (list is sorted by distance for this connection's IP).
 #    Certificate check is skipped only if the router has no CA bundle (the test just moves random bytes); if speedtest.net cannot be used at all,
@@ -46,19 +48,19 @@ while [ $i -lt 10 ]; do
 done
 [ -s $T/p ] || fail ping
 set -- $(awk '{v[NR]=$1; if(NR==1||$1<m)m=$1}END{for(i=2;i<=NR;i++){d=v[i]-v[i-1]; s+=(d<0?-d:d)}; printf "%.1f %.1f",m,(NR>1?s/(NR-1):0)}' $T/p); PING=$1; JIT=$2
-# 4) download: 4 parallel streams for $W seconds, bytes actually received / elapsed time
+# 4) download: 3 parallel streams for $W seconds, bytes actually received / elapsed time
 st run download
 a=$(now); rm -f $T/d.*
-for n in 1 2 3 4; do ( curl -s $CK -m $W -o /dev/null -w '%{size_download}\n' "$DLU" >$T/d.$n 2>/dev/null ) & done; wait
+for n in 1 2 3; do ( curl -s $CK -m $W -o /dev/null -w '%{size_download}\n' "$DLU" >$T/d.$n 2>/dev/null ) & done; wait
 b=$(now); DL=$(cat $T/d.* 2>/dev/null|awk -v a=$a -v b=$b '{n+=$1}END{s=b-a; printf "%.1f",(s>0?n*8/s/1e6:0)}')
-# 5) upload: 3 parallel streams posting 512 KB blocks for $W seconds (block file lives in RAM, deleted afterwards)
+# 5) upload: 2 parallel streams posting 512 KB blocks for $W seconds (block file lives in RAM, deleted afterwards)
 st run upload
 head -c 524288 /dev/urandom >$T/blk 2>/dev/null
 # the upload speed is the number of bytes really sent / time, whatever the server answers (Cloudflare answers differently from Ookla; the data is thrown away either way)
 UH=; [ $MODE = cf ] && UH='-H Origin:https://speed.cloudflare.com -e https://speed.cloudflare.com/'
-upl(){   # $1 = upload URL: 3 parallel streams posting 512 KB blocks for $W seconds
+upl(){   # $1 = upload URL: 2 parallel streams posting 512 KB blocks for $W seconds
   a=$(now); rm -f $T/u.*; end=$(awk -v a=$a -v w=$W 'BEGIN{print a+w}')
-  for n in 1 2 3; do ( while awk -v c=$(now) -v e=$end 'BEGIN{exit !(c<e)}'; do curl -s $CK -m $W -o /dev/null -w '%{size_upload} %{http_code}\n' $UH -H 'Expect:' -H 'Content-Type: application/octet-stream' --data-binary @$T/blk "$1" 2>/dev/null; done >$T/u.$n ) & done; wait
+  for n in 1 2; do ( while awk -v c=$(now) -v e=$end 'BEGIN{exit !(c<e)}'; do curl -s $CK -m $W -o /dev/null -w '%{size_upload} %{http_code}\n' $UH -H 'Expect:' -H 'Content-Type: application/octet-stream' --data-binary @$T/blk "$1" 2>/dev/null; done >$T/u.$n ) & done; wait
   b=$(now); UL=$(cat $T/u.* 2>/dev/null|awk -v a=$a -v b=$b '$2!="000"&&$2!=""{n+=$1}END{s=b-a; printf "%.1f",(s>0?n*8/s/1e6:0)}')
 }
 upl "$UPU"
