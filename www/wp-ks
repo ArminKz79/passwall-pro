@@ -1,9 +1,9 @@
 #!/bin/sh
-# Passwall Pro kill switch + device blocking (v1.44). Own nft tables (survive firewall/passwall reloads, nothing written to flash).
+# Passwall Pro kill switch + device blocking (v1.45). Own nft tables (survive firewall/passwall reloads, nothing written to flash).
 # Kill switch (table wpks): while armed, LAN and guest -> outside forwarding is dropped (IPv4+IPv6). The router itself,
 #   the panel, DNS and the Passwall transparent proxy (redirected to the router) keep working.
-# Blocking (table wpblk): devices listed in /etc/passwallpro-blocked are dropped at the very first hook, so they are cut
-#   even when Passwall redirects their traffic to the router.
+# Blocking (table wpblk): devices listed in /etc/passwallpro-blocked lose their internet (and any traffic to other devices): it is dropped at the very first hook,
+#   before Passwall can redirect it. The router itself stays reachable for them (panel, LuCI, DNS, DHCP), so a blocked device can always undo the block.
 T=wpks; D=/tmp/wp; BLF=/etc/passwallpro-blocked; mkdir -p $D
 arm(){ nft list table inet $T >/dev/null 2>&1 && return
   nft -f - <<NFT && touch $D/ks_on
@@ -25,7 +25,7 @@ blk(){ nft delete table inet wpblk >/dev/null 2>&1
 table inet wpblk {
   chain wppre {
     type filter hook prerouting priority -300; policy accept;
-    ether saddr { $set } counter drop
+    ether saddr { $set } fib daddr type unicast counter drop   # v1.45: only traffic going ELSEWHERE is dropped; packets addressed to the router itself (panel, LuCI, DNS, DHCP/broadcast) still get through
   }
 }
 NFT
