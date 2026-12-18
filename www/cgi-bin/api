@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro API (v1.71) - no daemon, one short-lived shell per request (low RAM)
+# Passwall Pro API (v1.72) - no daemon, one short-lived shell per request (low RAM)
 echo "Content-Type: application/json"; echo
 D=/tmp/wp; mkdir -p $D
 q(){ echo "$QUERY_STRING"|tr '&' '\n'|sed -n "s/^$1=//p"|head -n1|sed 's/+/ /g;s/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g'|while IFS= read -r x;do printf '%b' "$x";done; }
@@ -771,12 +771,12 @@ factoryreset)
 ver) # installed version + (optional) latest version on GitHub
   iv=$(cat /etc/passwallpro-version 2>/dev/null | head -n1 | tr -cd '0-9.')
   lv=
-  if [ "$(q chk)" = 1 ]; then lv=$(timeout 10 wget -qO- -T8 https://raw.githubusercontent.com/ArminKz79/passwall-pro/main/install.sh 2>/dev/null | sed -n 's/^VER=//p' | head -n1 | tr -cd '0-9.'); fi
+  if [ "$(q chk)" = 1 ]; then lv=$(timeout 10 wget -qO- -T8 --header="Cache-Control: no-cache" "https://raw.githubusercontent.com/ArminKz79/passwall-pro/main/install.sh?t=$(date +%s)" 2>/dev/null | sed -n 's/^VER=//p' | head -n1 | tr -cd '0-9.'); fi
   echo "{\"v\":\"$iv\",\"l\":\"$lv\"}";;
 selfupd) # quick update of the panel files (same as: sh install.sh 2), runs detached so it survives the web server restart
   if [ -f /tmp/wp/upd.pid ] && kill -0 "$(cat /tmp/wp/upd.pid 2>/dev/null)" 2>/dev/null; then echo '{"err":"busy"}';exit; fi
   rm -f /tmp/wp/upd.log /tmp/wp/upd.done
-  bgs 'S=$(command -v setsid); echo $$ >/tmp/wp/upd.pid; if timeout 20 wget -qO /tmp/wp/install.sh https://raw.githubusercontent.com/ArminKz79/passwall-pro/main/install.sh && grep -q "^VER=" /tmp/wp/install.sh && sh -n /tmp/wp/install.sh; then $S sh /tmp/wp/install.sh 2 >/tmp/wp/upd.log 2>&1; echo $? >/tmp/wp/upd.done; else echo "download failed" >/tmp/wp/upd.log; echo 1 >/tmp/wp/upd.done; fi; rm -f /tmp/wp/upd.pid /tmp/wp/install.sh'
+  bgs 'S=$(command -v setsid); echo $$ >/tmp/wp/upd.pid; if timeout 20 wget -qO /tmp/wp/install.sh --header="Cache-Control: no-cache" "https://raw.githubusercontent.com/ArminKz79/passwall-pro/main/install.sh?t=$(date +%s)" && grep -q "^VER=" /tmp/wp/install.sh && sh -n /tmp/wp/install.sh; then $S sh /tmp/wp/install.sh 2 >/tmp/wp/upd.log 2>&1; echo $? >/tmp/wp/upd.done; else echo "download failed" >/tmp/wp/upd.log; echo 1 >/tmp/wp/upd.done; fi; rm -f /tmp/wp/upd.pid /tmp/wp/install.sh'
   ok;;
 updstat) # state of the update started by selfupd
   if [ -f /tmp/wp/upd.done ]; then st=$(cat /tmp/wp/upd.done); [ "$st" = 0 ] && r=ok || r=fail; else r=run; fi
