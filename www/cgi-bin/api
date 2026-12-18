@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro API (v1.88) - no daemon, one short-lived shell per request (low RAM)
+# Passwall Pro API (v1.90) - no daemon, one short-lived shell per request (low RAM)
 echo "Content-Type: application/json"; echo
 D=/tmp/wp; mkdir -p $D
 q(){ echo "$QUERY_STRING"|tr '&' '\n'|sed -n "s/^$1=//p"|head -n1|sed 's/+/ /g;s/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g'|while IFS= read -r x;do printf '%b' "$x";done; }
@@ -244,9 +244,13 @@ subinfo)
   u=$(uci -q get passwall.$id.url)
   case "$u" in http://*|https://*) ;; *) echo '{}';exit;; esac
   case "$u" in */passwallpro/l-*) echo '{}';exit;; esac
+  # JSON subscription tabs are served from a temporary file: the info comes from the original link
+  case "$u" in */passwallpro/j-*) ju=$(awk -v i="$id" '$1==i{print $2}' /etc/passwallpro-jsub 2>/dev/null|head -n1|base64 -d 2>/dev/null); case "$ju" in http://*|https://*) u=$ju;; *) echo '{}';exit;; esac;; esac
   C=$D/si-$id
-  if [ -s $C ] && [ -n "$(find $C -mmin -30 2>/dev/null)" ]; then cat $C; exit; fi
-  h=$(curl -sL -k -m 8 --connect-timeout 4 -A "Happ/1.0 PasswallPro" -D - -o /dev/null "$u" 2>/dev/null|tr -d '\r')
+  # a good answer is cached 30 min, an empty one (failed / no header) only 3 min so a temporary failure does not hide the box for long
+  if [ -s $C ]; then if grep -q '"t"' $C; then [ -n "$(find $C -mmin -30 2>/dev/null)" ] && { cat $C; exit; }; else [ -n "$(find $C -mmin -3 2>/dev/null)" ] && { cat $C; exit; }; fi; fi
+  if command -v curl >/dev/null 2>&1; then h=$(curl -sL -k -m 10 --connect-timeout 5 -A "Happ/1.0 PasswallPro" -D - -o /dev/null "$u" 2>/dev/null|tr -d '\r')
+  else h=$(wget -S -q -T8 -O /dev/null --no-check-certificate -U "Happ/1.0 PasswallPro" "$u" 2>&1|tr -d '\r'|sed 's/^ *//'); fi
   ui=$(printf '%s\n' "$h"|awk -F: 'tolower($1)=="subscription-userinfo"{sub(/^[^:]*:/,"");x=$0}END{print x}')
   if [ -z "$ui" ]; then echo '{}' >$C; echo '{}'; exit; fi
   nums=$(printf '%s\n' "$ui"|awk '{n=split($0,p,";");for(i=1;i<=n;i++){split(p[i],kv,"=");k=kv[1];gsub(/ /,"",k);v=kv[2]+0;if(k=="upload")up=v;else if(k=="download")dn=v;else if(k=="total")t=v;else if(k=="expire")e=v}printf "\"t\":%.0f,\"u\":%.0f,\"e\":%.0f",t,up+dn,e}')
@@ -257,7 +261,7 @@ subinfo)
 nping)
   id=$(q id); case "$id" in ""|*[!0-9a-zA-Z_]*) echo '{"ms":-1,"tcp":-1,"w":"bad"}';exit;; esac
   [ "$(uci -q get passwall.$id)" = nodes ] || { echo '{"ms":-1,"tcp":-1,"w":"bad"}';exit; }
-  # v1.88: the same as the "Ping" column in Passwall: an ICMP ping from the router to the config's server address (the URL test is not used any more)
+  # v1.90: the same as the "Ping" column in Passwall: an ICMP ping from the router to the config's server address (the URL test is not used any more)
   ad=$(uci -q get passwall.$id.address); case "$ad" in ""|*[!0-9a-zA-Z.:_-]*) ad=;; esac
   ms=-1; why=noaddr
   if [ -n "$ad" ]; then
@@ -350,6 +354,7 @@ import)
     ex=$(uci -q show passwall|awk -v t=".url='$u'" 'index($0,t)&&/^passwall\.[^.=]+\.url=/{split($0,a,/[.=]/);print a[2];exit}')
     if [ -n "$ex" ]; then ids="$ids $ex"; else add "Sub$(nextsub)" "$u"; fi; done
   uci commit passwall
+  for i in $ids; do rm -f $D/si-$i; done
   # the temporary subscription link is deleted as soon as the nodes are fetched (nothing stays readable on the LAN)
   N0=$(uci -q show passwall|grep -c '=nodes$')
   # update only the new entries; if that adds no node at all (older Passwall may not take an entry id), fall back to updating everything
