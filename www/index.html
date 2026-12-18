@@ -112,8 +112,10 @@ html[data-pg=home] #pg{min-height:0}
 .chip small{margin-top:1px}
 @media(max-width:480px){html[data-pg=home] .chips{padding:0 10px 12px;gap:6px}html[data-pg=home] .chip{padding:6px 8px;gap:5px}.chip b{font-size:12.5px;letter-spacing:-.2px}.chip .dot{width:8px;height:8px;margin-top:7px}}
 @media(max-width:360px){.chip b{font-size:11.5px}.chip small{font-size:10.5px}}
-/* v1.27: home chips - label and ping centred on the tile width; the dot sits at the edge, exactly on the label's centre line */
+/* v1.31: home chips - label and ping centred on the tile width; the dot sits at the edge, exactly on the label's centre line */
 .chip{display:block;text-align:center}.chip>div{width:100%}.chip b{position:relative;padding:0 13px;text-align:center}.chip b .dot{position:absolute;inset-inline-start:0;top:50%;transform:translateY(-50%);margin:0}.chip small{text-align:center!important}
+/* v1.31: the dot sits right next to the label text, same gap (8px) on all three chips; the text itself stays centred */
+.chip b{padding:0!important}.chip b .cl{position:relative;display:inline-block}.chip b .dot{inset-inline-start:auto!important;inset-inline-end:calc(100% + 8px)!important}
 /* v1.4: home tiles - all the same size (as the RAM tile), main value exactly centred */
 html[data-pg=home] #pg>.grid{grid-auto-rows:1fr}
 html[data-pg=home] .tile{display:flex;flex-direction:column}
@@ -128,7 +130,7 @@ html[data-pg=home] .tile b{flex:1;display:flex;align-items:center;justify-conten
 .st b.pgb{display:inline-block;margin-top:4px;padding:5px 20px;border:1.5px solid var(--a);border-radius:10px;background:var(--as);color:var(--a);font-size:15px;font-weight:800}
 /* v1.14: the subscription's first (info) entry is listed on top like in Happ: display only, not selectable, no ping, no delete */
 .nd.inf{cursor:default}.nd.inf:hover{background:none}.nd.inf .dxph{display:block;min-width:34px;min-height:28px;flex:none}.nd.inf .gi{display:flex;color:var(--m);flex:none}.nd.inf .nm2{color:var(--m)}
-/* v1.27: on a computer the home page is as wide as every other page (860px) and no longer stretched to the full window */
+/* v1.31: on a computer the home page is as wide as every other page (860px) and no longer stretched to the full window */
 @media(min-width:781px){html[data-pg=home] main{max-width:860px;padding:18px 16px 40px}html[data-pg=home] #pg{display:block;min-height:0}html[data-pg=home] #pg>.grid{grid-template-columns:repeat(3,1fr);grid-auto-rows:auto}html[data-pg=home] #pg>.card:last-child{display:block}html[data-pg=home] .acts{grid-template-columns:repeat(3,1fr)}}
 </style>
 <div id=login><div class=card><div class=cb><div class=brand><div class=logo id=lg></div><div><b>Passwall Pro</b><span>پنل مدیریت روتر</span></div></div>
@@ -149,17 +151,17 @@ async function api(a,p={},b){if(b==null&&!/^(speedstart|restore|sites|factoryres
 async function api1(a,p={},b,to){const u='/cgi-bin/passwallpro-api?a='+a+'&sid='+S+Object.entries(p).map(([k,v])=>'&'+k+'='+encodeURIComponent(v)).join('');const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),to||(a=='speedstart'||a=='restore'?60000:30000));let r,x,t='';try{x=await fetch(u,b==null?{signal:ac.signal}:{method:'POST',body:b,signal:ac.signal});t=await x.text()}catch(e){throw new Error(e.name=='AbortError'?'timeout (پاسخ نیامد)':'network: '+e.message)}finally{clearTimeout(tm)}try{r=JSON.parse(t)}catch(e){throw new Error(a+' HTTP '+x.status+': '+t.slice(0,100).replace(/\s+/g,' '))}if(r.err=='auth'){logout();throw 0}if(r.err=='busy'&&!/^(import|subupd)$/.test(a))throw new Error('busy');return r}
 async function login(){const r=await(await fetch('/ubus',{method:'POST',body:JSON.stringify({jsonrpc:'2.0',id:1,method:'call',params:['0'.repeat(32),'session','login',{username:'root',password:$('#pw').value,timeout:3600}]})})).json(),d=r.result&&r.result[1];if(!d)return $('#err').textContent='رمز اشتباه است';S=d.ubus_rpc_session;try{sessionStorage.sid=S}catch(e){}start()}
 function logout(){S='';try{sessionStorage.sid=''}catch(e){}clearInterval(T);$('#app').hidden=true;$('#login').hidden=false}
-/* v1.27: automatic day/night - follows the phone/computer setting live; the button sets a manual choice, choosing the system's own mode again goes back to automatic */
+/* v1.31: automatic day/night - follows the phone/computer setting live; the button sets a manual choice, choosing the system's own mode again goes back to automatic */
 const MQ=window.matchMedia?matchMedia('(prefers-color-scheme: dark)'):null,sysT=()=>MQ&&MQ.matches?'dark':'light',getM=()=>{try{const v=localStorage.wpTheme;return v=='dark'||v=='light'?v:''}catch(e){return ''}};
 function applyT(){const d=getM()||sysT(),h=document.documentElement;h.dataset.t=d;h.style.colorScheme=d;let m=document.querySelector('meta[name=theme-color]');if(!m){m=document.createElement('meta');m.name='theme-color';document.head.appendChild(m)}m.content=d=='dark'?'#111316':'#f4f2ee'}
 function theme(){const d=document.documentElement.dataset.t=='dark'?'light':'dark';try{if(d==sysT())localStorage.removeItem('wpTheme');else localStorage.wpTheme=d}catch(e){}applyT()}
 if(MQ){const f=()=>applyT();MQ.addEventListener?MQ.addEventListener('change',f):MQ.addListener&&MQ.addListener(f)}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)applyT()});
 applyT();
-const PV='1.27';
+const PV='1.31';
 async function vchk(){let r;try{r=await api('ver')}catch(e){return}if(r&&r.v&&r.v!==PV&&location.search!=='?v='+r.v){wpFlag(1);location.replace(location.pathname+'?v='+r.v)}}
 function start(){$('#login').hidden=true;$('#app').hidden=false;let sp='home';try{sp=sessionStorage.pg||'home'}catch(e){}go(NAV.some(n=>n[0]==sp)?sp:'home');vchk()}
-function go(p){PG=p;document.documentElement.dataset.pg=p;document.querySelectorAll('.nv').forEach(b=>b.classList.toggle('on',b.dataset.p==p));clearInterval(T);const m=NAV.find(n=>n[0]==p);$('#v').innerHTML=`<h1>${m[1]}</h1><div id=pg></div>`;scrollTo(0,0);try{sessionStorage.pg=p}catch(e){}R[p]()}
+function go(p){if(p!=PG)DGH='';PG=p;document.documentElement.dataset.pg=p;document.querySelectorAll('.nv').forEach(b=>b.classList.toggle('on',b.dataset.p==p));clearInterval(T);const m=NAV.find(n=>n[0]==p);$('#v').innerHTML=`<h1>${m[1]}</h1><div id=pg></div>`;scrollTo(0,0);try{sessionStorage.pg=p}catch(e){}R[p]()}
 // polling only while this tab is visible and only for the open page: keeps router work minimal
 // one request at a time (a slow router never gets stacked requests); hidden tab = nothing; window without focus = every 2nd tick
 const poll=(f,ms)=>{clearInterval(T);let b=0,n=0;T=setInterval(async()=>{if(document.hidden||b)return;if(!document.hasFocus()&&++n%2)return;b=1;try{await f()}catch(e){}b=0},ms)};
@@ -168,7 +170,7 @@ const sw=(id,on,fn)=>`<label class=sw><input type=checkbox id=${id} ${on?'checke
 const tabs=(a,cur,fn)=>`<div class=tabs>${a.map(([k,l])=>`<button class="${k==cur?'on':''}" onclick="${fn}('${k}')">${l}</button>`).join('')}</div>`;
 const spd=b=>b>=1e6?fa((b/1e6).toFixed(1))+' MB/s':fa((b/1e3).toFixed(1))+' KB/s';
 const dur=s=>{const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return d?fa(d)+' روز '+fa(h)+' ساعت':h?fa(h)+' ساعت '+fa(m)+' دقیقه':fa(m)+' دقیقه'};
-const chip=(t,ms,loss,sub,neg)=>{const k=loss>=100?'r':loss>0||ms>300?'o':'';return `<div class="chip ${k}"><div><b><span class="dot ${loss>=100?'r':'g'}"></span>${t}</b><small>${loss>=100?(neg?'<span class=ltr>-۱ ms</span>':'بدون پاسخ'):fa(ms)+' ms'}</small>${sub?`<small>${sub}</small>`:''}</div></div>`};
+const chip=(t,ms,loss,sub,neg)=>{const k=loss>=100?'r':loss>0||ms>300?'o':'';return `<div class="chip ${k}"><div><b><span class=cl>${t}<span class="dot ${loss>=100?'r':'g'}"></span></span></b><small>${loss>=100?(neg?'<span class=ltr>-۱ ms</span>':'بدون پاسخ'):fa(ms)+' ms'}</small>${sub?`<small>${sub}</small>`:''}</div></div>`};
 const R={};let prev,SPD=[0,0];
 // v1.1 speed: bytes/s from two counter snapshots. Returns [dl,ul]; 0 = snapshots too close (keep the old baseline); null = too old (restart).
 // Time base = router uptime ('ts'); if it is missing/not increasing the browser clock is used instead. Sources: WAN, br-lan, Wi-Fi - the largest wins.
@@ -206,14 +208,16 @@ R.home=async()=>{
  <button onclick="quickT(${s.en?0:1})"><span class=ic>${ic('pwr')}</span>${s.en?'خاموش کردن':'روشن کردن'}</button>
  <button onclick="go('net');setTimeout(()=>netTab('speed'),50)">${ic('spd')}تست سرعت</button>
  <button onclick=clrCache()>${ic('trash')}پاک‌کردن کش رم</button><button onclick="go('dev')">${ic('dev')}دستگاه‌ها</button>
- <button onclick=diag()>${ic('pulse')}عیب‌یابی</button><button onclick=restartPw()>${ic('refresh')}راه‌اندازی مجدد</button></div><div id=dg></div>`)}`;fitIc();ipFill(s)};
+ <button onclick=diag()>${ic('pulse')}عیب‌یابی</button><button onclick=restartPw()>${ic('refresh')}راه‌اندازی مجدد</button></div><div id=dg></div>`)}`;fitIc();ipFill(s);if(DGH){const e=$('#dg');if(e)e.innerHTML=DGH}};
  window.FASTP=0;prev=null;SPD=[0,0];await draw();poll(draw,2000)};
 // v1.5: quick-action icons: each glyph is cropped to its own outline (same scale as before), so the gap icon->text is identical on every button
 const fitIc=()=>document.querySelectorAll('.acts svg.i').forEach(v=>{try{const b=v.querySelector('path').getBBox(),e=.9,w=b.width+2*e,h=b.height+2*e;v.setAttribute('viewBox',`${b.x-e} ${b.y-e} ${w} ${h}`);v.style.width=w*.75+'px';v.style.height=h*.75+'px'}catch(x){}});
 const quickT=async v=>{const e=document.querySelector('.hero .sh'),h=document.querySelector('.hero h2');if(e)e.className='sh '+(v?'o':'');if(h)h.textContent=v?'فیلترشکن روشن است':'فیلترشکن خاموش است';const r=await api('toggle',{v});if(r.err)toast('کانفیگی انتخاب نشده یا کانفیگ معتبر نیست؛ اول از «کانفیگ‌ها» یکی را انتخاب کنید');else toast(v?'فیلترشکن روشن شد':'فیلترشکن خاموش شد');setTimeout(()=>{if(PG=='home')R.home()},r.err?100:1500)};
 const restartPw=async()=>{const r=await api('restartpw');toast(r.err?'کانفیگی انتخاب نشده یا کانفیگ معتبر نیست؛ اول از «کانفیگ‌ها» یکی را انتخاب کنید':'در حال راه‌اندازی مجدد…')};
 const DG={modem:'ارتباط با روتر',dns:'پاسخگویی DNS',nat:'نت داخلی',ext:'نت بین‌الملل',tunnel:'تونل',time:'ساعت روتر'};
-async function diag(){$('#dg').innerHTML='<div class="cb m">در حال بررسی…</div>';const r=await api('diag');$('#dg').innerHTML='<div class=cb>'+r.map(x=>`<div class=row><span>${DG[x.k]}</span><b class=${x.ok?'ok':'bad'}>${x.ok?'سالم':'مشکل'} <small class=ltr>${H(x.d)}</small></b></div>`).join('')+'</div>'}
+/* v1.31: the home page redraws every 2 s, which used to wipe the diagnosis result at once: the result is now kept (DGH) and put back after every redraw, until another page is opened or the button is pressed again */
+var DGH='';
+async function diag(){DGH='<div class="cb m">در حال بررسی…</div>';$('#dg').innerHTML=DGH;let r;try{r=await api('diag')}catch(e){DGH='';const d=$('#dg');if(d)d.innerHTML='';return}DGH='<div class=cb>'+r.map(x=>`<div class=row><span>${DG[x.k]}</span><b class=${x.ok?'ok':'bad'}>${x.ok?'سالم':'مشکل'} <small class=ltr>${H(x.d)}</small></b></div>`).join('')+'</div>';const d=$('#dg');if(d)d.innerHTML=DGH}
 // ---------- Internet
 let NT='q',QR='1h';
 const SI={
