@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro API (v1.35) - no daemon, one short-lived shell per request (low RAM)
+# Passwall Pro API (v1.39) - no daemon, one short-lived shell per request (low RAM)
 echo "Content-Type: application/json"; echo
 D=/tmp/wp; mkdir -p $D
 q(){ echo "$QUERY_STRING"|tr '&' '\n'|sed -n "s/^$1=//p"|head -n1|sed 's/+/ /g;s/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g'|while IFS= read -r x;do printf '%b' "$x";done; }
@@ -94,6 +94,12 @@ hx(){ if command -v od >/dev/null 2>&1; then od -An -tx1|tr -d ' \n'; else LC_AL
 # client (modem WiFi) helpers: any 'sta' interface counts, not only ours (a client set up in LuCI is shown too)
 wsta(){ if [ "$(uci -q get wireless.wp_sta.mode)" = sta ]; then echo wp_sta; return; fi; for x in $(uci -q show wireless|sed -n 's/^wireless\.\([^.=]*\)=wifi-iface$/\1/p'); do [ "$(uci -q get wireless.$x.mode)" = sta ] && { echo $x; return; }; done; }
 wip(){ ifstatus "${1:-wwan}" 2>/dev/null|jsonfilter -e '@["ipv4-address"][0].address' 2>/dev/null; }
+# v1.39: MACs of the devices really connected right now: WiFi clients of the router's own access point(s) (never the "Client" interface that talks to the modem / upstream router),
+# plus cable devices when the bridge tool can tell which port a MAC was learned on. Leases, old ARP entries and upstream hosts are NOT devices.
+livemacs(){
+  for i in $(iw dev 2>/dev/null|awk '/Interface/{i=$2}/type AP/{print i}'); do iw dev $i station dump 2>/dev/null|awk '/^Station/{print tolower($2)}'; done
+  command -v bridge >/dev/null 2>&1 && bridge fdb show 2>/dev/null|awk '$3=="dev"&&$2~/^(eth|lan|usb)/&&$0!~/permanent|self/&&$1!="33:33:00:00:00:01"{print tolower($1)}'
+}
 # live client state from iwinfo, printed as: iface|quality%|associated(0/1)|essid
 wlive(){ i=$(iwinfo 2>/dev/null|awk '/^[^ ]/{x=$1}/Mode: Client/{print x;exit}'); [ -n "$i" ] || return; iwinfo $i info 2>/dev/null|awk -v i=$i '/ESSID:/{e=$0;sub(/.*ESSID: "/,"",e);sub(/"[ ]*$/,"",e)}/Access Point:/{a=$3}/Quality:/{split($NF,x,"/");if(x[2]>0)q=int(x[1]*100/x[2])}END{print i "|" (q+0) "|" ((a!=""&&a!="Not-Associated"&&a!="00:00:00:00:00:00")?1:0) "|" e}'; }
 wmain(){ for s in $(uci -q show wireless|sed -n 's/^wireless\.\([^.=]*\)=wifi-iface$/\1/p'); do [ "$(uci -q get wireless.$s.mode)" = ap ] && [ "$(uci -q get wireless.$s.network)" = lan ] && { echo $s; return; }; done; }
@@ -203,7 +209,7 @@ status)
   set -- $(df /overlay 2>/dev/null|awk 'NR==2{print $2,$3}'); ft=${1:-0}; fu=${2:-0}
   nid=$(cur); nn=$(uci -q get passwall.$nid.remarks|esc)
   [ -f $D/last ] && read -r em el nm nl gm gl <$D/last
-  dv=$(ip -4 neigh show dev br-lan 2>/dev/null|grep -vcE 'FAILED|INCOMPLETE')
+  dv=$(livemacs|sort -u|grep -c .)
   v6=1; [ "$(uci -q get dhcp.lan.ra)" = disabled ] && v6=0
   cu=0; [ -f $D/tun_since ] && { tsn=$(cat $D/tun_since 2>/dev/null); case "$tsn" in ""|*[!0-9]*) ;; *) cu=$(( $(date +%s) - tsn )); [ $cu -ge 0 ] || cu=0;; esac; }
   printf '{"pw":%s,"en":%s,"memt":%s,"mema":%s,"memu":%s,"rx":%s,"tx":%s,"up":%s,"load":"%s","cores":%s,"ft":%s,"fu":%s,"dev":%s,"node":"%s","gw":"%s","em":%s,"el":%s,"nm":%s,"nl":%s,"gm":%s,"gl":%s,"ks":%s,"ksn":%s,"wd":%s,"v6":%s,"v6p":%s,"tun":%s,"as":%s,"asl":"%s","cu":%s,"cpu":%s,"ts":%s,"lrx":%s,"ltx":%s,"wrx":%s,"wtx":%s}\n' \
@@ -451,7 +457,8 @@ devices)
   # v1.15: robust parsing. The MAC is the word after "lladdr" (its column differs between iproute2 / busybox and with "dev" in the command),
   # every MAC / IPv4 is validated, and several sources are merged: DHCP leases, neighbour table (ARP) and /proc/net/arp.
   BL=" $([ -f /etc/passwallpro-blocked ] && tr -d ':' </etc/passwallpro-blocked|tr 'A-F' 'a-f'|tr '\n' ' ')"
-  WF=" $(for i in $(iw dev 2>/dev/null|awk '/Interface/{print $2}'); do iw dev $i station dump 2>/dev/null|awk '/^Station/{gsub(":","",$2);print tolower($2)}'; done|tr '\n' ' ')"
+  WF=" $(for i in $(iw dev 2>/dev/null|awk '/Interface/{i=$2}/type AP/{print i}'); do iw dev $i station dump 2>/dev/null|awk '/^Station/{gsub(":","",$2);print tolower($2)}'; done|tr '\n' ' ')"
+  LV=" $(livemacs|tr -d ':'|tr '\n' ' ')"
   LF=$(uci -q get dhcp.@dnsmasq[0].leasefile); [ -r "$LF" ] || LF=/tmp/dhcp.leases
   # neighbour lines normalised to "ip mac state" (only LAN-side interfaces when the interface is known)
   NT=$(ip -4 neigh show 2>/dev/null|awk '{ip=$1;m="";dv="";for(i=2;i<=NF;i++){if($i=="lladdr")m=tolower($(i+1));if($i=="dev")dv=$(i+1)}
@@ -472,6 +479,7 @@ devices)
   printf '%s\n' "$LST"|while read -r m i n; do
     [ -n "$m" ] || continue; [ "$n" = - ] && n=
     k=$(echo $m|tr -d :); b=0; d=0; w=0; o=0
+    case "$LV" in *" $k "*) ;; *) continue;; esac
     case "$BL" in *" $k "*) b=1;; esac
     case "$WF" in *" $k "*) w=1; o=1;; esac
     case "$NB" in *" $k "*) o=1;; esac

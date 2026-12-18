@@ -33,7 +33,7 @@ h1{font-size:22px;margin:4px 0 12px}.sub{color:var(--m);margin:0 0 14px}
 .tabs{display:flex;gap:4px;background:var(--c2);border-radius:12px;padding:4px;margin:0 0 10px;overflow:auto}.tabs button{flex:1;background:none;white-space:nowrap}.tabs button.on{background:var(--c);box-shadow:0 1px 3px #0002}
 .grid.g4{grid-template-columns:repeat(4,1fr)}@media(max-width:780px){.grid.g4{grid-template-columns:repeat(2,1fr)}}.grid{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
 .tile{background:var(--c);border:1px solid var(--ln);border-radius:14px;padding:12px}.tile small{color:var(--m);display:flex;gap:6px;align-items:center}.tile b{font-size:21px;display:block;margin-top:2px;text-align:center}
-.bar{height:6px;background:var(--c2);border-radius:4px;margin-top:8px;overflow:hidden}.bar i{display:block;height:100%;background:var(--g);border-radius:4px}
+.bar{direction:ltr;height:6px;background:var(--c2);border-radius:4px;margin-top:8px;overflow:hidden}.bar i{display:block;height:100%;background:var(--g);border-radius:4px}
 .hero{display:flex;gap:14px;align-items:center;padding:16px;flex-wrap:wrap}
 .sh{width:58px;height:58px;border-radius:50%;border:3px solid var(--m);display:grid;place-items:center;color:var(--m);flex:none}.sh svg{width:26px;height:26px}
 .sh.g{border-color:var(--g);color:var(--g)}.sh svg{width:34px;height:34px}.hero .sh{cursor:pointer;-webkit-tap-highlight-color:transparent}.hero .sh:active{transform:scale(.95)}.sh .ck{display:none}.sh.g svg path.shp{fill:currentColor}.sh.g svg path.ck{display:block;stroke:#fff;stroke-width:2.4;fill:none}.sh.o{border-color:var(--o);color:var(--o)}
@@ -158,7 +158,7 @@ function theme(){const d=document.documentElement.dataset.t=='dark'?'light':'dar
 if(MQ){const f=()=>applyT();MQ.addEventListener?MQ.addEventListener('change',f):MQ.addListener&&MQ.addListener(f)}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)applyT()});
 applyT();
-const PV='1.35';
+const PV='1.39';
 async function vchk(){let r;try{r=await api('ver')}catch(e){return}if(r&&r.v&&r.v!==PV&&location.search!=='?v='+r.v){wpFlag(1);location.replace(location.pathname+'?v='+r.v)}}
 function start(){$('#login').hidden=true;$('#app').hidden=false;let sp='home';try{sp=sessionStorage.pg||'home'}catch(e){}go(NAV.some(n=>n[0]==sp)?sp:'home');vchk()}
 function go(p){if(p!=PG)DGH='';PG=p;document.documentElement.dataset.pg=p;document.querySelectorAll('.nv').forEach(b=>b.classList.toggle('on',b.dataset.p==p));clearInterval(T);const m=NAV.find(n=>n[0]==p);$('#v').innerHTML=`<h1>${m[1]}</h1><div id=pg></div>`;scrollTo(0,0);try{sessionStorage.pg=p}catch(e){}R[p]()}
@@ -199,16 +199,16 @@ R.home=async()=>{
  <div class=spd><div>${ic('down')}<b>${spd(dl)}</b>دانلود</div><div>${ic('up')}<b>${spd(ul)}</b>آپلود</div></div></div>
  ${chipsH(s)}</div>
  <div class=grid><div class=tile><small>${ic('shield')} فیلترشکن</small><b>${s.en?'روشن':'خاموش'}</b><div class="bar ph"></div></div>
- <div class=tile><small>${ic('dev')} دستگاه متصل</small><b>${fa(s.dev)}</b><div class="bar ph"></div></div>
- <div class=tile><small>${ic('cpu')} پردازنده</small><b>${fa(cl)}٪</b><div class=bar><i style="width:${cl}%"></i></div></div>
- <div class=tile><small>${ic('ram')} حافظه رم</small><b>${fa(rp)}٪</b><div class=bar><i style="width:${rp}%;background:${rp>85?'var(--r)':rp>70?'var(--o)':'var(--g)'}"></i></div></div>
- <div class=tile><small>${ic('disk')} فضای ذخیره</small><b>${fa(fp)}٪</b><div class=bar><i style="width:${fp}%"></i></div></div>
- <div class=tile><small>${ic('clk')} مدت زمان اتصال</small><b style="font-size:15px">${s.en&&s.pw&&s.cu>0?dur(s.cu):'&nbsp;'}</b><div class="bar ph"></div></div></div>
+<div class=tile><small>${ic('clk')} مدت زمان اتصال</small><b style="font-size:15px">${s.en&&s.pw&&s.cu>0?dur(s.cu):'&nbsp;'}</b><div class="bar ph"></div></div>
+<div class=tile><small>${ic('dev')} دستگاه متصل</small><b>${fa(s.dev)}</b><div class="bar ph"></div></div>
+<div class=tile><small>${ic('disk')} فضای ذخیره</small><b>${fa(fp)}٪</b><div class=bar><i style="width:${fp}%"></i></div></div>
+<div class=tile><small>${ic('cpu')} پردازنده</small><b>${fa(cl)}٪</b><div class=bar><i style="width:${cl}%"></i></div></div>
+<div class=tile><small>${ic('ram')} حافظه رم</small><b>${fa(rp)}٪</b><div class=bar><i style="width:${rp}%;background:${rp>85?'var(--r)':rp>70?'var(--o)':'var(--g)'}"></i></div></div></div>
  ${card('pulse','کارهای پرکاربرد','یک کلیک دورتر',`<div class=acts>
  <button onclick="quickT(${s.en?0:1})"><span class=ic>${ic('pwr')}</span>${s.en?'خاموش کردن':'روشن کردن'}</button>
- <button onclick="go('net');setTimeout(()=>netTab('speed'),50)">${ic('spd')}تست سرعت</button>
- <button onclick=clrCache()>${ic('trash')}پاک‌کردن کش رم</button><button onclick="go('dev')">${ic('dev')}دستگاه‌ها</button>
- <button onclick=diag()>${ic('pulse')}عیب‌یابی</button><button onclick=restartPw()>${ic('refresh')}راه‌اندازی مجدد</button></div><div id=dg></div>`)}`;fitIc();ipFill(s);if(DGH){const e=$('#dg');if(e)e.innerHTML=DGH}};
+  <button onclick=restartPw()>${ic('refresh')}راه‌اندازی مجدد</button>
+  <button onclick=clrCache()>${ic('trash')}پاک‌کردن کش</button><button onclick="go('net');setTimeout(()=>netTab('speed'),50)">${ic('spd')}تست سرعت</button>
+  <button onclick=diag()>${ic('pulse')}عیب‌یابی</button><button onclick="go('dev')">${ic('dev')}دستگاه‌ها</button></div><div id=dg></div>`)}`;fitIc();ipFill(s);if(DGH){const e=$('#dg');if(e)e.innerHTML=DGH}};
  window.FASTP=0;prev=null;SPD=[0,0];await draw();poll(draw,2000)};
 // v1.5: quick-action icons: each glyph is cropped to its own outline (same scale as before), so the gap icon->text is identical on every button
 const fitIc=()=>document.querySelectorAll('.acts svg.i').forEach(v=>{try{const b=v.querySelector('path').getBBox(),e=.9,w=b.width+2*e,h=b.height+2*e;v.setAttribute('viewBox',`${b.x-e} ${b.y-e} ${w} ${h}`);v.style.width=w*.75+'px';v.style.height=h*.75+'px'}catch(x){}});
