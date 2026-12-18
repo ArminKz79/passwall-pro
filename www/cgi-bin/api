@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro API (v1.98) - no daemon, one short-lived shell per request (low RAM)
+# Passwall Pro API (v1.99) - no daemon, one short-lived shell per request (low RAM)
 echo "Content-Type: application/json"; echo
 D=/tmp/wp; mkdir -p $D
 q(){ echo "$QUERY_STRING"|tr '&' '\n'|sed -n "s/^$1=//p"|head -n1|sed 's/+/ /g;s/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g'|while IFS= read -r x;do printf '%b' "$x";done; }
@@ -245,23 +245,26 @@ subinfo)
   case "$u" in http://*|https://*) ;; *) echo '{}';exit;; esac
   case "$u" in */passwallpro/l-*) echo '{}';exit;; esac
   # JSON subscription tabs are served from a temporary file: the info comes from the original link
-  case "$u" in */passwallpro/j-*) ju=$(awk -v i="$id" '$1==i{print $2}' /etc/passwallpro-jsub 2>/dev/null|head -n1|base64 -d 2>/dev/null); case "$ju" in http://*|https://*) u=$ju;; *) echo '{}';exit;; esac;; esac
+  case "$u" in */passwallpro/j-*) ju=$(awk -v i="$id" '$1==i{print $2}' /etc/passwallpro-jsub 2>/dev/null|head -n1|base64 -d 2>/dev/null); case "$ju" in http://*|https://*) u=$ju; isj=1;; *) echo '{"w":"nomap"}';exit;; esac;; esac
   C=$D/si-$id
   # a good answer is cached 30 min, an empty one (failed / no header) only 3 min so a temporary failure does not hide the box for long
   if [ -s $C ]; then if grep -q '"t"' $C; then [ -n "$(find $C -mmin -30 2>/dev/null)" ] && { cat $C; exit; }; else [ -n "$(find $C -mmin -3 2>/dev/null)" ] && { cat $C; exit; }; fi; fi
   # 1) direct, 2) through the VPN's local SOCKS port (many subscription hosts are only reachable through the tunnel), 3) wget if curl is missing
-  hdr(){ curl -sL -k -m ${3:-5} --connect-timeout 3 -A "$2" $1 -D - -o /dev/null "$u" 2>/dev/null|tr -d '\r'|awk 'tolower($1)=="subscription-userinfo:"||tolower($1)=="profile-title:"'; }
+  hdr(){ curl -sL -k -m ${3:-5} --connect-timeout 3 -A "$2" $1 -D - -o /dev/null "$4" 2>/dev/null|tr -d '\r'|awk 'tolower($1)=="subscription-userinfo:"||tolower($1)=="profile-title:"'; }
+  hasui(){ printf '%s' "$h"|grep -qi subscription-userinfo; }
+  # try one URL: direct (2 user agents), then through the VPN's local SOCKS port
+  geth(){ h=; for ua in "Happ/1.7.0/ios" "v2rayNG/1.8.5"; do h=$(hdr "" "$ua" 4 "$1"); hasui && return 0; done
+    for sv in $(cat $D/socks 2>/dev/null) 127.0.0.1:$(uci -q get $G.tcp_node_socks_port || echo 1070); do h=$(hdr "-x socks5h://$sv" "Happ/1.7.0/ios" 5 "$1"); hasui && return 0; done; return 1; }
   if command -v curl >/dev/null 2>&1; then
-    h=
-    for ua in "Happ/1.7.0/ios" "v2rayNG/1.8.5"; do h=$(hdr "" "$ua" 4); printf '%s' "$h"|grep -qi subscription-userinfo && break; done
-    if ! printf '%s' "$h"|grep -qi subscription-userinfo; then
-      for sv in $(cat $D/socks 2>/dev/null) 127.0.0.1:$(uci -q get $G.tcp_node_socks_port || echo 1070); do
-        for ua in "Happ/1.7.0/ios" "v2rayNG/1.8.5"; do h=$(hdr "-x socks5h://$sv" "$ua" 5); printf '%s' "$h"|grep -qi subscription-userinfo && break 2; done
-      done
+    geth "$u"
+    # a JSON subscription link often has no traffic header while the normal link of the same subscription does: try that form too
+    if ! hasui && [ -n "$isj" ]; then
+      u2=$(printf '%s' "$u"|sed 's#/json/#/#;s#/json$##;s#/v2ray-json##;s#[?&]format=json##;s#[?&]type=json##')
+      [ "$u2" != "$u" ] && geth "$u2"
     fi
   else h=$(wget -S -q -T6 -O /dev/null --no-check-certificate -U "Happ/1.0 PasswallPro" "$u" 2>&1|tr -d '\r'|sed 's/^ *//'); fi
   ui=$(printf '%s\n' "$h"|awk -F: 'tolower($1)=="subscription-userinfo"{sub(/^[^:]*:/,"");x=$0}END{print x}')
-  if [ -z "$ui" ]; then echo '{}' >$C; echo '{}'; exit; fi
+  if [ -z "$ui" ]; then echo '{"w":"nohdr"}' >$C; echo '{"w":"nohdr"}'; exit; fi
   nums=$(printf '%s\n' "$ui"|awk '{n=split($0,p,";");for(i=1;i<=n;i++){split(p[i],kv,"=");k=kv[1];gsub(/ /,"",k);v=kv[2]+0;if(k=="upload")up=v;else if(k=="download")dn=v;else if(k=="total")t=v;else if(k=="expire")e=v}printf "\"t\":%.0f,\"u\":%.0f,\"e\":%.0f",t,up+dn,e}')
   tt=$(printf '%s\n' "$h"|awk -F: 'tolower($1)=="profile-title"{sub(/^[^:]*:[ ]*/,"");x=$0}END{print x}')
   case "$tt" in base64:*) tt=$(printf '%s' "${tt#base64:}"|base64 -d 2>/dev/null);; esac
@@ -270,7 +273,7 @@ subinfo)
 nping)
   id=$(q id); case "$id" in ""|*[!0-9a-zA-Z_]*) echo '{"ms":-1,"tcp":-1,"w":"bad"}';exit;; esac
   [ "$(uci -q get passwall.$id)" = nodes ] || { echo '{"ms":-1,"tcp":-1,"w":"bad"}';exit; }
-  # v1.98: the same as the "Ping" column in Passwall: an ICMP ping from the router to the config's server address (the URL test is not used any more)
+  # v1.99: the same as the "Ping" column in Passwall: an ICMP ping from the router to the config's server address (the URL test is not used any more)
   ad=$(uci -q get passwall.$id.address); case "$ad" in ""|*[!0-9a-zA-Z.:_-]*) ad=;; esac
   ms=-1; why=noaddr
   if [ -n "$ad" ]; then
