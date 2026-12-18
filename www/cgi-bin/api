@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro API (v1.31) - no daemon, one short-lived shell per request (low RAM)
+# Passwall Pro API (v1.34) - no daemon, one short-lived shell per request (low RAM)
 echo "Content-Type: application/json"; echo
 D=/tmp/wp; mkdir -p $D
 q(){ echo "$QUERY_STRING"|tr '&' '\n'|sed -n "s/^$1=//p"|head -n1|sed 's/+/ /g;s/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g'|while IFS= read -r x;do printf '%b' "$x";done; }
@@ -14,10 +14,25 @@ ksarm(){ [ "$(uci -q get $P.ks)" != 0 ] && [ "$(uci -q get $G.enabled)" = 1 ] &&
 # subscription "info" entries (traffic left / expiry) look like nodes but are not: never select them
 isinfo(){ case "$1" in *اعتبار*|*xpire*|*emaining*|*raffic*|*⌛*|*حجم*|*ترافیک*|*باقی*) return 0;; esac
   # a name with only a traffic number ("95.19GB") is an info entry only if its address / port is fake; a real config that carries the remaining traffic in its name stays a normal config
-  # v1.31: a name that carries real text next to the numbers (e.g. "(Update)|v6.0|S100|28.88GB|11D,8H") is a normal config (it can ping and connect), only a bare "28.88GB" / "23.3GB/50.0GB" can be an info entry
+  # v1.34: a name that carries real text next to the numbers (e.g. "(Update)|v6.0|S100|28.88GB|11D,8H") is a normal config (it can ping and connect), only a bare "28.88GB" / "23.3GB/50.0GB" can be an info entry
   case "$1" in *[0-9]GB*|*[0-9]\ GB*|*[0-9]MB*|*[0-9]\ MB*|*[0-9]TB*)
     case "$(printf %s "$1"|sed 's/[0-9.,\/]*[0-9] *[GMT]B//g')" in *[A-Za-z]*) return 1;; esac
     case "$2" in ""|0.0.0.0|localhost|127.*) return 0;; esac; case "$3" in ""|0|1) return 0;; esac;; esac; return 1; }
+wplib(){ cat <<'WPLIB'
+# v1.34: GitHub through the VPN tunnel when it is up (the plain line may block / throttle GitHub), directly when it is not, and the other way round as a fallback
+wpsock(){ [ -f /tmp/wp/tun_ok ] && command -v curl >/dev/null 2>&1 || return 1
+  _p=$(uci -q get passwall.@global[0].tcp_node_socks_port); _p=${_p:-1070}
+  netstat -lnt 2>/dev/null | grep -q "127.0.0.1:$_p " || return 1; echo 127.0.0.1:$_p; }
+# wpget SECONDS URL [HEADER]  -> body on stdout
+wpget(){ _t=$1; _u=$2; _h=${3:-Cache-Control: no-cache}; _s=$(wpsock); _f=/tmp/wp/g.$$
+  if [ -n "$_s" ] && curl -sf -m $_t -x socks5h://$_s -H "$_h" -o $_f "$_u" 2>/dev/null && [ -s $_f ]; then cat $_f; rm -f $_f; return 0; fi
+  rm -f $_f; wget -qO- -T$_t --header="$_h" "$_u" 2>/dev/null; }
+# wpdl DEST URL -> file
+wpdl(){ _s=$(wpsock)
+  if [ -n "$_s" ] && curl -sf -m 60 -x socks5h://$_s -H "Cache-Control: no-cache" -o "$1" "$2" 2>/dev/null; then return 0; fi
+  wget -qO "$1" --header="Cache-Control: no-cache" "$2" 2>/dev/null; }
+WPLIB
+}
 # is $1 an existing Passwall node?
 nodeok(){ [ -n "$1" ] && [ "$(uci -q get passwall.$1)" = nodes ]; }
 # newer Passwall versions keep the active config in the option "node" (LuCI field "Proxy Node"); older ones in "tcp_node": cur reads it, setn writes both
@@ -177,7 +192,7 @@ status)
     fi
   fi
   set -- $(awk '/^MemTotal/{a=$2}/^MemAvailable/{b=$2}/^MemFree/{f=$2}/^Buffers/{u=$2}/^Cached/{c=$2}END{print a,(b?b:f+u+c),a-f}' /proc/meminfo)
-  mt=$1; ma=$2; mu=$3   # v1.31: mu = "Used" exactly as LuCI shows it = MemTotal - MemFree (buffers and cache count as used there)
+  mt=$1; ma=$2; mu=$3   # v1.34: mu = "Used" exactly as LuCI shows it = MemTotal - MemFree (buffers and cache count as used there)
   set -- $(ip route|awk '/^default/{print $3,$5;exit}'); gw=$1; w=$2
   t=$(awk -v i="$w:" '$1==i{print $2,$10}' /proc/net/dev); t=${t:-0 0}; upt=$(cut -d' ' -f1 /proc/uptime 2>/dev/null)   # v1.1: own name; 'ts' used to be overwritten by tun_since below (constant -> speed always 0)
   # v2.0: LAN bridge counters too: traffic that is not counted on the WAN interface (flow offloading, direct/Iran traffic) is still seen on br-lan
@@ -834,7 +849,8 @@ irsave)
   mv $CU.ip.n $CU.ip; mv $CU.host.n $CU.host; ircompose; rst; ok;;
 irupd)
   # the lists come from the panel's own GitHub repo (folder iran). "main" is cached for minutes, so the newest commit is asked first and the files are taken from that exact commit
-  bgs "cd $IRD 2>/dev/null || { mkdir -p $IRD; cd $IRD; }; B=https://raw.githubusercontent.com/ArminKz79/passwall-pro; s=\$(timeout 8 wget -qO- -T6 --header='Accept: application/vnd.github.sha' https://api.github.com/repos/ArminKz79/passwall-pro/commits/main 2>/dev/null | head -c 40); case \"\$s\" in *[!0-9a-f]*|'') s=main;; esac; [ \${#s} = 40 ] || s=main; U=\$B/\$s/iran; g=0; for f in ip host; do m=100; [ \$f = ip ] && m=500; if timeout 60 wget -qO iran_\$f.new --header='Cache-Control: no-cache' \"\$U/direct_\$f?t=\$(date +%s)\" && [ \"\$(wc -c <iran_\$f.new)\" -ge \$m ]; then mv iran_\$f.new iran_\$f; g=1; else rm -f iran_\$f.new; fi; done; [ \$g = 1 ] && uci set $P.ir_upd=\$(date +%F) && uci commit passwallpro; QUERY_STRING='a=ircomp&sid=$SID' /www/cgi-bin/passwallpro-api"
+  wplib >$D/getlib.sh
+  bgs ". /tmp/wp/getlib.sh; cd $IRD 2>/dev/null || { mkdir -p $IRD; cd $IRD; }; B=https://raw.githubusercontent.com/ArminKz79/passwall-pro; s=\$(wpget 10 https://api.github.com/repos/ArminKz79/passwall-pro/commits/main 'Accept: application/vnd.github.sha' | head -c 40); case \"\$s\" in *[!0-9a-f]*|'') s=main;; esac; [ \${#s} = 40 ] || s=main; U=\$B/\$s/iran; g=0; for f in ip host; do m=100; [ \$f = ip ] && m=500; if wpdl iran_\$f.new \"\$U/direct_\$f?t=\$(date +%s)\" && [ \"\$(wc -c <iran_\$f.new)\" -ge \$m ]; then mv iran_\$f.new iran_\$f; g=1; else rm -f iran_\$f.new; fi; done; [ \$g = 1 ] && uci set $P.ir_upd=\$(date +%F) && uci commit passwallpro; QUERY_STRING='a=ircomp&sid=$SID' /www/cgi-bin/passwallpro-api"
   ok;;
 ircomp) ircompose; rst; ok;;
 myip)
@@ -987,18 +1003,19 @@ factoryreset)
   bgs "sleep 2; ${upr}/usr/bin/wp-pw stop; ${netr}sync"
   ok;;
 ver) # installed version + (optional) latest version on GitHub
+  wplib >$D/getlib.sh; . $D/getlib.sh
   iv=$(cat /etc/passwallpro-version 2>/dev/null | head -n1 | tr -cd '0-9.')
   lv=
   if [ "$(q chk)" = 1 ]; then
     # raw.githubusercontent.com caches "main" for minutes (a query string does not always bypass it). A commit-SHA URL is never stale, so: 1) ask the GitHub API for the newest commit,
     # 2) read install.sh from that exact commit, and in parallel from two "main" URLs; the highest version wins.
     GH=https://raw.githubusercontent.com/ArminKz79/passwall-pro; TS=$(date +%s)
-    sha=$(timeout 6 wget -qO- -T5 --header="Accept: application/vnd.github.sha" https://api.github.com/repos/ArminKz79/passwall-pro/commits/main 2>/dev/null | head -c 40)
+    sha=$(wpget 10 https://api.github.com/repos/ArminKz79/passwall-pro/commits/main "Accept: application/vnd.github.sha" | head -c 40)
     case "$sha" in *[!0-9a-f]*|"") sha=;; *) [ ${#sha} = 40 ] || sha=;; esac
     rm -f $D/gv1 $D/gv2 $D/gv3
-    [ -n "$sha" ] && ( timeout 8 wget -qO- -T6 --header="Cache-Control: no-cache" "$GH/$sha/install.sh" 2>/dev/null | sed -n 's/^VER=//p' | head -n1 | tr -cd '0-9.' >$D/gv1 ) &
-    ( timeout 8 wget -qO- -T6 --header="Cache-Control: no-cache" "$GH/main/install.sh?t=$TS" 2>/dev/null | sed -n 's/^VER=//p' | head -n1 | tr -cd '0-9.' >$D/gv2 ) &
-    ( timeout 8 wget -qO- -T6 --header="Cache-Control: no-cache" "$GH/refs/heads/main/install.sh?t=$TS&r=$$" 2>/dev/null | sed -n 's/^VER=//p' | head -n1 | tr -cd '0-9.' >$D/gv3 ) &
+    [ -n "$sha" ] && ( wpget 10 "$GH/$sha/install.sh" | sed -n 's/^VER=//p' | head -n1 | tr -cd '0-9.' >$D/gv1 ) &
+    ( wpget 10 "$GH/main/install.sh?t=$TS" | sed -n 's/^VER=//p' | head -n1 | tr -cd '0-9.' >$D/gv2 ) &
+    ( wpget 10 "$GH/refs/heads/main/install.sh?t=$TS&r=$$" | sed -n 's/^VER=//p' | head -n1 | tr -cd '0-9.' >$D/gv3 ) &
     wait
     # first non-empty wins: the exact-commit result (never stale), then the two "main" URLs. No "highest wins": the repo version may also be LOWER than the installed one (downgrade/rollback)
     for f in $D/gv1 $D/gv2 $D/gv3; do
@@ -1009,8 +1026,8 @@ ver) # installed version + (optional) latest version on GitHub
   echo "{\"v\":\"$iv\",\"l\":\"$lv\"}";;
 selfupd) # quick update of the panel files (same as: sh install.sh 2), runs detached so it survives the web server restart
   if [ -f /tmp/wp/upd.pid ] && kill -0 "$(cat /tmp/wp/upd.pid 2>/dev/null)" 2>/dev/null; then echo '{"err":"busy"}';exit; fi
-  rm -f /tmp/wp/upd.log /tmp/wp/upd.done
-  bgs 'S=$(command -v setsid); echo $$ >/tmp/wp/upd.pid; GH=https://raw.githubusercontent.com/ArminKz79/passwall-pro; sha=$(timeout 6 wget -qO- -T5 --header="Accept: application/vnd.github.sha" https://api.github.com/repos/ArminKz79/passwall-pro/commits/main 2>/dev/null | head -c 40); case "$sha" in *[!0-9a-f]*|"") U="$GH/main/install.sh?t=$(date +%s)";; *) U="$GH/$sha/install.sh";; esac; if timeout 20 wget -qO /tmp/wp/install.sh --header="Cache-Control: no-cache" "$U" && grep -q "^VER=" /tmp/wp/install.sh && sh -n /tmp/wp/install.sh; then $S sh /tmp/wp/install.sh 2 >/tmp/wp/upd.log 2>&1; echo $? >/tmp/wp/upd.done; else echo "download failed" >/tmp/wp/upd.log; echo 1 >/tmp/wp/upd.done; fi; rm -f /tmp/wp/upd.pid /tmp/wp/install.sh'
+  rm -f /tmp/wp/upd.log /tmp/wp/upd.done; wplib >$D/getlib.sh
+  bgs '. /tmp/wp/getlib.sh; S=$(command -v setsid); echo $$ >/tmp/wp/upd.pid; GH=https://raw.githubusercontent.com/ArminKz79/passwall-pro; sha=$(wpget 10 https://api.github.com/repos/ArminKz79/passwall-pro/commits/main "Accept: application/vnd.github.sha" | head -c 40); case "$sha" in *[!0-9a-f]*|"") U="$GH/main/install.sh?t=$(date +%s)";; *) U="$GH/$sha/install.sh";; esac; if wpdl /tmp/wp/install.sh "$U" && grep -q "^VER=" /tmp/wp/install.sh && sh -n /tmp/wp/install.sh; then $S sh /tmp/wp/install.sh 2 >/tmp/wp/upd.log 2>&1; echo $? >/tmp/wp/upd.done; else echo "download failed" >/tmp/wp/upd.log; echo 1 >/tmp/wp/upd.done; fi; rm -f /tmp/wp/upd.pid /tmp/wp/install.sh'
   ok;;
 updstat) # state of the update started by selfupd
   if [ -f /tmp/wp/upd.done ]; then st=$(cat /tmp/wp/upd.done); [ "$st" = 0 ] && r=ok || r=fail; else r=run; fi
