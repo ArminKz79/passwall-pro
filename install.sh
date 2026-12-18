@@ -1,12 +1,12 @@
 #!/bin/sh
-# Passwall Pro v1.79 installer / uninstaller (OpenWrt 24.10 = opkg, OpenWrt 25.12+ = apk).
+# Passwall Pro v1.81 installer / uninstaller (OpenWrt 24.10 = opkg, OpenWrt 25.12+ = apk).
 # Usage: sh install.sh        -> asks what to do
 #        sh install.sh 1      -> install      |  sh install.sh 2 -> quick update (panel files only)
 #        sh install.sh 3      -> remove completely
 REPO="https://raw.githubusercontent.com/ArminKz79/passwall-pro/main"
 IRURL="https://raw.githubusercontent.com/amirhosseinchoghaei/iran-iplist/main"
 IRD=/usr/share/passwallpro
-VER=1.79
+VER=1.81
 VF=/etc/passwallpro-version
 clr(){ [ -t 1 ] && { clear 2>/dev/null || printf '\033[2J\033[H'; }; }
 is_inst(){ [ -f /www/passwallpro/index.html ] && [ -f /www/cgi-bin/passwallpro-api ]; }
@@ -39,11 +39,18 @@ pkg_kb(){
     cat /var/opkg-lists/* 2>/dev/null | awk -v p="$1" '$1=="Package:"{on=($2==p)} on&&$1=="Installed-Size:"{print int($2/1024)+1; exit}'
   fi; }
 
+# raw.githubusercontent.com keeps "main" cached for minutes: ask the GitHub API for the newest commit and download every file from that exact commit (never stale, and all files are from the same version)
+gh_repo() {
+  _s=$(wget -qO- -T6 --header="Accept: application/vnd.github.sha" https://api.github.com/repos/ArminKz79/passwall-pro/commits/main 2>/dev/null | head -c 40)
+  case "$_s" in *[!0-9a-f]*|"") return 1;; esac
+  [ ${#_s} = 40 ] && REPO="https://raw.githubusercontent.com/ArminKz79/passwall-pro/$_s"
+}
 dl_panel() {
+gh_repo
 wget -q -T8 -O /dev/null https://raw.githubusercontent.com/ArminKz79/passwall-pro/main/README.md 2>/dev/null || die "no internet (or GitHub is unreachable). Connect the router to the internet and try again."
 # 1) download every panel file first: if anything is missing we stop before touching the system
 W=/tmp/wpdl; rm -rf $W; mkdir -p $W/cgi-bin
-fetch $REPO/www/index.html $W/index.html 20000 'Passwall Pro' || die "could not download www/index.html from $REPO (is the GitHub repo updated to v1.79?)"
+fetch $REPO/www/index.html $W/index.html 20000 'Passwall Pro' || die "could not download www/index.html from $REPO (is the GitHub repo updated to v1.81?)"
 fetch $REPO/www/vazirmatn.woff2 $W/vazirmatn.woff2 10000 || die "could not download www/vazirmatn.woff2"
 fetch $REPO/www/cgi-bin/api $W/cgi-bin/api 5000 '^#!/bin/sh' || die "could not download www/cgi-bin/api"
 fetch $REPO/www/wp-collect $W/wp-collect 500 '^#!/bin/sh' || die "could not download www/wp-collect"

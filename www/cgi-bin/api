@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro API (v1.79) - no daemon, one short-lived shell per request (low RAM)
+# Passwall Pro API (v1.81) - no daemon, one short-lived shell per request (low RAM)
 echo "Content-Type: application/json"; echo
 D=/tmp/wp; mkdir -p $D
 q(){ echo "$QUERY_STRING"|tr '&' '\n'|sed -n "s/^$1=//p"|head -n1|sed 's/+/ /g;s/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g'|while IFS= read -r x;do printf '%b' "$x";done; }
@@ -257,7 +257,7 @@ subinfo)
 nping)
   id=$(q id); case "$id" in ""|*[!0-9a-zA-Z_]*) echo '{"ms":-1,"tcp":-1}';exit;; esac
   [ "$(uci -q get passwall.$id)" = nodes ] || { echo '{"ms":-1,"tcp":-1}';exit; }
-  # v1.79: only the URL test (like Passwall's "URL Test" column) - no TCP ping any more
+  # v1.81: only the URL test (like Passwall's "URL Test" column) - no TCP ping any more
   tcp=-1
   # the real-delay test always uses gstatic generate_204 (Passwall reads the test address from its own setting "url_test_url")
   UT=https://www.gstatic.com/generate_204
@@ -839,12 +839,28 @@ factoryreset)
 ver) # installed version + (optional) latest version on GitHub
   iv=$(cat /etc/passwallpro-version 2>/dev/null | head -n1 | tr -cd '0-9.')
   lv=
-  if [ "$(q chk)" = 1 ]; then lv=$(timeout 10 wget -qO- -T8 --header="Cache-Control: no-cache" "https://raw.githubusercontent.com/ArminKz79/passwall-pro/main/install.sh?t=$(date +%s)" 2>/dev/null | sed -n 's/^VER=//p' | head -n1 | tr -cd '0-9.'); fi
+  if [ "$(q chk)" = 1 ]; then
+    # raw.githubusercontent.com caches "main" for minutes (a query string does not always bypass it). A commit-SHA URL is never stale, so: 1) ask the GitHub API for the newest commit,
+    # 2) read install.sh from that exact commit, and in parallel from two "main" URLs; the highest version wins.
+    GH=https://raw.githubusercontent.com/ArminKz79/passwall-pro; TS=$(date +%s)
+    sha=$(timeout 6 wget -qO- -T5 --header="Accept: application/vnd.github.sha" https://api.github.com/repos/ArminKz79/passwall-pro/commits/main 2>/dev/null | head -c 40)
+    case "$sha" in *[!0-9a-f]*|"") sha=;; *) [ ${#sha} = 40 ] || sha=;; esac
+    rm -f $D/gv1 $D/gv2 $D/gv3
+    [ -n "$sha" ] && ( timeout 8 wget -qO- -T6 --header="Cache-Control: no-cache" "$GH/$sha/install.sh" 2>/dev/null | sed -n 's/^VER=//p' | head -n1 | tr -cd '0-9.' >$D/gv1 ) &
+    ( timeout 8 wget -qO- -T6 --header="Cache-Control: no-cache" "$GH/main/install.sh?t=$TS" 2>/dev/null | sed -n 's/^VER=//p' | head -n1 | tr -cd '0-9.' >$D/gv2 ) &
+    ( timeout 8 wget -qO- -T6 --header="Cache-Control: no-cache" "$GH/refs/heads/main/install.sh?t=$TS&r=$$" 2>/dev/null | sed -n 's/^VER=//p' | head -n1 | tr -cd '0-9.' >$D/gv3 ) &
+    wait
+    for f in $D/gv1 $D/gv2 $D/gv3; do
+      v=$(cat $f 2>/dev/null); [ -n "$v" ] || continue
+      if [ -z "$lv" ] || [ "$(awk -v a="$lv" -v b="$v" 'BEGIN{n=split(a,x,".");m=split(b,y,".");if(m>n)n=m;for(i=1;i<=n;i++){if(y[i]+0>x[i]+0){print 1;exit}if(y[i]+0<x[i]+0){print 0;exit}}print 0}')" = 1 ]; then lv=$v; fi
+    done
+    rm -f $D/gv1 $D/gv2 $D/gv3
+  fi
   echo "{\"v\":\"$iv\",\"l\":\"$lv\"}";;
 selfupd) # quick update of the panel files (same as: sh install.sh 2), runs detached so it survives the web server restart
   if [ -f /tmp/wp/upd.pid ] && kill -0 "$(cat /tmp/wp/upd.pid 2>/dev/null)" 2>/dev/null; then echo '{"err":"busy"}';exit; fi
   rm -f /tmp/wp/upd.log /tmp/wp/upd.done
-  bgs 'S=$(command -v setsid); echo $$ >/tmp/wp/upd.pid; if timeout 20 wget -qO /tmp/wp/install.sh --header="Cache-Control: no-cache" "https://raw.githubusercontent.com/ArminKz79/passwall-pro/main/install.sh?t=$(date +%s)" && grep -q "^VER=" /tmp/wp/install.sh && sh -n /tmp/wp/install.sh; then $S sh /tmp/wp/install.sh 2 >/tmp/wp/upd.log 2>&1; echo $? >/tmp/wp/upd.done; else echo "download failed" >/tmp/wp/upd.log; echo 1 >/tmp/wp/upd.done; fi; rm -f /tmp/wp/upd.pid /tmp/wp/install.sh'
+  bgs 'S=$(command -v setsid); echo $$ >/tmp/wp/upd.pid; GH=https://raw.githubusercontent.com/ArminKz79/passwall-pro; sha=$(timeout 6 wget -qO- -T5 --header="Accept: application/vnd.github.sha" https://api.github.com/repos/ArminKz79/passwall-pro/commits/main 2>/dev/null | head -c 40); case "$sha" in *[!0-9a-f]*|"") U="$GH/main/install.sh?t=$(date +%s)";; *) U="$GH/$sha/install.sh";; esac; if timeout 20 wget -qO /tmp/wp/install.sh --header="Cache-Control: no-cache" "$U" && grep -q "^VER=" /tmp/wp/install.sh && sh -n /tmp/wp/install.sh; then $S sh /tmp/wp/install.sh 2 >/tmp/wp/upd.log 2>&1; echo $? >/tmp/wp/upd.done; else echo "download failed" >/tmp/wp/upd.log; echo 1 >/tmp/wp/upd.done; fi; rm -f /tmp/wp/upd.pid /tmp/wp/install.sh'
   ok;;
 updstat) # state of the update started by selfupd
   if [ -f /tmp/wp/upd.done ]; then st=$(cat /tmp/wp/upd.done); [ "$st" = 0 ] && r=ok || r=fail; else r=run; fi
