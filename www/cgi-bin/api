@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro API (v1.66) - no daemon, one short-lived shell per request (low RAM)
+# Passwall Pro API (v1.68) - no daemon, one short-lived shell per request (low RAM)
 echo "Content-Type: application/json"; echo
 D=/tmp/wp; mkdir -p $D
 q(){ echo "$QUERY_STRING"|tr '&' '\n'|sed -n "s/^$1=//p"|head -n1|sed 's/+/ /g;s/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g'|while IFS= read -r x;do printf '%b' "$x";done; }
@@ -774,6 +774,10 @@ selfupd) # quick update of the panel files (same as: sh install.sh 2), runs deta
 updstat) # state of the update started by selfupd
   if [ -f /tmp/wp/upd.done ]; then st=$(cat /tmp/wp/upd.done); [ "$st" = 0 ] && r=ok || r=fail; else r=run; fi
   echo "{\"s\":\"$r\",\"v\":\"$(cat /etc/passwallpro-version 2>/dev/null | head -n1 | tr -cd '0-9.')\"}";;
+dropcache) # free the kernel page cache / dentries / inodes (RAM cache only; no program or setting is touched)
+  mav(){ awk '/^MemAvailable/{a=$2}/^MemFree/{f=$2}/^Buffers/{b=$2}/^Cached/{c=$2}END{print (a?a:f+b+c)+0}' /proc/meminfo; }
+  b=$(mav); sync; echo 3 >/proc/sys/vm/drop_caches 2>/dev/null || { echo '{"err":"fail"}';exit; }; a=$(mav)
+  echo "{\"b\":$b,\"a\":$a}";;
 heal) heal; ok;;
 restartpw) heal || { echo '{"err":"nonode"}';exit; }; rst; ok;;
 reboot) bgs 'sleep 2; reboot'; ok;;
