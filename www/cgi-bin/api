@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro API (v1.77) - no daemon, one short-lived shell per request (low RAM)
+# Passwall Pro API (v1.79) - no daemon, one short-lived shell per request (low RAM)
 echo "Content-Type: application/json"; echo
 D=/tmp/wp; mkdir -p $D
 q(){ echo "$QUERY_STRING"|tr '&' '\n'|sed -n "s/^$1=//p"|head -n1|sed 's/+/ /g;s/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g'|while IFS= read -r x;do printf '%b' "$x";done; }
@@ -257,7 +257,7 @@ subinfo)
 nping)
   id=$(q id); case "$id" in ""|*[!0-9a-zA-Z_]*) echo '{"ms":-1,"tcp":-1}';exit;; esac
   [ "$(uci -q get passwall.$id)" = nodes ] || { echo '{"ms":-1,"tcp":-1}';exit; }
-  # v1.77: only the URL test (like Passwall's "URL Test" column) - no TCP ping any more
+  # v1.79: only the URL test (like Passwall's "URL Test" column) - no TCP ping any more
   tcp=-1
   # the real-delay test always uses gstatic generate_204 (Passwall reads the test address from its own setting "url_test_url")
   UT=https://www.gstatic.com/generate_204
@@ -584,17 +584,85 @@ pwlog)
   # Passwall's own runtime log (the same file as Passwall -> Log in LuCI): last 60 lines, shows which connection step is running
   # Passwall writes its log in Chinese: known messages and common words are translated to English here (unknown text stays as it is)
   tail -n 60 /tmp/log/passwall.log 2>/dev/null|tr -d '\000-\010\013-\037\177'|sed \
-   -e 's/清空并关闭相关程序和缓存完成/Cleared and closed related programs and cache: done/g' \
-   -e 's/执行启动延时 *\([0-9]*\) *秒后再启动/Startup delay: starting after \1 s/g' \
-   -e 's/删除 *\([A-Za-z0-9_]*\) *规则完成/Removed \1 rules: done/g' \
-   -e 's/运行完成/Startup complete/g' \
-   -e 's/开始运行/Starting/g' -e 's/正在启动/Starting/g' -e 's/启动延时/startup delay/g' -e 's/秒后再启动/s then start/g' -e 's/秒后/s later/g' \
-   -e 's/清空/Clear/g' -e 's/并/ and /g' -e 's/关闭/close/g' -e 's/相关/related/g' -e 's/程序/programs/g' -e 's/缓存/cache/g' \
-   -e 's/完成/done/g' -e 's/删除/Delete/g' -e 's/规则/rules/g' -e 's/运行/run/g' -e 's/启动/start/g' -e 's/重启/restart/g' -e 's/停止/stop/g' \
-   -e 's/执行/Run/g' -e 's/开始/start/g' -e 's/结束/end/g' -e 's/成功/success/g' -e 's/失败/failed/g' -e 's/错误/error/g' -e 's/警告/warning/g' \
-   -e 's/节点/node/g' -e 's/订阅/subscription/g' -e 's/代理/proxy/g' -e 's/配置/config/g' -e 's/文件/file/g' -e 's/连接/connection/g' -e 's/检测/check/g' -e 's/检查/check/g' \
-   -e 's/添加/add/g' -e 's/更新/update/g' -e 's/下载/download/g' -e 's/设置/set/g' -e 's/使用/use/g' -e 's/不支持/not supported/g' -e 's/支持/supported/g' -e 's/存在/exists/g' -e 's/没有/no/g' -e 's/无法/cannot/g' -e 's/已经/already/g' -e 's/已/already /g' \
-   -e 's/，/, /g' -e 's/。/./g' -e 's/！/!/g' -e 's/：/: /g' -e 's/（/(/g' -e 's/）/)/g' \
+   -e 's~开始订阅\.\.\.~Starting subscription...~' \
+   -e 's~正在订阅:【\(.*\)】\(.*\) \[自动\]~Subscribing to: [\1] \2 [Automatic]~' \
+   -e 's~正在订阅:【\(.*\)】\(.*\) \[手动\]~Subscribing to: [\1] \2 [Manual]~' \
+   -e 's~获取到的【\(.*\)】订阅内容为空，可能是订阅地址无效，或是网络问题，请诊断！~The retrieved [\1] subscription content is empty. The subscription URL may be invalid, or there may be a network issue. Please diagnose the problem!~' \
+   -e 's~没有可用的节点信息更新。~No available node information to update.~' \
+   -e 's~订阅完毕\.\.\.~Subscription completed...~' \
+   -e 's~清空并关闭相关程序和缓存完成。~Related processes and caches cleared and stopped successfully.~' \
+   -e 's~成功解析【\(.*\)】节点数量：\([0-9]*\)~Successfully parsed [\1]. Number of nodes: \2~' \
+   -e 's~刷新订阅【\(.*\)】账户用量与到期时间信息。~Updating [\1] account usage and expiration information.~' \
+   -e 's~运行完成！~Execution completed!~' \
+   -e 's~删除 *\([A-Za-z0-9_]*\) *规则完成。~\1 rules deleted successfully.~' \
+   -e 's~全局节点：\[\(.*\)\]，监听端口：\([0-9]*\)~Global node: [\1], Listening port: \2~' \
+   -e 's~DNS域名解析：~DNS domain resolution:~' \
+   -e 's~请确认上游 DNS 支持 TCP 查询，如非直连地址，确保 TCP 代理打开，并且已经正确转发！~Make sure that the upstream DNS servers support TCP queries. If they are not direct connections, ensure that TCP proxying is enabled and correctly configured!~' \
+   -e 's~ChinaDNS-NG(\(.*\))：直连DNS：\(.*\)，可信DNS：\(.*\)~ChinaDNS-NG (\1): Direct DNS: \2, Trusted DNS: \3~' \
+   -e 's~节点列表中的域名(vpslist)：~Domains in the node list (vpslist): ~' \
+   -e 's~域名白名单(whitelist)：~Domain whitelist (whitelist): ~' \
+   -e 's~默认 DNS ：~Default DNS: ~' \
+   -e 's~ChinaDNS-NG已作为Dnsmasq上游，如果你自行配置了错误的DNS流程，将会导致域名(直连/代理)分流失效！！！~ChinaDNS-NG is configured as the upstream DNS for Dnsmasq. Incorrect custom DNS settings may cause domain-based routing (direct/proxy) to fail!!!~' \
+   -e 's~开始加载 nftables 防火墙规则\.\.\.~Starting to load nftables firewall rules...~' \
+   -e 's~\[\([0-9]*\)\]加入WAN IPv4到nftset\[\(.*\)\]：~[\1] Added WAN IPv4 to nftset [\2]: ~' \
+   -e 's~\[\([0-9]*\)\]追加ISP IPv4 DNS到nftset\[\(.*\)\]：~[\1] Added ISP IPv4 DNS to nftset [\2]: ~' \
+   -e 's~\[\([0-9]*\)\]追加直连DNS到nftables：~[\1] Added direct DNS to nftables: ~' \
+   -e 's~【路由器本机】，屏蔽代理 UDP 端口\[\([0-9]*\)\]~[Router itself], blocking proxy UDP port [\1]~' \
+   -e 's~\[\([0-9]*\)\]将上游 DNS 服务器 \(.*\) 加入到路由器自身代理的 TCP 转发链~[\1] Added upstream DNS server \2 to the router'\''s own proxy TCP forwarding chain~' \
+   -e 's~访问控制：~Access Control:~' \
+   -e 's~【默认】，DNS 重定向到专用服务器\[\([0-9]*\)\]~[Default], redirecting DNS to dedicated server [\1]~' \
+   -e 's~【默认】，屏蔽代理 UDP 端口\[\([0-9]*\)\]~[Default], blocking proxy UDP port [\1]~' \
+   -e 's~【默认】，代理 TCP 使用节点\[\(.*\)\](\(.*\))~[Default], proxying TCP traffic through node [\1] (\2)~' \
+   -e 's~【默认】，代理 UDP 使用节点\[\(.*\)\](\(.*\))~[Default], proxying UDP traffic through node [\1] (\2)~' \
+   -e 's~防火墙规则加载完成！~Firewall rules loaded successfully!~' \
+   -e 's~执行启动延时 *\([0-9]*\) *秒后再启动~Startup delay: starting after \1 s~' \
+   -e 's~清空~Clear~g' \
+   -e 's~并~ and ~g' \
+   -e 's~关闭~close~g' \
+   -e 's~相关~related~g' \
+   -e 's~程序~programs~g' \
+   -e 's~缓存~cache~g' \
+   -e 's~完成~done~g' \
+   -e 's~删除~Delete~g' \
+   -e 's~规则~rules~g' \
+   -e 's~运行~run~g' \
+   -e 's~启动~start~g' \
+   -e 's~重启~restart~g' \
+   -e 's~停止~stop~g' \
+   -e 's~执行~Run~g' \
+   -e 's~开始~start~g' \
+   -e 's~结束~end~g' \
+   -e 's~成功~success~g' \
+   -e 's~失败~failed~g' \
+   -e 's~错误~error~g' \
+   -e 's~警告~warning~g' \
+   -e 's~节点~node~g' \
+   -e 's~订阅~subscription~g' \
+   -e 's~代理~proxy~g' \
+   -e 's~配置~config~g' \
+   -e 's~文件~file~g' \
+   -e 's~连接~connection~g' \
+   -e 's~检测~check~g' \
+   -e 's~检查~check~g' \
+   -e 's~添加~add~g' \
+   -e 's~更新~update~g' \
+   -e 's~下载~download~g' \
+   -e 's~设置~set~g' \
+   -e 's~使用~use~g' \
+   -e 's~不支持~not supported~g' \
+   -e 's~支持~supported~g' \
+   -e 's~存在~exists~g' \
+   -e 's~没有~no~g' \
+   -e 's~无法~cannot~g' \
+   -e 's~已经~already~g' \
+   -e 's~，~, ~g' \
+   -e 's~。~.~g' \
+   -e 's~！~!~g' \
+   -e 's~：~: ~g' \
+   -e 's~（~(~g' \
+   -e 's~）~)~g' \
+   -e 's~【~[~g' \
+   -e 's~】~]~g' \
    |awk 'BEGIN{printf "["}{gsub(/\\/,"\\\\");gsub(/"/,"\\\"");gsub(/\t/," ");printf "%s\"%s\"",s,$0;s=","}END{print "]"}';;
 frag)
   T=$(fsec|head -n1); [ -n "$T" ] || T=$(cur); MS=$(msname); g(){ uci -q get passwall.$T.$1; }
