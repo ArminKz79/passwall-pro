@@ -1,0 +1,25 @@
+name: Apply update zip
+on:
+  push:
+    paths: ['Passwall_Pro_v*.zip']
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract and commit
+        run: |
+          ls Passwall_Pro_v*.zip >/dev/null 2>&1 || exit 0
+          for z in Passwall_Pro_v*.zip; do
+            rm -rf /tmp/up && mkdir /tmp/up
+            unzip -q -o "$z" -d /tmp/up
+            rsync -a /tmp/up/passwallpro-repo/ ./
+            rm -f "$z"
+          done
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add -A
+          git commit -m "Update from zip" || exit 0
+          git push
