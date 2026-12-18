@@ -25,6 +25,13 @@ jobs:
           done
           git config user.name "$ACTOR"
           git config user.email "${ACTOR_ID}+${ACTOR}@users.noreply.github.com"
+          # commit 1: the extracted files (www, install.sh, ...) show as "Add files via upload"
           git add -A
-          git commit -m "Update ${VER:-from zip}" || exit 0
+          git commit -m "Add files via upload" || exit 0
           git push
+          # commit 2: touches only .github/workflows, so that folder (and the top bar) shows "Update vX.Y"
+          mkdir -p .github/workflows
+          echo "${VER:-unknown}" > .github/workflows/VERSION
+          git add .github/workflows/VERSION
+          git commit -m "Update ${VER:-from zip}" || exit 0
+          git push || echo "second push refused (workflow-folder permission); version commit skipped"
