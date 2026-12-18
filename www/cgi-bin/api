@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro API (v1.45) - no daemon, one short-lived shell per request (low RAM)
+# Passwall Pro API (v1.46) - no daemon, one short-lived shell per request (low RAM)
 echo "Content-Type: application/json"; echo
 D=/tmp/wp; mkdir -p $D
 q(){ echo "$QUERY_STRING"|tr '&' '\n'|sed -n "s/^$1=//p"|head -n1|sed 's/+/ /g;s/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g'|while IFS= read -r x;do printf '%b' "$x";done; }
@@ -54,6 +54,9 @@ curfix(){ nodeok "$(cur)" && return 0
 # "IPv6 first" (switch in the Protection tab): every Xray config gets domain_strategy=UseIPv6v4 (Xray tries IPv6, falls back to IPv4 only if there is no IPv6 address),
 # Happy Eyeballs off (it would replace the strategy) and Passwall's "IPv6 TProxy" on. Re-applied on every restart, so configs added by a subscription update get it too.
 # $1 = 1 apply, 0 remove. Prints nothing; commits only when something changed.
+# v1.46: the router has no IPv6 default route of its own (Passwall catches IPv6 with TProxy), so odhcpd advertised itself with router lifetime 0 and the phone got NO IPv6
+# default route (Android then treats the network as IPv4-only). ra_default=1 = "advertise as default router even without a default route".
+ra6fix(){ [ "$(uci -q get dhcp.lan.ra)" = server ] && [ "$(uci -q get dhcp.lan.ra_default)" != 1 ] && { uci set dhcp.lan.ra_default=1; uci commit dhcp; bgs '/etc/init.d/odhcpd restart'; }; return 0; }
 v6papply(){ ch=0
   if [ "$1" = 1 ]; then
     FW='passwall.@global_forwarding[0]'   # "IPv6 TProxy" lives in Passwall's Forwarding section (next to "TCP Proxy Way"), not in the global one
@@ -67,7 +70,7 @@ v6papply(){ ch=0
     [ "$(uci -q get $G.filter_proxy_ipv6)" = 1 ] || { uci set $G.filter_proxy_ipv6=1; ch=1; }   # back to the installer default
   fi
   [ $ch = 1 ] && uci commit passwall; return 0; }
-rst(){ [ "$(uci -q get $P.v6p)" = 1 ] && v6papply 1; heal; ksarm; rm -f $D/tun_since; bgs '/usr/bin/wp-pw restart; sleep 25; /usr/bin/wp-collect'; }
+rst(){ ra6fix; [ "$(uci -q get $P.v6p)" = 1 ] && v6papply 1; heal; ksarm; rm -f $D/tun_since; bgs '/usr/bin/wp-pw restart; sleep 25; /usr/bin/wp-collect'; }
 ok(){ echo '{}'; }
 # available RAM in KB
 memav(){ awk '/^MemAvailable/{a=$2}/^MemFree/{f=$2}/^Buffers/{b=$2}/^Cached/{c=$2}END{print (a?a:f+b+c)+0}' /proc/meminfo; }
@@ -703,7 +706,7 @@ v6)
     uci set dhcp.lan.dhcpv6=disabled; uci set dhcp.lan.ra=disabled; uci set dhcp.lan.ndp=disabled; uci set dhcp.@dnsmasq[0].filter_aaaa=1
     uci -q delete network.lan.ip6assign; [ -n "$(uci -q get network.wan6)" ] && uci set network.wan6.disabled=1
   else
-    uci set dhcp.lan.dhcpv6=server; uci set dhcp.lan.ra=server; uci set dhcp.lan.ndp=hybrid; uci set dhcp.@dnsmasq[0].filter_aaaa=0
+    uci set dhcp.lan.dhcpv6=server; uci set dhcp.lan.ra=server; uci set dhcp.lan.ra_default=1; uci set dhcp.lan.ndp=hybrid; uci set dhcp.@dnsmasq[0].filter_aaaa=0
     uci set network.lan.ip6assign=60; [ -n "$(uci -q get network.wan6)" ] && uci set network.wan6.disabled=0
   fi
   uci commit dhcp; uci commit network; bgs 'ubus call network reload; /etc/init.d/dnsmasq reload; /etc/init.d/odhcpd restart'; ok;;
