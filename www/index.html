@@ -127,7 +127,7 @@ async function login(){const r=await(await fetch('/ubus',{method:'POST',body:JSO
 function logout(){S='';try{sessionStorage.sid=''}catch(e){}clearInterval(T);$('#app').hidden=true;$('#login').hidden=false}
 function theme(){const d=document.documentElement.dataset.t=='dark'?'light':'dark';document.documentElement.dataset.t=d;try{localStorage.t=d}catch(e){}}
 try{document.documentElement.dataset.t=localStorage.t||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light')}catch(e){}
-const PV='1.6';
+const PV='1.9';
 async function vchk(){let r;try{r=await api('ver')}catch(e){return}if(r&&r.v&&r.v!==PV&&location.search!=='?v='+r.v)location.replace(location.pathname+'?v='+r.v)}
 function start(){$('#login').hidden=true;$('#app').hidden=false;let sp='home';try{sp=sessionStorage.pg||'home'}catch(e){}go(NAV.some(n=>n[0]==sp)?sp:'home');vchk()}
 function go(p){PG=p;document.documentElement.dataset.pg=p;document.querySelectorAll('.nv').forEach(b=>b.classList.toggle('on',b.dataset.p==p));clearInterval(T);const m=NAV.find(n=>n[0]==p);$('#v').innerHTML=`<h1>${m[1]}</h1><div id=pg></div>`;scrollTo(0,0);try{sessionStorage.pg=p}catch(e){}R[p]()}
@@ -151,13 +151,17 @@ let HS;async function ipFill(s){HS=s;const k=ipk(s);CK=k;if(IPI.l||(IPI.k==k&&Da
  const ir=s.en&&s.tun&&cc=='IR';   // tunnel is up but the exit still looks Iranian: it is probably not settled yet, so look again in a few seconds (max 8 times)
  IPI.cc=cc;IPI.ip=ip;IPI.k=k;IPI.t=ip?Date.now():Date.now()-45000;if(ir&&(IPI.n=(IPI.n||0)+1)<=60)IPI.t=Date.now()-55000;else if(!ir)IPI.n=0;
  const e=$('#ipl');if(e&&PG=='home')e.innerHTML=ipText()}
+// v1.9: fresh pings for the 3 home chips (the collector only measures once a minute): a light 'lping' request every ~3 s while the home page is open
+let LP=null,LPb=0;
+const chipsH=s=>{const m=LP&&Date.now()-LP.t<20000?LP:s,tn=!!s.tun&&!irNow(s);return `<div class=chips>${chip('نت داخلی',m.nm,m.nl)}${chip('روتر',m.gm,m.gl)}${(c=>chip('نت بین‌الملل',m.em,c?100:m.el,'',c))(!s.en||!s.pw||!tn)}</div>`};
+function lpGo(){if(LPb||PG!='home')return;if(LP&&Date.now()-LP.t<2500)return;LPb=1;api('lping').then(r=>{if(!r||r.err)return;LP={nm:r.nm,nl:r.nl,gm:r.gm,gl:r.gl,em:r.em,el:r.el,t:Date.now()};const e=document.querySelector('.chips');if(PG=='home'&&HS&&e)e.outerHTML=chipsH(HS)}).catch(()=>{}).then(()=>{LPb=0})}
 // ---------- Home
 R.home=async()=>{
- const draw=async()=>{const s=await api('status'),now=Date.now();let dl=0,ul=0;if(prev&&s.rx>=prev.rx){const dt=(now-prev.t)/1000;dl=(s.rx-prev.rx)/dt;ul=(s.tx-prev.tx)/dt}prev={rx:s.rx,tx:s.tx,t:now};HS=s;const tn=!!s.tun&&!irNow(s),cg=!!(s.en&&(!s.pw||!tn||s.ksn));if(cg!=!!window.FASTP){window.FASTP=cg;poll(draw,cg?2000:6000)}
+ const draw=async()=>{const s=await api('status'),now=Date.now();let dl=0,ul=0;if(prev&&s.rx>=prev.rx&&s.tx>=prev.tx){const dt=(s.ts>0&&prev.ts>0)?(s.ts-prev.ts):(now-prev.t)/1000;if(dt>0.2){dl=(s.rx-prev.rx)/dt;ul=(s.tx-prev.tx)/dt}}prev={rx:s.rx,tx:s.tx,t:now,ts:s.ts};lpGo();HS=s;const tn=!!s.tun&&!irNow(s),cg=!!(s.en&&(!s.pw||!tn||s.ksn));window.FASTP=cg;
  const run=s.en&&s.pw,k=run?(s.ksn?'o':tn?'g':'o'):s.en?'o':'',ru=Math.round((s.memt-s.mema)/1024),rt=Math.round(s.memt/1024),rp=Math.round(100*(1-s.mema/s.memt)),fp=s.ft?Math.round(100*s.fu/s.ft):0,cl=s.cpu!=null?Math.max(0,Math.min(100,s.cpu)):Math.min(100,Math.round(100*s.load/s.cores));
  $('#pg').innerHTML=`<div class=card><div class=hero><div class="sh ${k}" onclick="quickT(${s.en?0:1})" title="روشن / خاموش کردن فیلترشکن">${shd()}</div><div><h2>${!s.en?'فیلترشکن خاموش است':!s.pw?'فیلترشکن روشن است':s.ksn?'اتصال قطع است؛ کلید اضطراری فعال شد':tn?'اینترنت بین‌الملل متصل است':'در حال اتصال…'}</h2><p id=ipl>${(CK=ipk(s),ipText())}</p></div>
  <div class=spd><div>${ic('down')}<b>${spd(dl)}</b>دانلود</div><div>${ic('up')}<b>${spd(ul)}</b>آپلود</div></div></div>
- <div class=chips>${chip('نت داخلی',s.nm,s.nl)}${chip('روتر',s.gm,s.gl)}${(c=>chip('نت بین‌الملل',s.em,c?100:s.el,'',c))(!s.en||!s.pw||!tn)}</div></div>
+ ${chipsH(s)}</div>
  <div class=grid><div class=tile><small>${ic('shield')} فیلترشکن</small><b>${s.en?'روشن':'خاموش'}</b></div>
  <div class=tile><small>${ic('dev')} دستگاه متصل</small><b>${fa(s.dev)}</b></div>
  <div class=tile><small>${ic('cpu')} بار پردازنده</small><b>${fa(cl)}٪</b><div class=bar><i style="width:${cl}%"></i></div></div>
@@ -169,7 +173,7 @@ R.home=async()=>{
  <button onclick="go('net');setTimeout(()=>netTab('speed'),50)">${ic('spd')}تست سرعت</button>
  <button onclick=clrCache()>${ic('trash')}پاک‌کردن کش رم</button><button onclick="go('dev')">${ic('dev')}دستگاه‌ها</button>
  <button onclick=diag()>${ic('pulse')}عیب‌یابی</button><button onclick=restartPw()>${ic('refresh')}راه‌اندازی مجدد</button></div><div id=dg></div>`)}`;ipFill(s)};
- window.FASTP=0;await draw();poll(draw,window.FASTP?2000:6000)};
+ window.FASTP=0;prev=null;await draw();poll(draw,2000)};
 const quickT=async v=>{const e=document.querySelector('.hero .sh'),h=document.querySelector('.hero h2');if(e)e.className='sh '+(v?'o':'');if(h)h.textContent=v?'فیلترشکن روشن است':'فیلترشکن خاموش است';const r=await api('toggle',{v});if(r.err)toast('کانفیگی انتخاب نشده یا کانفیگ معتبر نیست؛ اول از «کانفیگ‌ها» یکی را انتخاب کنید');else toast(v?'فیلترشکن روشن شد':'فیلترشکن خاموش شد');setTimeout(()=>{if(PG=='home')R.home()},r.err?100:1500)};
 const restartPw=async()=>{const r=await api('restartpw');toast(r.err?'کانفیگی انتخاب نشده یا کانفیگ معتبر نیست؛ اول از «کانفیگ‌ها» یکی را انتخاب کنید':'در حال راه‌اندازی مجدد…')};
 const DG={modem:'ارتباط با روتر',dns:'پاسخگویی DNS',nat:'نت داخلی',ext:'نت بین‌الملل',tunnel:'تونل',time:'ساعت روتر'};
