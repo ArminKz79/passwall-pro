@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro API (v1.85) - no daemon, one short-lived shell per request (low RAM)
+# Passwall Pro API (v1.88) - no daemon, one short-lived shell per request (low RAM)
 echo "Content-Type: application/json"; echo
 D=/tmp/wp; mkdir -p $D
 q(){ echo "$QUERY_STRING"|tr '&' '\n'|sed -n "s/^$1=//p"|head -n1|sed 's/+/ /g;s/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g'|while IFS= read -r x;do printf '%b' "$x";done; }
@@ -230,7 +230,7 @@ subupd)
     case "$(uci -q get passwall.$id.url)" in http://*|https://*) ids=$id;; esac
   else
     for i in $(uci -q show passwall|sed -n 's/^passwall\.\([^.=]*\)=subscribe_list$/\1/p'); do
-      case "$(uci -q get passwall.$i.url)" in */passwallpro/l-*) ;; http://*|https://*) ids="$ids $i";; esac
+      case "$(uci -q get passwall.$i.url)" in */passwallpro/l-*|*/passwallpro/j-*) ;; http://*|https://*) ids="$ids $i";; esac
     done
   fi
   [ -n "$ids" ] || { echo '{"err":"none"}';exit; }
@@ -257,7 +257,7 @@ subinfo)
 nping)
   id=$(q id); case "$id" in ""|*[!0-9a-zA-Z_]*) echo '{"ms":-1,"tcp":-1,"w":"bad"}';exit;; esac
   [ "$(uci -q get passwall.$id)" = nodes ] || { echo '{"ms":-1,"tcp":-1,"w":"bad"}';exit; }
-  # v1.85: the same as the "Ping" column in Passwall: an ICMP ping from the router to the config's server address (the URL test is not used any more)
+  # v1.88: the same as the "Ping" column in Passwall: an ICMP ping from the router to the config's server address (the URL test is not used any more)
   ad=$(uci -q get passwall.$id.address); case "$ad" in ""|*[!0-9a-zA-Z.:_-]*) ad=;; esac
   ms=-1; why=noaddr
   if [ -n "$ad" ]; then
@@ -295,8 +295,19 @@ setnode)
   [ "$(uci -q get $G.node)" = "$id" ] || { echo '{"err":"set"}';exit; }
   # filter on: switch off, then on again so it connects to the new node (kill switch stays armed in between)
   [ "$(uci -q get $G.enabled)" = 1 ] && { ksarm; rm -f $D/tun_since; bgs '/usr/bin/wp-pw cycle; sleep 25; /usr/bin/wp-collect'; }; ok;;
+jsubs)
+  printf '{"l":['; x=; while read -r i u; do [ "$(uci -q get passwall.$i)" = subscribe_list ] && case "$u" in *[!A-Za-z0-9+/=]*|"") ;; *) printf '%s{"id":"%s","u":"%s"}' "$x" "$i" "$u"; x=,;; esac; done </etc/passwallpro-jsub 2>/dev/null; echo ']}';;
+subfetch)
+  # fetch a subscription URL (from the panel) and return it only if it is JSON (Xray config list); anything else: {"nj":1} and the router's normal subscription update is used
+  u=$(head -c 1000|tr -d '\r\n '); case "$u" in http://*|https://*) ;; *) echo '{"nj":1}';exit;; esac
+  case "$u" in *[!A-Za-z0-9._~:/?#@!$\&\'\(\)*+,\;=%-]*) echo '{"nj":1}';exit;; esac
+  [ "$(memav)" -lt 12000 ] && { echo '{"nj":1}';exit; }
+  timeout 20 wget -q -T15 -O $D/sf.txt "$u" 2>/dev/null || timeout 20 wget -q -T15 --no-check-certificate -O $D/sf.txt "$u" 2>/dev/null
+  f=$(head -c 200 $D/sf.txt 2>/dev/null|tr -d ' \t\r\n'|head -c 1)
+  case "$f" in "["|"{") if [ "$(wc -c <$D/sf.txt)" -le 120000 ]; then cat $D/sf.txt; else echo '{"nj":1}'; fi;; *) echo '{"nj":1}';; esac
+  rm -f $D/sf.txt;;
 import)
-  body=$(head -c "${CONTENT_LENGTH:-0}" | head -c 30000)
+  body=$(head -c "${CONTENT_LENGTH:-0}" | head -c 90000)
   subguard || exit
   IP=$(uci get network.lan.ipaddr); IP=${IP%%/*}
   # previous nodes are kept: every import adds a new subscription entry (same URL again = that entry is refreshed in place) and only the new/refreshed entries are updated
@@ -322,6 +333,19 @@ import)
     if [ -n "$lk" ]; then uci set passwall.$lk.url="http://$IP/passwallpro/l-$LT.txt"; ids="$ids $lk"; else add Default "http://$IP/passwallpro/l-$LT.txt"; fi
   fi
   mgsubs
+  # each JSON subscription becomes its own new tab (Sub N): its configs were converted by the panel into links, served once as a temporary subscription file
+  LT=$(uci -q get $P.lt); case "$LT" in ""|*[!0-9a-f]*) LT=$(tr -dc 'a-f0-9' </dev/urandom|head -c 24); uci set $P=main; uci set $P.lt=$LT; uci commit passwallpro;; esac
+  rm -f $D/jn.list; jn=0; printf '%s' "$body"|tr -d '\r'|sed -n 's/^#pwj //p'|head -n 10|while read -r jl ju; do
+    case "$jl$ju" in *[!A-Za-z0-9+/=]*|"") continue;; esac
+    jn=$((jn+1)); printf '%s' "$jl"|base64 -d 2>/dev/null|grep -E '^(vless|vmess|trojan|ss|hysteria2|tuic)://'|base64|tr -d '\n' >/www/passwallpro/j-$LT-$jn.txt
+    [ -s /www/passwallpro/j-$LT-$jn.txt ] && echo "$jn $ju" >>$D/jn.list
+  done
+  # the same JSON link again = that tab is refreshed in place (the original link is remembered in /etc/passwallpro-jsub)
+  while read -r jn ju; do
+    ex=; [ -n "$ju" ] && ex=$(awk -v u="$ju" '$2==u{print $1}' /etc/passwallpro-jsub 2>/dev/null|while read -r i; do [ "$(uci -q get passwall.$i)" = subscribe_list ] && { echo $i; break; }; done)
+    if [ -n "$ex" ]; then uci set passwall.$ex.url="http://$IP/passwallpro/j-$LT-$jn.txt"; ids="$ids $ex"
+    else add "Sub$(nextsub)" "http://$IP/passwallpro/j-$LT-$jn.txt"; [ -n "$ju" ] && { echo "$s $ju"; cat /etc/passwallpro-jsub 2>/dev/null; }|head -n 50 >/etc/passwallpro-jsub.n && mv /etc/passwallpro-jsub.n /etc/passwallpro-jsub; fi
+  done <$D/jn.list 2>/dev/null; rm -f $D/jn.list
   n=0; for u in $(printf '%s' "$body"|tr -d '\r'|grep -E '^https?://'); do n=$((n+1))
     ex=$(uci -q show passwall|awk -v t=".url='$u'" 'index($0,t)&&/^passwall\.[^.=]+\.url=/{split($0,a,/[.=]/);print a[2];exit}')
     if [ -n "$ex" ]; then ids="$ids $ex"; else add "Sub$(nextsub)" "$u"; fi; done
@@ -329,7 +353,7 @@ import)
   # the temporary subscription link is deleted as soon as the nodes are fetched (nothing stays readable on the LAN)
   N0=$(uci -q show passwall|grep -c '=nodes$')
   # update only the new entries; if that adds no node at all (older Passwall may not take an entry id), fall back to updating everything
-  bgs "for i in $ids; do lua /usr/share/passwall/subscribe.lua start \$i manual; done; [ \$(uci -q show passwall|grep -c '=nodes\$') = $N0 ] && lua /usr/share/passwall/subscribe.lua start all manual; rm -f /www/passwallpro/l-*.txt $D/links $D/sub.txt; QUERY_STRING='a=heal&sid=$SID' /www/cgi-bin/passwallpro-api >/dev/null"; ok;;
+  bgs "for i in $ids; do lua /usr/share/passwall/subscribe.lua start \$i manual; done; [ \$(uci -q show passwall|grep -c '=nodes\$') = $N0 ] && lua /usr/share/passwall/subscribe.lua start all manual; rm -f /www/passwallpro/l-*.txt /www/passwallpro/j-*.txt $D/links $D/sub.txt; QUERY_STRING='a=heal&sid=$SID' /www/cgi-bin/passwallpro-api >/dev/null"; ok;;
 devices)
   BL=" $([ -f /etc/passwallpro-blocked ] && tr -d ':' </etc/passwallpro-blocked|tr 'A-F' 'a-f'|tr '\n' ' ')"
   WF=" $(for i in $(iw dev 2>/dev/null|awk '/Interface/{print $2}'); do iw dev $i station dump 2>/dev/null|awk '/^Station/{gsub(":","",$2);print $2}'; done|tr '\n' ' ')"
