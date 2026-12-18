@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro API (v1.96) - no daemon, one short-lived shell per request (low RAM)
+# Passwall Pro API (v1.97) - no daemon, one short-lived shell per request (low RAM)
 echo "Content-Type: application/json"; echo
 D=/tmp/wp; mkdir -p $D
 q(){ echo "$QUERY_STRING"|tr '&' '\n'|sed -n "s/^$1=//p"|head -n1|sed 's/+/ /g;s/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g'|while IFS= read -r x;do printf '%b' "$x";done; }
@@ -270,7 +270,7 @@ subinfo)
 nping)
   id=$(q id); case "$id" in ""|*[!0-9a-zA-Z_]*) echo '{"ms":-1,"tcp":-1,"w":"bad"}';exit;; esac
   [ "$(uci -q get passwall.$id)" = nodes ] || { echo '{"ms":-1,"tcp":-1,"w":"bad"}';exit; }
-  # v1.96: the same as the "Ping" column in Passwall: an ICMP ping from the router to the config's server address (the URL test is not used any more)
+  # v1.97: the same as the "Ping" column in Passwall: an ICMP ping from the router to the config's server address (the URL test is not used any more)
   ad=$(uci -q get passwall.$id.address); case "$ad" in ""|*[!0-9a-zA-Z.:_-]*) ad=;; esac
   ms=-1; why=noaddr
   if [ -n "$ad" ]; then
