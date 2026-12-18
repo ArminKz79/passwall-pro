@@ -10,16 +10,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Extract and commit
+        env:
+          ACTOR: ${{ github.actor }}
+          ACTOR_ID: ${{ github.actor_id }}
         run: |
           ls Passwall_Pro_v*.zip >/dev/null 2>&1 || exit 0
+          VER=""
           for z in Passwall_Pro_v*.zip; do
+            VER=$(echo "$z" | sed -n 's/^Passwall_Pro_\(v[0-9.]*[0-9]\).*\.zip$/\1/p')
             rm -rf /tmp/up && mkdir /tmp/up
             unzip -q -o "$z" -d /tmp/up
             rsync -a /tmp/up/passwallpro-repo/ ./
             rm -f "$z"
           done
-          git config user.name "github-actions"
-          git config user.email "actions@github.com"
+          git config user.name "$ACTOR"
+          git config user.email "${ACTOR_ID}+${ACTOR}@users.noreply.github.com"
           git add -A
-          git commit -m "Update from zip" || exit 0
+          git commit -m "Update ${VER:-from zip}" || exit 0
           git push
