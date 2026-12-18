@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro API (v1.3) - no daemon, one short-lived shell per request (low RAM)
+# Passwall Pro API (v1.4) - no daemon, one short-lived shell per request (low RAM)
 echo "Content-Type: application/json"; echo
 D=/tmp/wp; mkdir -p $D
 q(){ echo "$QUERY_STRING"|tr '&' '\n'|sed -n "s/^$1=//p"|head -n1|sed 's/+/ /g;s/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g'|while IFS= read -r x;do printf '%b' "$x";done; }
@@ -102,6 +102,8 @@ subid(){ i=$(q id); r=$(q r); case "$i" in ""|*[!]0-9a-zA-Z_@[]*) i=;; esac
   [ -n "$i" ] && [ "$(uci -q get passwall.$i)" = subscribe_list ] && { echo "$i"; return 0; }
   case "$r" in ""|*[!0-9a-zA-Z_\ -]*) return 1;; esac
   for i in $(uci -q show passwall|sed -n "s/^passwall\.\([^.=]*\)\.remark='$r'$/\1/p"); do [ "$(uci -q get passwall.$i)" = subscribe_list ] && { echo "$i"; return 0; }; done; return 1; }
+# jmap id: original (JSON) link of a JSON tab. It is kept ON the subscription entry itself (option wp_ju), so it survives a rename of the entry; the old list file /etc/passwallpro-jsub is the fallback
+jmap(){ x=$(uci -q get passwall.$1.wp_ju); [ -n "$x" ] || x=$(awk -v i="$1" '$1==i{print $2;exit}' /etc/passwallpro-jsub 2>/dev/null); printf '%s' "$x"|base64 -d 2>/dev/null; }
 # the entry for links / pasted configs is called "Default" (older versions: "Passwall Pro Links"); rename it together with the configs inside it
 mglinks(){ sh_=$(uci -q show passwall); case "$sh_" in *"='Passwall Pro Links'"*) ;; *) return 0;; esac
   for n in $(printf '%s\n' "$sh_"|sed -n "s/^passwall\.\([^.=]*\)\.group='Passwall Pro Links'$/\1/p"); do uci set passwall.$n.group=Default; done
@@ -235,18 +237,19 @@ subupd)
   fi
   [ -n "$ids" ] || { echo '{"err":"none"}';exit; }
   subguard || exit
-  for i in $ids; do rm -f $D/si-$i; done
+  for i in $ids; do rm -f $D/si-$(printf "%s" "$i"|tr -c A-Za-z0-9_ _); done
   bgs "for i in $ids; do lua /usr/share/passwall/subscribe.lua start \$i manual; done; QUERY_STRING='a=heal&sid=$SID' /www/cgi-bin/passwallpro-api >/dev/null"; ok;;
 subinfo)
   # traffic / expiry of a subscription, read from the "Subscription-Userinfo" and "Profile-Title" headers of the subscription link (the same data Happ shows)
-  id=$(q id); case "$id" in ""|*[!0-9a-zA-Z_]*) echo '{"w":"bad"}';exit;; esac
-  [ "$(uci -q get passwall.$id)" = subscribe_list ] || { echo '{"w":"bad"}';exit; }
+  # the entry is found by its id (also an unnamed "@subscribe_list[N]") or, if that went stale, by its name
+  id=$(subid) || { echo '{"w":"bad","d":"id"}';exit; }
+  cid=$(printf '%s' "$id"|tr -c 'A-Za-z0-9_' _)
   u=$(uci -q get passwall.$id.url)
-  case "$u" in http://*|https://*) ;; *) echo '{"w":"bad"}';exit;; esac
-  case "$u" in */passwallpro/l-*) echo '{"w":"bad"}';exit;; esac
+  case "$u" in http://*|https://*) ;; *) echo '{"w":"bad","d":"url"}';exit;; esac
+  case "$u" in */passwallpro/l-*) echo '{"w":"bad","d":"list"}';exit;; esac
   # JSON subscription tabs are served from a temporary file: the info comes from the original link
-  case "$u" in */passwallpro/j-*) ju=$(awk -v i="$id" '$1==i{print $2}' /etc/passwallpro-jsub 2>/dev/null|head -n1|base64 -d 2>/dev/null); case "$ju" in http://*|https://*) u=$ju; isj=1;; *) echo '{"w":"nomap"}';exit;; esac;; esac
-  C=$D/si-$id
+  case "$u" in */passwallpro/j-*) ju=$(jmap "$id"); case "$ju" in http://*|https://*) u=$ju; isj=1;; *) echo '{"w":"nomap"}';exit;; esac;; esac
+  C=$D/si-$cid
   # a good answer is cached 30 min, an empty one (failed / no header) only 3 min so a temporary failure does not hide the box for long
   if [ -s $C ]; then if grep -q '"t"' $C; then [ -n "$(find $C -mmin -30 2>/dev/null)" ] && { cat $C; exit; }; else [ -n "$(find $C -mmin -3 2>/dev/null)" ] && { cat $C; exit; }; fi; fi
   # 1) direct, 2) through the VPN's local SOCKS port (many subscription hosts are only reachable through the tunnel), 3) wget if curl is missing
@@ -327,13 +330,12 @@ setnode)
   # filter on: switch off, then on again so it connects to the new node (kill switch stays armed in between)
   [ "$(uci -q get $G.enabled)" = 1 ] && { ksarm; rm -f $D/tun_since; bgs '/usr/bin/wp-pw cycle; sleep 25; /usr/bin/wp-collect'; }; ok;;
 suburl)
-  id=$(q id); case "$id" in ""|*[!0-9a-zA-Z_]*) echo '{}';exit;; esac
-  [ "$(uci -q get passwall.$id)" = subscribe_list ] || { echo '{}';exit; }
+  id=$(subid) || { echo '{}';exit; }
   u=$(uci -q get passwall.$id.url)
-  case "$u" in */passwallpro/j-*) u=$(awk -v i="$id" '$1==i{print $2}' /etc/passwallpro-jsub 2>/dev/null|head -n1|base64 -d 2>/dev/null);; */passwallpro/l-*) u=;; esac
+  case "$u" in */passwallpro/j-*) u=$(jmap "$id");; */passwallpro/l-*) u=;; esac
   printf '{"u":"%s"}\n' "$(printf '%s' "$u"|esc)";;
 jsubs)
-  printf '{"l":['; x=; while read -r i u; do [ "$(uci -q get passwall.$i)" = subscribe_list ] && case "$u" in *[!A-Za-z0-9+/=]*|"") ;; *) printf '%s{"id":"%s","u":"%s"}' "$x" "$i" "$u"; x=,;; esac; done </etc/passwallpro-jsub 2>/dev/null; echo ']}';;
+  printf '{"l":['; x=; for i in $(uci -q show passwall|sed -n "s/^passwall\.\([^.=]*\)=subscribe_list$/\1/p"); do u=$(uci -q get passwall.$i.wp_ju); [ -n "$u" ] || u=$(awk -v i="$i" '$1==i{print $2;exit}' /etc/passwallpro-jsub 2>/dev/null); case "$u" in *[!A-Za-z0-9+/=]*|"") ;; *) printf '%s{"id":"%s","u":"%s"}' "$x" "$i" "$u"; x=,;; esac; done; echo ']}';;
 subfetch)
   # fetch a subscription URL (from the panel) and return it only if it is JSON (Xray config list); anything else: {"nj":1} and the router's normal subscription update is used
   u=$(head -c 1000|tr -d '\r\n '); case "$u" in http://*|https://*) ;; *) echo '{"nj":1}';exit;; esac
@@ -379,15 +381,16 @@ import)
   done
   # the same JSON link again = that tab is refreshed in place (the original link is remembered in /etc/passwallpro-jsub)
   while read -r jn ju; do
-    ex=; [ -n "$ju" ] && ex=$(awk -v u="$ju" '$2==u{print $1}' /etc/passwallpro-jsub 2>/dev/null|while read -r i; do [ "$(uci -q get passwall.$i)" = subscribe_list ] && { echo $i; break; }; done)
-    if [ -n "$ex" ]; then uci set passwall.$ex.url="http://$IP/passwallpro/j-$LT-$jn.txt"; ids="$ids $ex"
-    else add "Sub$(nextsub)" "http://$IP/passwallpro/j-$LT-$jn.txt"; [ -n "$ju" ] && { echo "$s $ju"; cat /etc/passwallpro-jsub 2>/dev/null; }|head -n 50 >/etc/passwallpro-jsub.n && mv /etc/passwallpro-jsub.n /etc/passwallpro-jsub; fi
+    ex=; [ -n "$ju" ] && ex=$(uci -q show passwall|awk -v t=".wp_ju='$ju'" 'index($0,t)&&/^passwall\.[^.=]+\.wp_ju=/{split($0,a,/[.=]/);print a[2];exit}')
+    [ -n "$ex" ] || { [ -n "$ju" ] && ex=$(awk -v u="$ju" '$2==u{print $1}' /etc/passwallpro-jsub 2>/dev/null|while read -r i; do [ "$(uci -q get passwall.$i)" = subscribe_list ] && { echo $i; break; }; done); }
+    if [ -n "$ex" ]; then uci set passwall.$ex.url="http://$IP/passwallpro/j-$LT-$jn.txt"; [ -n "$ju" ] && uci set passwall.$ex.wp_ju="$ju"; ids="$ids $ex"
+    else add "Sub$(nextsub)" "http://$IP/passwallpro/j-$LT-$jn.txt"; [ -n "$ju" ] && { uci set passwall.$s.wp_ju="$ju"; { echo "$s $ju"; cat /etc/passwallpro-jsub 2>/dev/null; }|head -n 50 >/etc/passwallpro-jsub.n && mv /etc/passwallpro-jsub.n /etc/passwallpro-jsub; }; fi
   done <$D/jn.list 2>/dev/null; rm -f $D/jn.list
   n=0; for u in $(printf '%s' "$body"|tr -d '\r'|grep -E '^https?://'); do n=$((n+1))
     ex=$(uci -q show passwall|awk -v t=".url='$u'" 'index($0,t)&&/^passwall\.[^.=]+\.url=/{split($0,a,/[.=]/);print a[2];exit}')
     if [ -n "$ex" ]; then ids="$ids $ex"; else add "Sub$(nextsub)" "$u"; fi; done
   uci commit passwall
-  for i in $ids; do rm -f $D/si-$i; done
+  for i in $ids; do rm -f $D/si-$(printf '%s' "$i"|tr -c 'A-Za-z0-9_' _); done
   # the temporary subscription link is deleted as soon as the nodes are fetched (nothing stays readable on the LAN)
   N0=$(uci -q show passwall|grep -c '=nodes$')
   # update only the new entries; if that adds no node at all (older Passwall may not take an entry id), fall back to updating everything
