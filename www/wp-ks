@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro kill switch + device blocking (v2.20). Own nft tables (survive firewall/passwall reloads, nothing written to flash).
+# Passwall Pro kill switch + device blocking (v2.21). Own nft tables (survive firewall/passwall reloads, nothing written to flash).
 # Kill switch (table wpks): while armed, LAN and guest -> outside forwarding is dropped (IPv4+IPv6). The router itself,
 #   the panel, DNS and the Passwall transparent proxy (redirected to the router) keep working.
 # Blocking (table wpblk): devices listed in /etc/passwallpro-blocked lose their internet (and any traffic to other devices): it is dropped at the very first hook,
@@ -50,7 +50,7 @@ table inet $T {
   }
 }
 NFT
-  [ -f $D/ks_on ] && flushct
+  [ -f $D/ks_on ] && { flushct >/dev/null 2>&1 </dev/null & }   # v2.21: in the background, arming itself is instant
   v6guard; return 0; }
 disarm(){
   if [ "$1" != force ] && ksreq && { pwbusy || ! tunup; }; then return 1; fi   # v2.20: guarded
@@ -102,7 +102,7 @@ case "$1" in
     v6guard
     if ksreq && [ "$(uci -q get $G.enabled)" = 1 ] && ! tunup; then rm -f $D/tun_ok; arm; fi;;
   hotplug) command -v nft >/dev/null 2>&1 || exit 0
-    if ksreq && [ "$(uci -q get $G.enabled)" = 1 ]; then rm -f $D/tun_ok; arm; ( sleep 25; /usr/bin/wp-collect ) >/dev/null 2>&1 </dev/null & fi;;
+    if ksreq && [ "$(uci -q get $G.enabled)" = 1 ]; then rm -f $D/tun_ok; arm; ( sleep 8; /usr/bin/wp-collect; sleep 12; /usr/bin/wp-collect ) >/dev/null 2>&1 </dev/null & fi;;   # v2.21: first check after 8 s (was 25 s)
   off) uci set passwallpro.main=main; uci set passwallpro.main.ks=0; uci commit passwallpro; disarm force; echo "Kill switch is OFF (re-enable it from the panel: Filter -> Protection).";;   # emergency: disarm AND stop the collector from re-arming
   blk) command -v nft >/dev/null 2>&1 && blk;;
   unblk) nft delete table inet wpblk >/dev/null 2>&1;;
