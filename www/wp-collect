@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro collector (v2.13) - run by cron every minute (no daemon). State lives in /tmp/wp (a few KB).
+# Passwall Pro collector (v2.17) - run by cron every minute (no daemon). State lives in /tmp/wp (a few KB).
 D=/tmp/wp; mkdir -p $D
 # single instance: a run that is still busy (e.g. restarting passwall) blocks the next cron run
 L=$D/lock
@@ -24,10 +24,22 @@ mi=$(date +%M); mi=${mi#0}; [ $(( ${mi:-0} % 5 )) = 0 ] && { echo "$(date +%s) $
 # so the tunnel is not judged (no failure counting, no restart). Restarting a router that is already overloaded only makes it worse.
 busy(){
   [ -d $D/pwlock ] && kill -0 "$(cat $D/pwlock/pid 2>/dev/null)" 2>/dev/null && return 0
+  [ -f $D/subg ] && [ -z "$(find $D/subg -mmin +5 2>/dev/null)" ] && return 0   # v2.17: a subscription update is running (Passwall restarts itself inside it): the state is left exactly as it is
   [ "$(sed -n 's/^st=//p' $D/speed 2>/dev/null)" = run ] && [ -n "$(find $D/speed -mmin -3 2>/dev/null)" ] && return 0
   read -r l1 _ </proc/loadavg; l1=${l1%%.*}; cr=$(grep -c ^processor /proc/cpuinfo); [ "${cr:-1}" -ge 1 ] 2>/dev/null || cr=1
   [ "${l1:-0}" -ge $((cr*4)) ] 2>/dev/null && return 0
   return 1; }
+# v2.17 self-heal: the Iran bypass list must be the list Passwall really uses (/usr/share/passwall/rules/direct_*). If something put Passwall's own
+# default (Chinese) list back, the Iranian sites went through the tunnel (403 / NXDOMAIN). Re-applied here (at most once per 30 min, never while busy).
+IRD=/usr/share/passwallpro; RU=/usr/share/passwall/rules; CUF=/etc/passwallpro-custom
+if [ "$(uci -q get $P.ir)" != 0 ] && [ -s $IRD/iran_host ] && [ -s $IRD/iran_ip ] && [ -d $RU ] && ! busy && [ -z "$(find $D/irfix -mmin -30 2>/dev/null)" ]; then
+  if [ "$(head -n1 $IRD/iran_host)" != "$(head -n1 $RU/direct_host 2>/dev/null)" ] || [ "$(head -n1 $IRD/iran_ip)" != "$(head -n1 $RU/direct_ip 2>/dev/null)" ]; then
+    touch $D/irfix
+    for t in ip host; do { cat $IRD/iran_$t; cat $CUF.$t 2>/dev/null; } >$RU/direct_$t.new && mv $RU/direct_$t.new $RU/direct_$t; done
+    logger -t passwallpro "Iran bypass list was not active in Passwall: applied again"
+    /usr/bin/wp-pw restart auto
+  fi
+fi
 # usable Xray nodes in ONE pass over the config (the old loop started 3 uci processes per node, every minute while hunting)
 swids(){ uci -q show passwall|awk -v q="'" '
   function uv(v){if(substr(v,1,1)==q)v=substr(v,2,length(v)-2);return v}
@@ -79,6 +91,6 @@ elif [ "$(uci -q get $G.enabled)" = 1 ]; then
 else rm -f $D/tun_ok $D/tun_since; fi
 # kill switch (default ON): armed at boot and whenever the tunnel is down, released only once the tunnel is verified
 if [ "$(uci -q get $P.ks)" != 0 ] && [ "$(uci -q get $G.enabled)" = 1 ]; then
-  if [ -f $D/tun_ok ]; then /usr/bin/wp-ks disarm
+  if [ -f $D/tun_ok ]; then [ -f $D/subg ] && [ -z "$(find $D/subg -mmin +5 2>/dev/null)" ] || /usr/bin/wp-ks disarm   # v2.17: never released during a subscription update
   elif [ $bad = 1 ]; then /usr/bin/wp-ks arm; fi
 else /usr/bin/wp-ks disarm; fi

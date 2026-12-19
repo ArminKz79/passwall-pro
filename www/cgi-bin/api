@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro API (v2.13) - no daemon, one short-lived shell per request (low RAM)
+# Passwall Pro API (v2.17) - no daemon, one short-lived shell per request (low RAM)
 echo "Content-Type: application/json"; echo
 D=/tmp/wp; mkdir -p $D
 q(){ echo "$QUERY_STRING"|tr '&' '\n'|sed -n "s/^$1=//p"|head -n1|sed 's/+/ /g;s/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g'|while IFS= read -r x;do printf '%b' "$x";done; }
@@ -95,7 +95,7 @@ D=/tmp/wp
 [ "$(uci -q get passwall.@global[0].enabled)" = 1 ] && [ "$(uci -q get passwallpro.main.ks)" != 0 ] || exit 0
 while [ -f $D/subg ]; do
   if ! { pidof xray >/dev/null && nft list table inet passwall >/dev/null 2>&1; }; then rm -f $D/tun_ok; /usr/bin/wp-ks arm; fi
-  sleep 2
+  sleep 0.2 2>/dev/null || sleep 1
 done
 EOS
   cat >$D/subw.sh <<'EOS'
@@ -717,7 +717,17 @@ diag)
 dnsget)
   # Passwall: "Filter Mode" (dns_mode) = udp / tcp (Requery DNS By UDP/TCP), or xray / sing-box with the remote protocol in v2ray_dns_mode
   dm=$(uci -q get $G.dns_mode); case "$dm" in tcp|udp) pr=$dm;; xray|sing-box) pr=$(uci -q get $G.v2ray_dns_mode); case "$pr" in tcp|udp) ;; *) pr=udp;; esac;; *) pr=udp;; esac
-  printf '{"remote":"%s","proto":"%s"}\n' "$(uci -q get $G.remote_dns|esc)" $pr;;
+  dd=; [ -n "$(uci -q get $G.direct_dns_mode)" ] && dd=$(uci -q get $G.direct_dns)
+  printf '{"remote":"%s","proto":"%s","dd":"%s"}\n' "$(uci -q get $G.remote_dns|esc)" $pr "$(echo "$dd"|esc)";;
+ddset)
+  # v2.17: Passwall "Direct DNS" = the DNS used for the Iranian / direct sites. Auto = the first DNS of the modem, which often cannot resolve .ir domains
+  v=$(q v)
+  if [ -z "$v" ]; then uci -q delete $G.direct_dns_mode; uci -q delete $G.direct_dns
+  else
+    echo "$v"|grep -qE '^([0-9]{1,3}\.){3}[0-9]{1,3}$' || { echo '{"err":"bad"}';exit; }
+    uci set $G.direct_dns_mode=udp; uci set $G.direct_dns="$v"
+  fi
+  uci commit passwall; logger -t passwallpro "direct dns: ${v:-auto}"; rst; ok;;
 dnsset)
   p=$(q p); v=$(q v)
   case "$p" in tcp|udp) ;; *) echo '{"err":"bad"}';exit;; esac

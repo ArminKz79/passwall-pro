@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro v2.13 - the ONLY place that restarts / cycles / stops Passwall (API, collector and memory guard all call this).
+# Passwall Pro v2.17 - the ONLY place that restarts / cycles / stops Passwall (API, collector and memory guard all call this).
 #  - one operation at a time (lock). A request that arrives meanwhile is remembered (the latest one wins) and runs right after,
 #    so two restarts never overlap (overlapping restarts = two Xray copies = the RAM spike that kills small routers).
 #  - automatic callers ("auto": watchdog, memory guard) are rate limited: never twice within 90 s,
@@ -29,6 +29,10 @@ if ! mkdir $L 2>/dev/null; then
 fi
 echo $$ >$L/pid; trap 'rm -rf $L' EXIT
 T=; command -v timeout >/dev/null 2>&1 && T="timeout 240"
+# v2.17 kill switch: EVERY restart / cycle, whoever asks for it, arms the kill switch BEFORE Passwall is touched (no window in which the modem's own IP can leave),
+# and it is released here only after the tunnel is verified again (the collector would need up to a minute). stop never arms (the filter is being turned off).
+KS=0; [ "$act" != stop ] && [ "$(uci -q get passwallpro.main.ks)" != 0 ] && [ "$(uci -q get passwall.@global[0].enabled)" = 1 ] && KS=1
+[ $KS = 1 ] && { /usr/bin/wp-ks arm; rm -f $D/tun_ok; }
 run(){ rm -f $D/direct_live   # v1.43: a restart applies every bypass natively, the live-only list starts empty
   case "$1" in
   stop) $T $I stop >/dev/null 2>&1;;
@@ -37,6 +41,18 @@ run(){ rm -f $D/direct_live   # v1.43: a restart applies every bypass natively, 
 esac; }
 run "$act"; n=0
 while [ $n -lt 3 ] && [ -f $D/pw_next ]; do a=$(cat $D/pw_next 2>/dev/null); rm -f $D/pw_next; run "${a:-restart}"; n=$((n+1)); done
+# released only when Passwall + Xray are up and a real request through the tunnel works; otherwise it stays armed (the collector keeps judging); never while a subscription update runs
+if [ $KS = 1 ] && [ ! -f $D/pw_next ]; then n=0
+  while [ $n -lt 30 ]; do
+    [ "$(uci -q get passwall.@global[0].enabled)" = 1 ] || break
+    if pidof xray >/dev/null && nft list table inet passwall >/dev/null 2>&1 && wget -q -T5 -O /dev/null http://connectivitycheck.gstatic.com/generate_204 2>/dev/null; then
+      echo 0 >$D/tfail; echo 0 >$D/xdown; [ -f $D/tun_since ] || date +%s >$D/tun_since; touch $D/tun_ok
+      [ -f $D/subg ] || /usr/bin/wp-ks disarm
+      break
+    fi
+    sleep 2; n=$((n+1))
+  done
+fi
 # a request that slipped in during the last moment: hand it to a fresh run
 rm -rf $L; trap - EXIT
 if [ -f $D/pw_next ]; then a=$(cat $D/pw_next 2>/dev/null); rm -f $D/pw_next; exec "$0" "${a:-restart}"; fi
