@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro collector (v2.21) - run by cron every minute (no daemon). State lives in /tmp/wp (a few KB).
+# Passwall Pro collector (v2.36) - run by cron every minute (no daemon). State lives in /tmp/wp (a few KB).
 D=/tmp/wp; mkdir -p $D
 # single instance: a run that is still busy (e.g. restarting passwall) blocks the next cron run
 L=$D/lock
