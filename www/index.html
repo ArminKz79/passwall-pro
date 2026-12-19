@@ -163,7 +163,7 @@ function theme(){const d=document.documentElement.dataset.t=='dark'?'light':'dar
 if(MQ){const f=()=>applyT();MQ.addEventListener?MQ.addEventListener('change',f):MQ.addListener&&MQ.addListener(f)}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)applyT()});
 applyT();
-const PV='2.7';
+const PV='2.8';
 /* v1.83: the "powered on since" time on the System page counts every second */setInterval(()=>{const e=document.getElementById('upt');if(PG=='sys'&&e&&window.UPB&&!document.hidden)e.innerHTML=dur(window.UPB.v+(Date.now()-window.UPB.t)/1000)},1000);
 /* v1.62: the connection time counts every second on the page itself (the router is asked only every few seconds) */setInterval(()=>{const e=document.getElementById('cu');if(PG=='home'&&e&&window.CUB&&!document.hidden)e.innerHTML=dur(window.CUB.v+(Date.now()-window.CUB.t)/1000)},1000);
 /* v1.60: country flags as small inline SVGs (Windows has no flag emoji, it shows letters like DE) */

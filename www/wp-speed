@@ -1,10 +1,10 @@
 #!/bin/sh
-# Passwall Pro speed test v2.7 (Speedtest.net servers): ping, jitter, download, upload. Run in the background by the panel.
+# Passwall Pro speed test v2.8 (Speedtest.net servers): ping, jitter, download, upload. Run in the background by the panel.
 # Result goes to /tmp/wp/speed as key=value lines. Traffic leaves the router, so with the filter ON it goes through the tunnel.
 D=/tmp/wp; mkdir -p $D; O=$D/speed; T=$D/spt; mkdir -p $T
 W=15   # seconds per phase (download / upload); v2.7: longer, so TCP slow start no longer drags the average down
 MA=$(awk '/^MemAvailable/{print $2}' /proc/meminfo); MA=${MA:-0}
-NDL=3; NUL=2; [ "$MA" -ge 25000 ] && { NDL=4; NUL=3; }; [ "$MA" -ge 40000 ] && { NDL=6; NUL=4; }   # v2.7: more parallel streams (like the Speedtest app) when RAM allows
+NDL=3; NUL=2; [ "$MA" -ge 25000 ] && { NDL=4; NUL=3; }   # parallel streams; v2.8: at most 4 / 3 (6 / 4 in v2.7 may have overloaded the router: WiFi dropped)
 st(){ printf 'st=%s\nphase=%s\nsrv=%s\nping=%s\njit=%s\ndl=%s\nul=%s\n' "$1" "$2" "$SRV" "${PING:-0}" "${JIT:-0}" "${DL:-0}" "${UL:-0}" >$O.n; mv $O.n $O; }
 fail(){ st fail "$1"; rm -rf $T; exit 1; }
 now(){ cut -d' ' -f1 /proc/uptime; }
@@ -88,26 +88,57 @@ while [ $i -lt 10 ]; do
 done
 [ -s $T/p ] || fail ping
 set -- $(awk '{v[NR]=$1; if(NR==1||$1<m)m=$1}END{for(i=2;i<=NR;i++){d=v[i]-v[i-1]; s+=(d<0?-d:d)}; printf "%.1f %.1f",m,(NR>1?s/(NR-1):0)}' $T/p); PING=$1; JIT=$2
-# 4) download: 3 parallel streams for $W seconds, bytes actually received / elapsed time
+# 4) + 5) v2.8: how the speed is calculated (this is what the Speedtest app does, in simple terms)
+# - many parallel streams; every stream asks for ONE piece after the other (pieces grow 64 KB -> 4 MB while the line is fast)
+# - only pieces that were COMPLETELY received / acknowledged by the server are counted (the old upload counted bytes that were only handed to the local proxy's
+#   buffer, which made a 0.8 Mbps line look like 1.7 Mbps)
+# - the speed of a piece = bytes / time of the data phase only (without connection set-up through the tunnel); the first 3 seconds (TCP slow start) are skipped
+# - total = sum of the streams
+NI=; command -v nice >/dev/null 2>&1 && NI="nice -n 10"
+WARM=3; MAXL=3; [ "$MA" -ge 25000 ] && MAXL=4
+lvlsize(){ case $1 in 1) echo 65536;; 2) echo 262144;; 3) echo 1048576;; *) echo 4194304;; esac; }
+strm(){   # $1 = d (download) | u (upload), $2 = stream number, $3 = URL; appends "bytes datatime end" for every completed piece to $T/$1.$2
+  K=$1; N=$2; U=$3; lvl=1; bad=0
+  while awk -v c=$(now) -v e=$end 'BEGIN{exit !(c<e)}'; do
+    sz=$(lvlsize $lvl); rm_=$(awk -v c=$(now) -v e=$end 'BEGIN{r=e-c+4; printf "%d",(r<2?2:r)}')
+    if [ $K = d ]; then
+      o=$($NI curl -s $CK -m $rm_ -r 0-$((sz-1)) -o /dev/null -w '%{size_download} %{http_code} %{time_total} %{time_starttransfer} %{time_pretransfer}' "$U" 2>/dev/null)
+    else
+      o=$($NI curl -s $CK -m $rm_ -o /dev/null -w '%{size_upload} %{http_code} %{time_total} %{time_starttransfer} %{time_pretransfer}' $UH -H 'Expect:' -H 'Content-Type: application/octet-stream' --data-binary @$T/blk$lvl "$U" 2>/dev/null)
+    fi
+    set -- $o; b=${1:-0}; hc=${2:-000}; tt=${3:-0}; ts=${4:-0}; pt=${5:-0}
+    good=0; case $hc in 2*|3*) awk -v b=$b -v s=$sz 'BEGIN{exit !(b>=s*0.95)}' && good=1;; esac
+    if [ $good = 1 ]; then
+      if [ $K = d ]; then dt=$(awk -v a=$tt -v b=$ts 'BEGIN{d=a-b; if(d<0.02)d=0.02; print d}'); else dt=$(awk -v a=$tt -v b=$pt 'BEGIN{d=a-b; if(d<0.02)d=0.02; print d}'); fi
+      echo "$b $dt $(now)" >>$T/$K.$N; bad=0
+      if awk -v t=$tt 'BEGIN{exit !(t<1.5)}'; then [ $lvl -lt $MAXL ] && lvl=$((lvl+1)); elif awk -v t=$tt 'BEGIN{exit !(t>6)}'; then [ $lvl -gt 1 ] && lvl=$((lvl-1)); fi
+    else
+      bad=$((bad+1)); [ $bad -ge 4 ] && break; sleep 1
+    fi
+  done
+}
+# Mbps from the piece files of one direction: per stream = bytes / data time of the pieces finished after the warm-up (all pieces if there are none), then summed
+rate(){ ls $T/$1.* >/dev/null 2>&1 || { echo 0; return; }
+  awk -v lim=$(awk -v a=$a -v w=$WARM 'BEGIN{print a+w}') '{f=FILENAME; B[f]+=$1; D[f]+=$2; if($3>=lim){B2[f]+=$1; D2[f]+=$2}}END{t=0; for(f in B){ if(D2[f]>0) r=B2[f]/D2[f]; else if(D[f]>0) r=B[f]/D[f]; else r=0; t+=r } printf "%.1f",t*8/1e6}' $T/$1.* 2>/dev/null; }
 st run download
-a=$(now); rm -f $T/d.*
-# v2.7: every stream keeps downloading (new request after the previous one ends) until the time is up; before, a stream stopped after one file (25 MB) and a fast
-# line was measured too low because the elapsed time still counted the idle seconds
-end=$(awk -v a=$a -v w=$W 'BEGIN{print a+w}')
-for n in $(seq 1 $NDL); do ( while awk -v c=$(now) -v e=$end 'BEGIN{exit !(c<e)}'; do rm_=$(awk -v c=$(now) -v e=$end 'BEGIN{r=e-c+0.5; if(r<1)r=1; printf "%d",r}'); curl -s $CK -m $rm_ -o /dev/null -w '%{size_download}\n' "$DLU" 2>/dev/null; done >$T/d.$n ) & done; wait
-b=$(now); DL=$(cat $T/d.* 2>/dev/null|awk -v a=$a -v b=$b '{n+=$1}END{s=b-a; printf "%.1f",(s>0?n*8/s/1e6:0)}')
-# 5) upload: 2 parallel streams posting 1 MB blocks for $W seconds (block file lives in RAM, deleted afterwards)
+a=$(now); rm -f $T/d.*; end=$(awk -v a=$a -v w=$W 'BEGIN{print a+w}')
+for n in $(seq 1 $NDL); do ( strm d $n "$DLU" ) & done; wait
+DL=$(rate d)
+# the server does not answer partial requests (Range): plain download of one big file per stream, counted until the time is up (less exact, but always works)
+if ! awk -v d="$DL" 'BEGIN{exit !(d>0)}'; then
+  a=$(now); rm -f $T/d.*
+  for n in $(seq 1 $NDL); do ( curl -s $CK -m $W -o /dev/null -w '%{size_download}\n' "$DLU" >$T/d.$n 2>/dev/null ) & done; wait
+  b=$(now); DL=$(cat $T/d.* 2>/dev/null|awk -v a=$a -v b=$b '{n+=$1}END{s=b-a; printf "%.1f",(s>0?n*8/s/1e6:0)}')
+fi
 st run upload
-head -c 1048576 /dev/urandom >$T/blk 2>/dev/null
-# the upload speed is the number of bytes really sent / time, whatever the server answers (Cloudflare answers differently from Ookla; the data is thrown away either way)
+head -c 65536 /dev/urandom >$T/blk1 2>/dev/null
+cat $T/blk1 $T/blk1 $T/blk1 $T/blk1 >$T/blk2; cat $T/blk2 $T/blk2 $T/blk2 $T/blk2 >$T/blk3; [ $MAXL -ge 4 ] && cat $T/blk3 $T/blk3 $T/blk3 $T/blk3 >$T/blk4
+# Cloudflare answers differently from Ookla; the data is thrown away either way
 UH=; [ $MODE = cf ] && UH='-H Origin:https://speed.cloudflare.com -e https://speed.cloudflare.com/'
-# v1.13 FIX (upload always "—"): a 512 KB block did not finish within the 8 s limit of ONE request on a slow upstream (typical through a tunnel), so curl was
-# stopped with code 000 and the old code threw away every byte of such a request -> 0. Now: smaller blocks, a few seconds more per request, and the bytes that
-# really left the router (size_upload) are counted even when a request is cut off by the time limit.
-upl(){   # $1 = upload URL: 2 parallel streams posting 1 MB blocks for $W seconds
+upl(){   # $1 = upload URL
   a=$(now); rm -f $T/u.*; end=$(awk -v a=$a -v w=$W 'BEGIN{print a+w}')
-  for n in $(seq 1 $NUL); do ( while awk -v c=$(now) -v e=$end 'BEGIN{exit !(c<e)}'; do curl -s $CK -m $((W+4)) -o /dev/null -w '%{size_upload} %{http_code}\n' $UH -H 'Expect:' -H 'Content-Type: application/octet-stream' --data-binary @$T/blk "$1" 2>/dev/null; done >$T/u.$n ) & done; wait
-  b=$(now); UL=$(cat $T/u.* 2>/dev/null|awk -v a=$a -v b=$b '$1+0>0{n+=$1}END{s=b-a; printf "%.1f",(s>0?n*8/s/1e6:0)}')
+  for n in $(seq 1 $NUL); do ( strm u $n "$1" ) & done; wait
+  UL=$(rate u)
 }
 upl "$UPU"
 # nothing got through: try the other service once (Cloudflare <-> the Speedtest.net server)
