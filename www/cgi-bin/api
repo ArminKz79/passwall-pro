@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro API (v1.78) - no daemon, one short-lived shell per request (low RAM)
+# Passwall Pro API (v1.82) - no daemon, one short-lived shell per request (low RAM)
 echo "Content-Type: application/json"; echo
 D=/tmp/wp; mkdir -p $D
 q(){ echo "$QUERY_STRING"|tr '&' '\n'|sed -n "s/^$1=//p"|head -n1|sed 's/+/ /g;s/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g'|while IFS= read -r x;do printf '%b' "$x";done; }
@@ -77,7 +77,7 @@ memav(){ awk '/^MemAvailable/{a=$2}/^MemFree/{f=$2}/^Buffers/{b=$2}/^Cached/{c=$
 # a subscription update (Lua) can need tens of MB: never start one while another runs or when RAM is short
 subguard(){ ps w 2>/dev/null|grep -q '[s]ubscribe\.lua' && { echo '{"err":"busy"}'; return 1; }
   [ "$(memav)" -ge 14000 ] || { echo '{"err":"lowmem"}'; return 1; }; return 0; }
-# v1.78: a subscription update makes Passwall restart ITSELF (inside subscribe.lua, not through wp-pw), and the collector only notices a dead tunnel after 2 failed minutes,
+# v1.82: a subscription update makes Passwall restart ITSELF (inside subscribe.lua, not through wp-pw), and the collector only notices a dead tunnel after 2 failed minutes,
 # so the kill switch stayed released and the Iranian IP leaked. subrun runs the update under a guard: while it runs (and until Passwall + Xray are back up) the kill switch is
 # armed the moment Xray or Passwall's nft table is missing, and it is released again only after the collector has verified the tunnel. Nothing is cut while the tunnel stays up.
 # $1 = the update commands (run in the background); the "heal" step and the tunnel check are added here.
@@ -620,7 +620,8 @@ quality)
   tail -n $n $D/hist 2>/dev/null|awk 'BEGIN{printf "["}{printf "%s[%s,%s,%s,%s,%s]",s,$1,$2,$3,$4,$5;s=","}END{print "]"}';;
 site)
   # "HTTP request latency" like Passwall's own connection test (luci connect_status), ONE service per call, started by a click.
-  k=$(q k); case "$k" in g) u=https://www.google.com/generate_204;; cf) u=https://www.cloudflare.com/;; ig) u=https://www.instagram.com/;; tg) u=https://telegram.org/;; yt) u=https://www.youtube.com/generate_204;; gh) u=https://github.com/;; *) echo '{"err":"bad"}';exit;; esac
+  k=$(q k); case "$k" in g) u=https://www.google.com/generate_204;; cf) u=https://www.cloudflare.com/;; ig) u=https://www.instagram.com/robots.txt; u2=https://www.instagram.com/;;   # v1.82: the home page is a heavy dynamic page (the server needs 300-500 ms just to build the answer); robots.txt is a tiny static answer, the home page stays as the fallback
+   tg) u=https://telegram.org/;; yt) u=https://www.youtube.com/generate_204;; gh) u=https://github.com/;; *) echo '{"err":"bad"}';exit;; esac
   VON=0; [ "$(uci -q get $G.enabled)" = 1 ] && VON=1
   pr(){ case "$1" in 10.*|192.168.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*|127.*|"") return 0;; esac; return 1; }
   # output: http_code time_starttransfer remote_ip time_connect
@@ -649,6 +650,7 @@ site)
   # (a redirect to another host would add a second cold connection to the number).
   ok=0; t1=; t2=; tc=
   for try in 1 2; do
+    [ $try = 2 ] && [ -n "$u2" ] && u=$u2
     o=$(curl -o /dev/null -o /dev/null -I -sk --connect-timeout 3 -m 8 $px -w '%{http_code} %{time_starttransfer} %{remote_ip} %{time_connect}\n' "$u" "$u" 2>/dev/null)
     set -- $(echo "$o"|sed -n 1p); c1=${1:-000}; t1=${2:-0}; ip1=${3:-}; tc=${4:-0}
     set -- $(echo "$o"|sed -n 2p); c2=${1:-000}; t2=${2:-}; ip2=${3:-}
@@ -714,7 +716,7 @@ dnstest)
   echo "{\"ip\":\"$ip\",\"ms\":$(awk -v a=$a -v b=$b 'BEGIN{printf "%d",(b-a)*1000}')}";;
 opt)
   k=$(q k); v=$(bit "$(q v)")
-  [ "$k" = ks ] && [ $v = 1 ] && [ "$(uci -q get $G.udp_proxy_mode)" != proxy ] && { echo '{"err":"udp"}';exit; }   # v1.78: kill switch and direct UDP exclude each other
+  [ "$k" = ks ] && [ $v = 1 ] && [ "$(uci -q get $G.udp_proxy_mode)" != proxy ] && { echo '{"err":"udp"}';exit; }   # v1.82: kill switch and direct UDP exclude each other
   case "$k" in ks|wd|as) uci set $P=main; uci set $P.$k=$v; uci commit passwallpro
     [ $k = ks ] && { if [ $v = 0 ]; then /usr/bin/wp-ks disarm; elif [ ! -f $D/tun_ok ]; then ksarm; fi; };; esac; ok;;
 v6p)
@@ -734,7 +736,7 @@ game)
   up=0; [ -x /etc/init.d/miniupnpd ] && up=1
   printf '{"udp":%s,"upi":%s,"upo":%s}\n' $([ "$(uci -q get $G.udp_proxy_mode)" = proxy ] && echo 1 || echo 0) $up $(bit "$(uci -q get upnpd.config.enabled)");;
 udpset)
-  # v1.78: direct (non-tunnel) UDP leaks the Iranian IP, which is exactly what the kill switch promises to prevent: it can only be chosen while the kill switch is off
+  # v1.82: direct (non-tunnel) UDP leaks the Iranian IP, which is exactly what the kill switch promises to prevent: it can only be chosen while the kill switch is off
   [ "$(q v)" != 1 ] && [ "$(uci -q get $P.ks)" != 0 ] && { echo '{"err":"ks"}';exit; }
   uci set $G.udp_proxy_mode=$([ "$(q v)" = 1 ] && echo proxy || echo disable); uci commit passwall; rst; ok;;
 upnpset)
