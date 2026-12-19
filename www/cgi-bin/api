@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro API (v1.50) - no daemon, one short-lived shell per request (low RAM)
+# Passwall Pro API (v1.64) - no daemon, one short-lived shell per request (low RAM)
 echo "Content-Type: application/json"; echo
 D=/tmp/wp; mkdir -p $D
 q(){ echo "$QUERY_STRING"|tr '&' '\n'|sed -n "s/^$1=//p"|head -n1|sed 's/+/ /g;s/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g'|while IFS= read -r x;do printf '%b' "$x";done; }
@@ -121,6 +121,7 @@ cpu(){ cs(){ read -r _ u n s i w q sq st _ </proc/stat; echo $((u+n+s+i+w+q+sq+s
   set -- $(cs); dt=$(($1-pt)); v=0; [ $dt -gt 0 ] && v=$(( ($2-pb)*100/dt )); [ $v -gt 100 ] && v=100; [ $v -lt 0 ] && v=0
   echo "$1 $2 $(date +%s) $v" >$D/cpu; echo $v; }
 ping1(){ ping -c2 -W1 -q "$1" 2>/dev/null|awk '/packet loss/{for(i=1;i<=NF;i++)if($i~/%/)l=$i+0}/min\/avg\/max/{split($4,a,"/");m=a[2]}END{printf "%d %d",m+0.5,(l==""?100:l)}'; }
+gwip(){ ip -4 route show default 2>/dev/null|awk '/ via /&&!/ dev (tun|tap|wg|utun)/{for(i=1;i<NF;i++)if($i=="via"){print $(i+1);exit}}'; }
 
 R=/usr/share/passwall/rules; IRD=/usr/share/passwallpro; CU=/etc/passwallpro-custom
 iron(){ [ "$(uci -q get $P.ir)" != 0 ]; }
@@ -224,8 +225,8 @@ lping)
   tn=$(date +%s); tt=$(cat $D/lping.t 2>/dev/null); case "$tt" in ""|*[!0-9]*) tt=0;; esac
   if [ $((tn-tt)) -ge 2 ] || [ ! -s $D/last ]; then
     echo $tn >$D/lping.t
-    EH=$(uci -q get $P.ext_host); EH=${EH:-1.1.1.1}; NH=$(uci -q get $P.nat_host); NH=${NH:-185.51.200.2}
-    RH=$(uci -q get network.lan.ipaddr); RH=${RH%%/*}
+    EH=$(uci -q get $P.ext_host); EH=${EH:-1.1.1.1}; NH=$(uci -q get $P.nat_host); NH=${NH:-217.218.127.127}
+    RH=$(gwip); [ -n "$RH" ] || { RH=$(uci -q get network.lan.ipaddr); RH=${RH%%/*}; }  # v1.60: "router" chip = ping to the modem (default gateway), falls back to the LAN address
     ( ping1 ${RH:-127.0.0.1} >$D/lp1 ) & ( ping1 $NH >$D/lp2 ) & ( ping1 $EH >$D/lp3 ) & wait
     read -r gm gl <$D/lp1; read -r nm nl <$D/lp2; read -r em el <$D/lp3
     echo "${em:-0} ${el:-100} ${nm:-0} ${nl:-100} ${gm:-0} ${gl:-100}" >$D/last.n && mv $D/last.n $D/last
@@ -642,8 +643,8 @@ site)
   [ -z "$t2" ] && t2=$t1
   if [ $ok = 1 ]; then echo "{\"k\":\"$k\",\"ms\":$(awk -v t=$t2 'BEGIN{v=t*1000+0.5;if(v<1)v=1;printf "%d",v}'),\"hs\":$(awk -v t=$t1 'BEGIN{printf "%d",t*1000+0.5}'),\"cn\":$(awk -v t=$tc 'BEGIN{printf "%d",t*1000+0.5}'),\"ok\":1,\"d\":$via}"; else echo "{\"k\":\"$k\",\"ms\":0,\"ok\":0}"; fi;;
 diag)
-  RH=$(uci -q get network.lan.ipaddr); RH=${RH%%/*}
-  EH=$(uci -q get $P.ext_host); EH=${EH:-1.1.1.1}; NH=$(uci -q get $P.nat_host); NH=${NH:-185.51.200.2}
+  RH=$(gwip); [ -n "$RH" ] || { RH=$(uci -q get network.lan.ipaddr); RH=${RH%%/*}; }  # v1.60: "router" chip = ping to the modem (default gateway), falls back to the LAN address
+  EH=$(uci -q get $P.ext_host); EH=${EH:-1.1.1.1}; NH=$(uci -q get $P.nat_host); NH=${NH:-217.218.127.127}
   r(){ printf '%s{"k":"%s","ok":%s,"d":"%s"}' "$s" "$1" "$2" "$3"; s=,; }
   printf '['; s=
   set -- $(ping1 ${RH:-127.0.0.1}); [ "$2" -lt 100 ] && r modem 1 "$1ms" || r modem 0 "no reply"

@@ -115,7 +115,7 @@ html[data-pg=home] #pg{min-height:0}
 /* v1.35: home chips - label and ping centred on the tile width; the dot sits at the edge, exactly on the label's centre line */
 .chip{display:block;text-align:center}.chip>div{width:100%}.chip b{position:relative;padding:0 13px;text-align:center}.chip b .dot{position:absolute;inset-inline-start:0;top:50%;transform:translateY(-50%);margin:0}.chip small{text-align:center!important}
 /* v1.35: the dot sits right next to the label text, same gap (8px) on all three chips; the text itself stays centred */
-.chip b{padding:0!important}.chip b .cl{position:relative;display:inline-block}.chip b .dot{inset-inline-start:auto!important;inset-inline-end:calc(100% + 8px)!important}
+.chip b{padding:0!important}.chip b .cl{position:relative;display:inline-block}.chip b .dot{inset-inline-start:auto!important;inset-inline-end:calc(100% + 4px)!important}
 /* v1.4: home tiles - all the same size (as the RAM tile), main value exactly centred */
 html[data-pg=home] #pg>.grid{grid-auto-rows:1fr}
 html[data-pg=home] .tile{display:flex;flex-direction:column}
@@ -132,6 +132,8 @@ html[data-pg=home] .tile b{flex:1;display:flex;align-items:center;justify-conten
 .nd.inf{cursor:default}.nd.inf:hover{background:none}.nd.inf .dxph{display:block;min-width:34px;min-height:28px;flex:none}.nd.inf .gi{display:flex;color:var(--m);flex:none}.nd.inf .nm2{color:var(--m)}
 /* v1.35: on a computer the home page is as wide as every other page (860px) and no longer stretched to the full window */
 @media(min-width:781px){html[data-pg=home] main{max-width:860px;padding:18px 16px 40px}html[data-pg=home] #pg{display:block;min-height:0}html[data-pg=home] #pg>.grid{grid-template-columns:repeat(3,1fr);grid-auto-rows:auto}html[data-pg=home] #pg>.card:last-child{display:block}html[data-pg=home] .acts{grid-template-columns:repeat(3,1fr)}}
+.fl{width:1.28em;height:.85em;vertical-align:-.12em;border-radius:2.5px;box-shadow:0 0 0 .5px rgba(128,128,128,.35);margin-inline-end:.12em}
+/* v1.60: home quick actions on phones: always 3 columns x 2 rows */@media(max-width:780px){html[data-pg=home] .acts{grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:8px}html[data-pg=home] .acts button{font-size:12.5px;padding:10px 4px;line-height:1.35}}
 </style>
 <div id=login><div class=card><div class=cb><div class=brand><div class=logo id=lg></div><div><b>Passwall Pro</b><span>پنل مدیریت روتر</span></div></div>
 <div class=fld><label>رمز عبور روتر (root)</label><input id=pw type=password class=l onkeydown="event.key=='Enter'&&login()"></div><button class=p style="width:100%" onclick=login()>ورود</button><p id=err class=bad></p></div></div></div>
@@ -158,7 +160,73 @@ function theme(){const d=document.documentElement.dataset.t=='dark'?'light':'dar
 if(MQ){const f=()=>applyT();MQ.addEventListener?MQ.addEventListener('change',f):MQ.addListener&&MQ.addListener(f)}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)applyT()});
 applyT();
-const PV='1.50';
+const PV='1.64';
+/* v1.62: the connection time counts every second on the page itself (the router is asked only every few seconds) */setInterval(()=>{const e=document.getElementById('cu');if(PG=='home'&&e&&window.CUB&&!document.hidden)e.innerHTML=dur(window.CUB.v+(Date.now()-window.CUB.t)/1000)},1000);
+/* v1.60: country flags as small inline SVGs (Windows has no flag emoji, it shows letters like DE) */
+const FL={DE:'h000000,dd0000,ffce00',
+NL:'hae1c28,ffffff,21468b',
+FR:'v0055a4,ffffff,ef4135',
+IT:'v009246,ffffff,ce2b37',
+IE:'v169b62,ffffff,ff883e',
+BE:'v000000,fae042,ed2939',
+RO:'v002b7f,fcd116,ce1126',
+LU:'hed2939,ffffff,00a3e0',
+AT:'hed2939,ffffff,ed2939',
+HU:'hcd2a3e,ffffff,436f4d',
+BG:'hffffff,00966e,d62612',
+PL:'hffffff,dc143c',
+RU:'hffffff,0039a6,d52b1e',
+UA:'h0057b7,ffd700',
+LT:'hfdb913,006a44,c1272d',
+EE:'h0072ce,000000,ffffff',
+LV:'ba4343a|<rect y=8 width=30 height=4 fill=#fff />',
+RS:'hc6363c,0c4076,ffffff',
+HR:'hff0000,ffffff,171796',
+SK:'hffffff,0b4ea2,ee1c25',
+MD:'v003da5,ffd200,cc092f',
+AM:'hd90429,0033a0,f2a800',
+AZ:'h00b5e2,ef3340,509e2f',
+ID:'hff0000,ffffff',
+CZ:'hffffff,d7141a|<path d="M0 0l15 10L0 20z" fill=#11457e />',
+GR:'b0d5eb0|<path d="M0 3.3h30M0 7.8h30M0 12.2h30M0 16.7h30" stroke=#fff stroke-width=2.2 /><rect width=11.1 height=11.1 fill=#0d5eb0 /><path d="M4.4 0h2.2v11.1H4.4zM0 4.4h11.1v2.2H0z" fill=#fff />',
+ES:'baa151b|<rect y=5 width=30 height=10 fill=#f1bf00 />',
+PT:'bff0000|<rect width=12 height=20 fill=#060 /><circle cx=12 cy=10 r=3.5 fill=#ffe000 />',
+CH:'bda291c|<path d="M13 4h4v4h4v4h-4v4h-4v-4H9V8h4z" fill=#fff />',
+SE:'b006aa7|<path d="M9 0h4v20H9zM0 8h30v4H0z" fill=#fecc00 />',
+DK:'bc8102e|<path d="M9 0h4v20H9zM0 8h30v4H0z" fill=#ffffff />',
+FI:'bffffff|<path d="M8 0h5v20H8zM0 7.5h30v5H0z" fill=#003580 />',
+NO:'bba0c2f|<path d="M8 0h6v20H8zM0 7h30v6H0z" fill=#fff /><path d="M9.5 0h3v20h-3zM0 8.5h30v3H0z" fill=#00205b />',
+IS:'b02529c|<path d="M8 0h6v20H8zM0 7h30v6H0z" fill=#fff /><path d="M9.5 0h3v20h-3zM0 8.5h30v3H0z" fill=#dc1e35 />',
+GB:'b012169|<path d="M0 0l30 20M30 0L0 20" stroke=#fff stroke-width=4 /><path d="M0 0l30 20M30 0L0 20" stroke=#c8102e stroke-width=1.4 /><path d="M15 0v20M0 10h30" stroke=#fff stroke-width=6.5 /><path d="M15 0v20M0 10h30" stroke=#c8102e stroke-width=3.6 />',
+US:'bffffff|<path d="M0 .77h30M0 3.85h30M0 6.92h30M0 10h30M0 13.08h30M0 16.15h30M0 19.23h30" stroke=#b22234 stroke-width=1.54 /><rect width=12 height=10.8 fill=#3c3b6e /><path d="M1.5 2.2h9.5M1.5 4.5h9.5M1.5 6.8h9.5M1.5 9h9.5" stroke=#fff stroke-width=1.1 stroke-dasharray=".01 2" stroke-linecap=round />',
+CA:'bffffff|<rect width=7.5 height=20 fill=#d52b1e /><rect x=22.5 width=7.5 height=20 fill=#d52b1e /><path d="M15 3.5l1.7 3.3 1.5-.7-.7 4.4 2.4-2.3.5 1.4 1.7-.4-.8 3 1.3.7-3.9 3 .4 1.5-3.4-.5V19h-.8v-3.2l-3.4.5.4-1.5-3.9-3 1.3-.7-.8-3 1.7.4.5-1.4 2.4 2.3-.7-4.4 1.5.7z" fill=#d52b1e />',
+TR:'be30a17|<circle cx=11 cy=10 r=5 fill=#fff /><circle cx=12.4 cy=10 r=4 fill=#e30a17 /><path d="M20.2 10.0L18.5 10.5L18.5 12.3L17.5 10.9L15.9 11.4L16.9 10.0L15.9 8.6L17.5 9.1L18.5 7.7L18.5 9.5z" fill=#fff />',
+JP:'bffffff|<circle cx=15 cy=10 r=6 fill=#bc002d />',
+CN:'bde2910|<path d="M5.0 2.0L5.7 4.1L7.9 4.1L6.1 5.4L6.8 7.4L5.0 6.1L3.2 7.4L3.9 5.4L2.1 4.1L4.3 4.1z" fill=#ffde00 /><path d="M10.0 1.1L10.2 1.7L10.9 1.7L10.3 2.1L10.5 2.7L10.0 2.3L9.5 2.7L9.7 2.1L9.1 1.7L9.8 1.7z" fill=#ffde00 /><path d="M12.0 3.6L12.2 4.2L12.9 4.2L12.3 4.6L12.5 5.2L12.0 4.8L11.5 5.2L11.7 4.6L11.1 4.2L11.8 4.2z" fill=#ffde00 /><path d="M12.0 6.6L12.2 7.2L12.9 7.2L12.3 7.6L12.5 8.2L12.0 7.8L11.5 8.2L11.7 7.6L11.1 7.2L11.8 7.2z" fill=#ffde00 /><path d="M10.0 8.6L10.2 9.2L10.9 9.2L10.3 9.6L10.5 10.2L10.0 9.8L9.5 10.2L9.7 9.6L9.1 9.2L9.8 9.2z" fill=#ffde00 />',
+KR:'bffffff|<path d="M9 10a6 6 0 0 1 12 0z" fill=#cd2e3a /><path d="M9 10a6 6 0 0 0 12 0z" fill=#0047a0 /><path d="M3 4l3-2.2M24 2.2l3 1.8M3 16l3 2.2M24 17.8l3-1.8" stroke=#000 stroke-width=1.3 />',
+IN:'hff9933,ffffff,138808|<circle cx=15 cy=10 r=2.6 fill=none stroke=#000080 stroke-width=.6 />',
+SG:'hed2939,ffffff|<circle cx=6.5 cy=5 r=3.2 fill=#fff /><circle cx=7.6 cy=5 r=3.2 fill=#ed2939 />',
+AE:'h00732f,ffffff,000000|<rect width=7.5 height=20 fill=#f00 />',
+IL:'bffffff|<path d="M0 2h30v2.6H0zM0 15.4h30V18H0z" fill=#0038b8 /><path d="M15 6.4l3.1 5.4h-6.2zM15 13.6l-3.1-5.4h6.2z" fill=none stroke=#0038b8 stroke-width=.8 />',
+IR:'h239f40,ffffff,da0000|<circle cx=15 cy=10 r=2.3 fill=none stroke=#da0000 stroke-width=.9 /><path d="M15 6.6v6.8" stroke=#da0000 stroke-width=.9 />',
+BR:'b009c3b|<path d="M15 2l13 8-13 8L2 10z" fill=#ffdf00 /><circle cx=15 cy=10 r=4 fill=#002776 />',
+AR:'h74acdf,ffffff,74acdf|<circle cx=15 cy=10 r=1.7 fill=#f6b40e />',
+MX:'v006847,ffffff,ce1126|<circle cx=15 cy=10 r=2.2 fill=#8c6a2f />',
+CL:'hffffff,d52b1e|<rect width=10 height=10 fill=#0039a6 /><path d="M5.0 2.4L5.6 4.2L7.5 4.2L5.9 5.3L6.5 7.1L5.0 6.0L3.5 7.1L4.1 5.3L2.5 4.2L4.4 4.2z" fill=#fff />',
+CO:'bfcd116|<rect y=10 width=30 height=5 fill=#003893 /><rect y=15 width=30 height=5 fill=#ce1126 />',
+PE:'vd91023,ffffff,d91023',
+NG:'v008751,ffffff,008751',
+AU:'b012169|<g transform=scale(.5)><rect width=30 height=20 fill=#012169 /><path d="M0 0l30 20M30 0L0 20" stroke=#fff stroke-width=4 /><path d="M0 0l30 20M30 0L0 20" stroke=#c8102e stroke-width=1.4 /><path d="M15 0v20M0 10h30" stroke=#fff stroke-width=6.5 /><path d="M15 0v20M0 10h30" stroke=#c8102e stroke-width=3.6 /></g><circle cx=7.5 cy=15 r=1.6 fill=#fff /><circle cx=22 cy=4 r=1.1 fill=#fff /><circle cx=26 cy=9 r=1.1 fill=#fff /><circle cx=22 cy=15 r=1.1 fill=#fff /><circle cx=18 cy=9 r=1.1 fill=#fff />',
+EG:'hce1126,ffffff,000000|<circle cx=15 cy=10 r=1.8 fill=#c09300 />',
+SA:'b006c35|<rect x=7 y=6.5 width=16 height=2 rx=1 fill=#fff /><rect x=8 y=13 width=14 height=.9 fill=#fff />',
+GE:'bffffff|<path d="M13.2 0h3.6v20h-3.6zM0 8.2h30v3.6H0z" fill=#f00 />',
+HK:'bde2910|<circle cx=15 cy=10 r=3.6 fill=#fff />',
+TW:'bfe0000|<rect width=15 height=10 fill=#000095 /><circle cx=7.5 cy=5 r=2.6 fill=#fff />',
+TH:'bed1c24|<rect y=3.3 width=30 height=13.4 fill=#fff /><rect y=6.7 width=30 height=6.7 fill=#241d4f />',
+VN:'bda251d|<path d="M15.0 4.4L16.3 8.5L20.7 8.5L17.2 11.1L18.5 15.3L15.0 12.7L11.5 15.3L12.8 11.1L9.3 8.5L13.7 8.5z" fill=#ff0 />',
+MA:'bc1272d|<path d="M15.0 5.6L16.1 9.1L19.8 9.1L16.8 11.2L17.9 14.6L15.0 12.5L12.1 14.6L13.2 11.2L10.2 9.1L13.9 9.1z" fill=none stroke=#006233 stroke-width=.9 />'};
+const flag=cc=>{cc=(cc||'').toUpperCase();const d=FL[cc];if(!d)return cc?`<svg class=fl viewBox="0 0 30 20"><rect width=30 height=20 fill=#9aa0a6 /><text x=15 y=14.2 font-size=11 font-weight=700 text-anchor=middle fill=#fff font-family=sans-serif>${cc}</text></svg>`:'';let s=d,o='';const i=s.indexOf('|');if(i>=0){o=s.slice(i+1);s=s.slice(0,i)}const t=s[0],c=s.slice(1).split(','),n=c.length;let b='';if(t=='b')b=`<rect width=30 height=20 fill=#${c[0]} />`;else for(let k=0;k<n;k++)b+=t=='h'?`<rect y=${(20*k/n).toFixed(2)} width=30 height=${(20/n+.1).toFixed(2)} fill=#${c[k]} />`:`<rect x=${(30*k/n).toFixed(2)} width=${(30/n+.1).toFixed(2)} height=20 fill=#${c[k]} />`;return `<svg class=fl viewBox="0 0 30 20">${b}${o}</svg>`};
+
 async function vchk(){let r;try{r=await api('ver')}catch(e){return}if(r&&r.v&&r.v!==PV&&location.search!=='?v='+r.v){wpFlag(1);location.replace(location.pathname+'?v='+r.v)}}
 function start(){$('#login').hidden=true;$('#app').hidden=false;let sp='home';try{sp=sessionStorage.pg||'home'}catch(e){}go(NAV.some(n=>n[0]==sp)?sp:'home');vchk()}
 function go(p){if(p!=PG)DGH='';PG=p;document.documentElement.dataset.pg=p;document.querySelectorAll('.nv').forEach(b=>b.classList.toggle('on',b.dataset.p==p));clearInterval(T);const m=NAV.find(n=>n[0]==p);$('#v').innerHTML=`<h1>${m[1]}</h1><div id=pg></div>`;scrollTo(0,0);try{sessionStorage.pg=p}catch(e){}R[p]()}
@@ -169,7 +237,7 @@ const card=(ico,t,s,body,x='')=>`<div class=card><div class=ch><span class=ic>${
 const sw=(id,on,fn)=>`<label class=sw><input type=checkbox id=${id} ${on?'checked':''} onchange="${fn}"><i></i></label>`;
 const tabs=(a,cur,fn)=>`<div class=tabs>${a.map(([k,l])=>`<button class="${k==cur?'on':''}" onclick="${fn}('${k}')">${l}</button>`).join('')}</div>`;
 const spd=b=>b>=1e6?fa((b/1e6).toFixed(1))+' MB/s':fa((b/1e3).toFixed(1))+' KB/s';
-const dur=s=>{const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return d?fa(d)+' روز '+fa(h)+' ساعت':h?fa(h)+' ساعت '+fa(m)+' دقیقه':fa(m)+' دقیقه'};
+/* v1.61: connection time as 00:00:00 (HH:MM:SS); after 24 hours it becomes 00:00:00:00 (DD:HH:MM:SS) */const dur=s=>{s=Math.max(0,Math.floor(s));const d=Math.floor(s/86400),p=n=>fa(String(n).padStart(2,'0')),t=[Math.floor(s%86400/3600),Math.floor(s%3600/60),s%60].map(p).join(':');return '<span dir=ltr>'+(d?p(d)+':':'')+t+'</span>'};
 const chip=(t,ms,loss,sub,neg)=>{const k=loss>=100?'r':loss>0||ms>300?'o':'';return `<div class="chip ${k}"><div><b><span class=cl>${t}<span class="dot ${loss>=100?'r':'g'}"></span></span></b><small>${loss>=100?(neg?'<span class=ltr>-۱ ms</span>':'بدون پاسخ'):fa(ms)+' ms'}</small>${sub?`<small>${sub}</small>`:''}</div></div>`};
 const R={};let prev,SPD=[0,0];
 // v1.1 speed: bytes/s from two counter snapshots. Returns [dl,ul]; 0 = snapshots too close (keep the old baseline); null = too old (restart).
@@ -181,7 +249,7 @@ const spdCalc=(c,p)=>{let dt=(c.ts>0&&p.ts>0)?c.ts-p.ts:0;if(!(dt>0.2))dt=(c.t-p
 let IPI={k:'',cc:'',ip:'',t:0,l:0},CK='';
 const ipk=s=>s.en+'-'+s.tun+'-'+s.v6;
 const irNow=s=>!!(s&&s.en&&s.tun&&IPI.k==ipk(s)&&IPI.cc=='IR');   // tunnel reported up but the exit is still Iranian: international internet is NOT connected yet
-const ipText=()=>{if(IPI.k!=CK||IPI.l&&!IPI.ip||irNow(HS))return 'در حال دریافت…';if(!IPI.ip&&!IPI.cc)return IPI.k?'<a onclick="IPI.k=\'\';ipFill(HS)" style="cursor:pointer">دریافت نشد؛ تلاش دوباره</a>':'در حال دریافت…';if(!IPI.cc)return `<span class=ltr>${H(IPI.ip)}</span>`;let n=IPI.cc;try{n=new Intl.DisplayNames(['fa'],{type:'region'}).of(IPI.cc)||n}catch(e){}const f=String.fromCodePoint(...[...IPI.cc].map(c=>127397+c.charCodeAt(0)));return `${f} ${n} (<span class=ltr>${H(IPI.ip)}</span>)`};
+const ipText=()=>{if(IPI.k!=CK||IPI.l&&!IPI.ip||irNow(HS))return 'در حال دریافت…';if(!IPI.ip&&!IPI.cc)return IPI.k?'<a onclick="IPI.k=\'\';ipFill(HS)" style="cursor:pointer">دریافت نشد؛ تلاش دوباره</a>':'در حال دریافت…';if(!IPI.cc)return `<span class=ltr>${H(IPI.ip)}</span>`;let n=IPI.cc;try{n=new Intl.DisplayNames(['fa'],{type:'region'}).of(IPI.cc)||n}catch(e){}return `${flag(IPI.cc)} ${n} (<span class=ltr>${H(IPI.ip)}</span>)`};
 let HS;async function ipFill(s){HS=s;const k=ipk(s);CK=k;if(IPI.l||(IPI.k==k&&Date.now()-IPI.t<60000))return;IPI.l=1;let cc='',ip='';try{const r=await api('myip');cc=r.cc||'';ip=r.ip||''}catch(e){}IPI.l=0;
  if(ipk(HS)!=k){IPI.k='';ipFill(HS);return}   // the connection state changed while waiting: this answer is old, ask again
  const ir=s.en&&s.tun&&cc=='IR';   // tunnel is up but the exit still looks Iranian: it is probably not settled yet, so look again in a few seconds (max 8 times)
@@ -194,28 +262,30 @@ function lpGo(){if(LPb||PG!='home')return;if(LP&&Date.now()-LP.t<2500)return;LPb
 // ---------- Home
 R.home=async()=>{
  const draw=async()=>{const s=await api('status'),now=Date.now();if(PG!='home')return;   /* v1.40: the answer came after another tab was opened - do not paint the home tiles over that page */
- const cu_={rx:s.rx,tx:s.tx,lrx:s.lrx,ltx:s.ltx,wrx:s.wrx,wtx:s.wtx,t:now,ts:s.ts};if(!prev)prev=cu_;else{const r=spdCalc(cu_,prev);if(r!==0){prev=cu_;SPD=r?[r[0]*.7+SPD[0]*.3,r[1]*.7+SPD[1]*.3]:[0,0];if(SPD[0]<1)SPD[0]=0;if(SPD[1]<1)SPD[1]=0}}const dl=SPD[0],ul=SPD[1];lpGo();HS=s;const tn=!!s.tun&&!irNow(s),cg=!!(s.en&&(!s.pw||!tn||s.ksn));window.FASTP=cg;
+ const cu_={rx:s.rx,tx:s.tx,lrx:s.lrx,ltx:s.ltx,wrx:s.wrx,wtx:s.wtx,t:now,ts:s.ts};if(!prev)prev=cu_;else{const r=spdCalc(cu_,prev);if(r!==0){prev=cu_;SPD=r?[r[0]*.7+SPD[0]*.3,r[1]*.7+SPD[1]*.3]:[0,0];if(SPD[0]<1)SPD[0]=0;if(SPD[1]<1)SPD[1]=0}}const dl=SPD[0],ul=SPD[1];lpGo();HS=s;window.CUB=s.en&&s.pw&&s.cu>0?{v:s.cu,t:now}:null;const tn=!!s.tun&&!irNow(s),cg=!!(s.en&&(!s.pw||!tn||s.ksn));window.FASTP=cg;
  const run=s.en&&s.pw,k=run?(s.ksn?'o':tn?'g':'o'):s.en?'o':'',ru=Math.round((s.memu!=null?s.memu:s.memt-s.mema)/1024),rt=Math.round(s.memt/1024),rp=Math.round(100*(s.memu!=null?s.memu:s.memt-s.mema)/s.memt),fp=s.ft?Math.round(100*s.fu/s.ft):0,cl=s.cpu!=null?Math.max(0,Math.min(100,s.cpu)):Math.min(100,Math.round(100*s.load/s.cores));
  $('#pg').innerHTML=`<div class=card><div class=hero><div class="sh ${k}" onclick="quickT(${s.en?0:1})" title="روشن / خاموش کردن فیلترشکن">${shd()}</div><div><h2>${!s.en?'فیلترشکن خاموش است':!s.pw?'فیلترشکن روشن است':s.ksn?'اتصال قطع است؛ کلید اضطراری فعال شد':tn?'اینترنت بین‌الملل متصل است':'در حال اتصال…'}</h2><p id=ipl>${(CK=ipk(s),ipText())}</p></div>
  <div class=spd><div>${ic('down')}<b>${spd(dl)}</b>دانلود</div><div>${ic('up')}<b>${spd(ul)}</b>آپلود</div></div></div>
  ${chipsH(s)}</div>
  <div class=grid><div class=tile><small>${ic('shield')} فیلترشکن</small><b>${s.en?'روشن':'خاموش'}</b><div class="bar ph"></div></div>
-<div class=tile><small>${ic('clk')} مدت زمان اتصال</small><b style="font-size:15px">${s.en&&s.pw&&s.cu>0?dur(s.cu):'&nbsp;'}</b><div class="bar ph"></div></div>
-<div class=tile><small>${ic('dev')} دستگاه متصل</small><b>${fa(s.dev)}</b><div class="bar ph"></div></div>
+<div class=tile><small>${ic('clk')} مدت زمان اتصال</small><b id=cu>${s.en&&s.pw&&s.cu>0?dur(s.cu):'&nbsp;'}</b><div class="bar ph"></div></div>
+<div class=tile><small>${ic('dev')} دستگاه متصل</small><b>${fa(s.dev)}</b><div class=bar><i style="width:${Math.min(100,s.dev*10)}%;background:${s.dev>=10?'var(--r)':s.dev>=8?'var(--o)':'var(--g)'}"></i></div></div>
 <div class=tile><small>${ic('disk')} فضای ذخیره</small><b>${fa(fp)}٪</b><div class=bar><i style="width:${fp}%"></i></div></div>
 <div class=tile><small>${ic('cpu')} پردازنده</small><b>${fa(cl)}٪</b><div class=bar><i style="width:${cl}%"></i></div></div>
 <div class=tile><small>${ic('ram')} حافظه رم</small><b>${fa(rp)}٪</b><div class=bar><i style="width:${rp}%;background:${rp>85?'var(--r)':rp>70?'var(--o)':'var(--g)'}"></i></div></div></div>
- ${card('pulse','کارهای پرکاربرد','یک کلیک دورتر',`<div class=acts>
+ ${card('pulse','دسترسی سریع','ابزارهای مهم مدیریت روتر',`<div class=acts>
  <button onclick="quickT(${s.en?0:1})"><span class=ic>${ic('pwr')}</span>${s.en?'خاموش کردن':'روشن کردن'}</button>
   <button onclick=restartPw()>${ic('refresh')}راه‌اندازی مجدد</button>
-  <button onclick=clrCache()>${ic('trash')}پاک‌کردن کش</button><button onclick="go('net');setTimeout(()=>netTab('speed'),50)">${ic('spd')}تست سرعت</button>
-  <button onclick=diag()>${ic('pulse')}عیب‌یابی</button><button onclick="go('dev')">${ic('dev')}دستگاه‌ها</button></div><div id=dg></div>`)}`;fitIc();ipFill(s);if(DGH){const e=$('#dg');if(e)e.innerHTML=DGH}};
+  <button onclick="go('dev')">${ic('dev')}دستگاه‌ها</button>
+  <button onclick=clrCache()>${ic('trash')}پاک‌کردن کش</button>
+  <button onclick=diag()>${ic('pulse')}عیب‌یابی</button>
+  <button onclick="go('net');setTimeout(()=>netTab('speed'),50)">${ic('spd')}تست سرعت</button></div><div id=dg></div>`)}`;fitIc();ipFill(s);if(DGH){const e=$('#dg');if(e)e.innerHTML=DGH}};
  window.FASTP=0;prev=null;SPD=[0,0];await draw();if(PG=='home')poll(draw,2000)};
 // v1.5: quick-action icons: each glyph is cropped to its own outline (same scale as before), so the gap icon->text is identical on every button
 const fitIc=()=>document.querySelectorAll('.acts svg.i').forEach(v=>{try{const b=v.querySelector('path').getBBox(),e=.9,w=b.width+2*e,h=b.height+2*e;v.setAttribute('viewBox',`${b.x-e} ${b.y-e} ${w} ${h}`);v.style.width=w*.75+'px';v.style.height=h*.75+'px'}catch(x){}});
 const quickT=async v=>{const e=document.querySelector('.hero .sh'),h=document.querySelector('.hero h2');if(e)e.className='sh '+(v?'o':'');if(h)h.textContent=v?'فیلترشکن روشن است':'فیلترشکن خاموش است';const r=await api('toggle',{v});if(r.err)toast('کانفیگی انتخاب نشده یا کانفیگ معتبر نیست؛ اول از «کانفیگ‌ها» یکی را انتخاب کنید');else toast(v?'فیلترشکن روشن شد':'فیلترشکن خاموش شد');setTimeout(()=>{if(PG=='home')R.home()},r.err?100:1500)};
 const restartPw=async()=>{const r=await api('restartpw');toast(r.err?'کانفیگی انتخاب نشده یا کانفیگ معتبر نیست؛ اول از «کانفیگ‌ها» یکی را انتخاب کنید':'در حال راه‌اندازی مجدد…')};
-const DG={modem:'ارتباط با روتر',dns:'پاسخگویی DNS',nat:'نت داخلی',ext:'نت بین‌الملل',tunnel:'تونل',time:'ساعت روتر'};
+const DG={modem:'ارتباط با مودم',dns:'پاسخگویی DNS',nat:'نت داخلی',ext:'نت بین‌الملل',tunnel:'تونل',time:'ساعت روتر'};
 /* v1.35: the home page redraws every 2 s, which used to wipe the diagnosis result at once: the result is now kept (DGH) and put back after every redraw, until another page is opened or the button is pressed again */
 var DGH='';
 async function diag(){DGH='<div class="cb m">در حال بررسی…</div>';$('#dg').innerHTML=DGH;let r;try{r=await api('diag')}catch(e){DGH='';const d=$('#dg');if(d)d.innerHTML='';return}DGH='<div class=cb>'+r.map(x=>`<div class=row><span>${DG[x.k]}</span><b class=${x.ok?'ok':'bad'}>${x.ok?'سالم':'مشکل'} <small class=ltr>${H(x.d)}</small></b></div>`).join('')+'</div>';const d=$('#dg');if(d)d.innerHTML=DGH}
@@ -273,7 +343,7 @@ function mrow(s){const c=0;const st=s.st||'none',cfg=H(s.cfg||s.ssid||''),M={con
 let MM=0;
 function modemDraw(list){const s=MS||{};let h=mrow(s);
  h+=`<div class=wbtns><button class=p id=wscb onclick=modemScan()>${ic('search')} اسکن شبکه‌ها</button><button onclick="MM=!MM;MSEL='';modemDraw(MS.list||[])">${ic('plus')} افزودن شبکه دستی</button></div>`;
- if(MM)h+=`<div class=fld style="background:var(--c2);border-radius:12px;padding:12px;margin:10px 0"><label>نام شبکه (SSID)</label><input id=mn class=l maxlength=32 placeholder="برای شبکه‌ی پنهان"><br><label>نوع امنیت</label><select id=msec onchange="$('#mk').disabled=!this.value"><option value=WPA2>WPA2</option><option value=WPA3>WPA3</option><option value="WPA2/WPA3">WPA2/WPA3</option><option value="">بدون رمز (باز)</option></select><br><label>رمز عبور</label><input id=mk type=password class=l placeholder="رمز عبور"><br><button class=p onclick=modemConnect(1)>اتصال</button></div>`;
+ if(MM)h+=`<div class=fld style="background:var(--c2);border-radius:12px;padding:12px;margin:10px 0"><label>نام شبکه (SSID)</label><input id=mn class=l maxlength=32><br><label>نوع امنیت</label><select id=msec style="direction:ltr;text-align:left" onchange="$('#mk').disabled=!this.value"><option value=WPA2>WPA2</option><option value=WPA3>WPA3</option><option value="WPA2/WPA3">WPA2/WPA3</option><option value="">بدون رمز (باز)</option></select><br><label>رمز عبور</label><input id=mk type=password class=l><br><button class=p style="margin-top:14px" onclick=modemConnect(1)>اتصال</button></div>`;
  h+=`<div id=wsl style="margin-top:6px">${list.map(n=>`<div class="row wlr" onclick="modemPick('${H(n.ssid).replace(/'/g,'')}')"><span><b>${H(n.ssid)||'(پنهان)'}</b><small>${n.sec?'🔒 '+H(n.sec):'باز'} · ${H(n.band)} · کانال ${fa(n.ch)}</small></span>${wbars(n.q)}</div>${MSEL==n.ssid&&!MM?`<div class=fld><label>رمز «${H(n.ssid)}»</label><input id=mk type=password class=l placeholder="${n.sec?'رمز عبور':'بدون رمز'}"><br><button class=p onclick=modemConnect(${n.sec?1:0})>اتصال</button></div>`:''}`).join('')}</div>`;
  $('#wm').innerHTML=h;MS.list=list}
 async function modemScan(){$('#wscb').disabled=true;$('#wscb').textContent='در حال اسکن…';const r=await api('wscan');MSEL='';modemDraw(r.list||[])}

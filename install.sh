@@ -1,11 +1,11 @@
 #!/bin/sh
-# Passwall Pro v1.50 installer / uninstaller (OpenWrt 24.10 = opkg, OpenWrt 25.12+ = apk).
+# Passwall Pro v1.64 installer / uninstaller (OpenWrt 24.10 = opkg, OpenWrt 25.12+ = apk).
 # Usage: sh install.sh        -> asks what to do
 #        sh install.sh 1      -> install      |  sh install.sh 2 -> quick update (panel files only)
 #        sh install.sh 3      -> remove completely
 REPO="https://raw.githubusercontent.com/ArminKz79/passwall-pro/main"
 IRD=/usr/share/passwallpro
-VER=1.50
+VER=1.64
 VF=/etc/passwallpro-version
 clr(){ [ -t 1 ] && { clear 2>/dev/null || printf '\033[2J\033[H'; }; }
 is_inst(){ [ -f /www/passwallpro/index.html ] && [ -f /www/cgi-bin/passwallpro-api ]; }
@@ -138,7 +138,7 @@ dl_panel
 prog 50 "[2/3] Replacing panel files"
 put_panel
 fix_delay
-# v1.56+: default DNS is TCP (UDP DNS through the tunnel gives empty/poisoned answers for some sites); migrate once from older versions
+# v1.60+: default DNS is TCP (UDP DNS through the tunnel gives empty/poisoned answers for some sites); migrate once from older versions
 if [ "$OLD" != "$VER" ] && [ "$(uci -q get passwall.@global[0].dns_mode)" = udp ]; then uci set passwall.@global[0].dns_mode=tcp; uci set passwall.@global[0].remote_dns=8.8.8.8; uci commit passwall; /etc/init.d/passwall restart >/dev/null 2>&1; fi
 printf '#!/bin/sh /etc/rc.common\nSTART=19\nstart() { /usr/bin/wp-ks boot; }\nstop() { :; }\n' >/etc/init.d/wp-ks; chmod 755 /etc/init.d/wp-ks; /etc/init.d/wp-ks enable
 grep -q wp-collect /etc/crontabs/root 2>/dev/null || echo "* * * * * /usr/bin/wp-collect" >> /etc/crontabs/root

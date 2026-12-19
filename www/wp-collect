@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro collector (v1.50) - run by cron every minute (no daemon). State lives in /tmp/wp (a few KB).
+# Passwall Pro collector (v1.64) - run by cron every minute (no daemon). State lives in /tmp/wp (a few KB).
 D=/tmp/wp; mkdir -p $D
 # single instance: a run that is still busy (e.g. restarting passwall) blocks the next cron run
 L=$D/lock
@@ -10,9 +10,10 @@ nodeok(){ [ -n "$1" ] && [ "$(uci -q get passwall.$1)" = nodes ]; }
 cur(){ n=$(uci -q get $G.node); nodeok "$n" && { echo "$n"; return; }; uci -q get $G.tcp_node; }
 setn(){ uci set $G.node=$1; uci set $G.tcp_node=$1; uci set $G.udp_node=tcp; }
 ping1(){ ping -c2 -W1 -q "$1" 2>/dev/null|awk '/packet loss/{for(i=1;i<=NF;i++)if($i~/%/)l=$i+0}/min\/avg\/max/{split($4,a,"/");m=a[2]}END{printf "%d %d",m+0.5,(l==""?100:l)}'; }
-EH=$(uci -q get $P.ext_host); EH=${EH:-1.1.1.1}; NH=$(uci -q get $P.nat_host); NH=${NH:-185.51.200.2}
+gwip(){ ip -4 route show default 2>/dev/null|awk '/ via /&&!/ dev (tun|tap|wg|utun)/{for(i=1;i<NF;i++)if($i=="via"){print $(i+1);exit}}'; }
+EH=$(uci -q get $P.ext_host); EH=${EH:-1.1.1.1}; NH=$(uci -q get $P.nat_host); NH=${NH:-217.218.127.127}
 # router = the router's own LAN address
-RH=$(uci -q get network.lan.ipaddr); RH=${RH%%/*}
+RH=$(gwip); [ -n "$RH" ] || { RH=$(uci -q get network.lan.ipaddr); RH=${RH%%/*}; }  # v1.60: "router" chip = ping to the modem (default gateway), falls back to the LAN address
 set -- $(ping1 ${RH:-127.0.0.1}); gm=$1; gl=$2
 set -- $(ping1 $NH); nm=$1; nl=$2
 set -- $(ping1 $EH); em=$1; el=$2
