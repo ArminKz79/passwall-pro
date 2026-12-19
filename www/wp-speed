@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro speed test v2.5 (Speedtest.net servers): ping, jitter, download, upload. Run in the background by the panel.
+# Passwall Pro speed test v2.6 (Speedtest.net servers): ping, jitter, download, upload. Run in the background by the panel.
 # Result goes to /tmp/wp/speed as key=value lines. Traffic leaves the router, so with the filter ON it goes through the tunnel.
 D=/tmp/wp; mkdir -p $D; O=$D/speed; T=$D/spt; mkdir -p $T
 W=8   # seconds per phase (download / upload)
@@ -33,9 +33,23 @@ st run list
 CK=$PXY; WHY=
 # v2.5: the list may come back pretty-printed over several lines (the old code then found no server and fell back to Cloudflare): join everything first.
 # Several ways are tried one after the other: through the tunnel, then directly, each with and without certificate check.
-getlist(){ curl -s $CK -m 12 -A 'Mozilla/5.0' -H 'Accept: application/json' 'https://www.speedtest.net/api/js/servers?engine=js&limit=20&https_functional=true' 2>/dev/null | tr -d '\r\n' | sed 's/}[ ]*,[ ]*{/}\n{/g' >$T/list; grep -q '"url"' $T/list; }
+# v2.6: the answer code of every attempt is kept (shown in the panel when nothing works), and a second, older list (XML) is tried when the JSON one fails.
+DBG=
+UA='Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36'
+tryjs(){ c=$(curl -sk $1 -m 10 -A "$UA" -o $T/raw -w '%{http_code}' 'https://www.speedtest.net/api/js/servers?engine=js&limit=20' 2>/dev/null); DBG="$DBG js$2=$c"
+  tr -d '\r\n' <$T/raw 2>/dev/null | sed 's/}[ ]*,[ ]*{/}\n{/g' >$T/list; grep -q '"url"' $T/list; }
+# old XML list (all servers): the client position comes from speedtest-config.php, the 20 nearest servers are picked here and written in the same JSON-like lines
+tryxml(){ c=$(curl -sk $1 -m 8 -A "$UA" -o $T/cfg -w '%{http_code}' 'http://www.speedtest.net/speedtest-config.php' 2>/dev/null)
+  la=$(tr '>' '\n' <$T/cfg 2>/dev/null|sed -n 's/.*<client .*[ ]lat="\([-0-9.]*\)".*/\1/p'|head -n1); lo=$(tr '>' '\n' <$T/cfg 2>/dev/null|sed -n 's/.*<client .*[ ]lon="\([-0-9.]*\)".*/\1/p'|head -n1)
+  DBG="$DBG cfg$2=$c${la:+ok}"; [ -n "$la" ] && [ -n "$lo" ] || return 1
+  curl -sk $1 -m 15 -A "$UA" -w '\n' 'http://c.speedtest.net/speedtest-servers-static.php' 2>/dev/null | awk -v la="$la" -v lo="$lo" -v RS='<' '
+    function g(s,k,  m){ if(match(s,"[ ]" k "=\"[^\"]*\"")){ m=substr(s,RSTART+length(k)+3,RLENGTH-length(k)-4); return m } return "" }
+    $0 ~ /^server / { x=g($0,"lat")+0; y=g($0,"lon")+0; d=(x-la)^2+((y-lo)*0.7)^2; u=g($0,"url"); if(u!="") printf "%.6f|{\"url\":\"%s\",\"name\":\"%s\",\"cc\":\"%s\",\"sponsor\":\"%s\"}\n", d,u,g($0,"name"),g($0,"cc"),g($0,"sponsor") }' | sort -n | head -n 20 | cut -d'|' -f2- >$T/list
+  DBG="$DBG xml$2=$(wc -l <$T/list)"; grep -q '"url"' $T/list; }
 MODE=ookla
-getlist || { CK="$PXY -k"; getlist; } || { [ -n "$PXY" ] && { CK=; getlist || { CK=-k; getlist; }; }; } || { MODE=cf; WHY=list; }
+CK=$PXY
+{ tryjs "$PXY" p; } || { [ -n "$PXY" ] && { CK=; tryjs "" d; }; } || { CK=$PXY; tryxml "$PXY" p; } || { [ -n "$PXY" ] && { CK=; tryxml "" d; }; } || { MODE=cf; WHY="list $DBG"; }
+CK="$CK -k"
 best=; UPU=; DLU=; PU=
 if [ $MODE = ookla ]; then
   # 2) the list is sorted by distance from the IP the router uses right now: Iranian IP (filter off) -> Iranian servers, German exit (filter on) -> German servers.
