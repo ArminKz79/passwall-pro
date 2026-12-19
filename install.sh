@@ -1,11 +1,11 @@
 #!/bin/sh
-# Passwall Pro v2.9 installer / uninstaller (OpenWrt 24.10 = opkg, OpenWrt 25.12+ = apk).
+# Passwall Pro v2.11 installer / uninstaller (OpenWrt 24.10 = opkg, OpenWrt 25.12+ = apk).
 # Usage: sh install.sh        -> asks what to do
 #        sh install.sh 1      -> install      |  sh install.sh 2 -> quick update (panel files only)
 #        sh install.sh 3      -> remove completely
 REPO="https://raw.githubusercontent.com/ArminKz79/passwall-pro/main"
 IRD=/usr/share/passwallpro
-VER=2.9
+VER=2.11
 VF=/etc/passwallpro-version
 clr(){ [ -t 1 ] && { clear 2>/dev/null || printf '\033[2J\033[H'; }; }
 is_inst(){ [ -f /www/passwallpro/index.html ] && [ -f /www/cgi-bin/passwallpro-api ]; }

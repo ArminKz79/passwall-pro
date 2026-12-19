@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro API (v2.9) - no daemon, one short-lived shell per request (low RAM)
+# Passwall Pro API (v2.11) - no daemon, one short-lived shell per request (low RAM)
 echo "Content-Type: application/json"; echo
 D=/tmp/wp; mkdir -p $D
 q(){ echo "$QUERY_STRING"|tr '&' '\n'|sed -n "s/^$1=//p"|head -n1|sed 's/+/ /g;s/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g'|while IFS= read -r x;do printf '%b' "$x";done; }
@@ -783,8 +783,9 @@ upnpset)
   [ -x /etc/init.d/miniupnpd ] || { echo '{"err":"none"}';exit; }
   if [ "$(q v)" = 1 ]; then uci set upnpd.config.enabled=1; uci commit upnpd; bgs '/etc/init.d/miniupnpd enable; /etc/init.d/miniupnpd restart'
   else uci set upnpd.config.enabled=0; uci commit upnpd; bgs '/etc/init.d/miniupnpd stop; /etc/init.d/miniupnpd disable'; fi; ok;;
-log)
-  logread 2>/dev/null|grep -iE 'passwall|xray|passwallpro'|tail -n 40|awk 'BEGIN{printf "["}{gsub(/\\/,"\\\\");gsub(/"/,"\\\"");gsub(/\t/," ");printf "%s\"%s\"",s,$0;s=","}END{print "]"}';;
+log)   # v2.11: lines before the "clear" mark (the last line at the moment of clearing) are hidden; the system log itself cannot be emptied
+  logread 2>/dev/null|grep -iE 'passwall|xray|passwallpro'|tail -n 40|MK="$(cat /tmp/wp/logmark 2>/dev/null)" awk '{L[NR]=$0}END{st=1;m=ENVIRON["MK"];if(m!=""){for(i=NR;i>=1;i--)if(L[i]==m){st=i+1;break}}printf "[";for(i=st;i<=NR;i++){x=L[i];gsub(/\\/,"\\\\",x);gsub(/"/,"\\\"",x);gsub(/\t/," ",x);printf "%s\"%s\"",(i>st?",":""),x}print "]"}';;
+logclear) mkdir -p /tmp/wp; logread 2>/dev/null|grep -iE 'passwall|xray|passwallpro'|tail -n 1 >/tmp/wp/logmark; ok;;
 pwlog)
   # Passwall's own runtime log (the same file as Passwall -> Log in LuCI): last 60 lines, shows which connection step is running
   # Passwall writes its log in Chinese: known messages and common words are translated to English here (unknown text stays as it is)
