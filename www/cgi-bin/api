@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro API (v1.88) - no daemon, one short-lived shell per request (low RAM)
+# Passwall Pro API (v1.89) - no daemon, one short-lived shell per request (low RAM)
 echo "Content-Type: application/json"; echo
 D=/tmp/wp; mkdir -p $D
 q(){ echo "$QUERY_STRING"|tr '&' '\n'|sed -n "s/^$1=//p"|head -n1|sed 's/+/ /g;s/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g'|while IFS= read -r x;do printf '%b' "$x";done; }
@@ -210,7 +210,7 @@ status)
   pw=0; pidof xray >/dev/null && pw=1
   # Fast "connected" detection: as soon as Passwall's log says the start finished ("Execution complete" / "运行完成") and xray runs, verify the tunnel
   # right here (same 204 check as the collector) instead of waiting for the next cron run; on success mark it up and release the kill switch.
-  if [ $pw = 1 ] && [ ! -f $D/tun_ok ] && [ "$(uci -q get $G.enabled)" = 1 ] && [ -f /tmp/log/passwall.log ] && tail -n 80 /tmp/log/passwall.log 2>/dev/null|grep -qE 'Execution complete|运行完成'; then
+  if [ $pw = 1 ] && [ ! -f $D/tun_ok ] && [ "$(uci -q get $G.enabled)" = 1 ] && nft list table inet passwall >/dev/null 2>&1 && [ -f /tmp/log/passwall.log ] && tail -n 80 /tmp/log/passwall.log 2>/dev/null|grep -qE 'Execution complete|运行完成'; then
     qn=$(date +%s); qt=$(cat $D/qchk 2>/dev/null); case "$qt" in ""|*[!0-9]*) qt=0;; esac
     if [ $((qn-qt)) -ge 4 ]; then
       echo $qn >$D/qchk
