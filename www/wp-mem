@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro v1.99 memory guard - run by cron twice a minute (no daemon, ~3 short processes per run).
+# Passwall Pro v2.00 memory guard - run by cron twice a minute (no daemon, ~3 short processes per run).
 # Goal: relieve memory BEFORE the kernel's out-of-memory killer fires (an OOM on a 128 MB router can take down system daemons,
 # freeze the box and end in a hard reset, which is what damages the USB / extroot file system).
 #   low      (MemAvailable < ~10 % of RAM, at least 10 MB): stop the speed test, trim temporary files

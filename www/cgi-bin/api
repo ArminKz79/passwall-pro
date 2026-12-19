@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro API (v1.99) - no daemon, one short-lived shell per request (low RAM)
+# Passwall Pro API (v2.00) - no daemon, one short-lived shell per request (low RAM)
 echo "Content-Type: application/json"; echo
 D=/tmp/wp; mkdir -p $D
 q(){ echo "$QUERY_STRING"|tr '&' '\n'|sed -n "s/^$1=//p"|head -n1|sed 's/+/ /g;s/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g'|while IFS= read -r x;do printf '%b' "$x";done; }
@@ -75,8 +75,11 @@ ok(){ echo '{}'; }
 # available RAM in KB
 memav(){ awk '/^MemAvailable/{a=$2}/^MemFree/{f=$2}/^Buffers/{b=$2}/^Cached/{c=$2}END{print (a?a:f+b+c)+0}' /proc/meminfo; }
 # a subscription update (Lua) can need tens of MB: never start one while another runs or when RAM is short
-subguard(){ ps w 2>/dev/null|grep -q '[s]ubscribe\.lua' && { echo '{"err":"busy"}'; return 1; }
-  [ "$(memav)" -ge 14000 ] || { echo '{"err":"lowmem"}'; return 1; }; return 0; }
+# v2.00: stale marker files (a killed background job) are removed after 5 minutes so they cannot block updates for ever; when RAM looks short the page cache is dropped first (it is free memory in practice)
+substale(){ for f in subg subl; do [ -f $D/$f ] && [ -n "$(find $D/$f -mmin +5 2>/dev/null)" ] && rm -f $D/$f; done; return 0; }
+subguard(){ substale; { [ -f $D/subl ] || ps w 2>/dev/null|grep -q '[s]ubscribe\.lua'; } && { echo '{"err":"busy"}'; return 1; }
+  [ "$(memav)" -ge 9000 ] || { sync; echo 1 >/proc/sys/vm/drop_caches 2>/dev/null; sleep 1; }
+  [ "$(memav)" -ge 9000 ] || { echo '{"err":"lowmem"}'; return 1; }; return 0; }
 # v1.83: a subscription update makes Passwall restart ITSELF (inside subscribe.lua, not through wp-pw), and the collector only notices a dead tunnel after 2 failed minutes,
 # so the kill switch stayed released and the Iranian IP leaked. subrun runs the update under a guard: while it runs (and until Passwall + Xray are back up) the kill switch is
 # armed the moment Xray or Passwall's nft table is missing, and it is released again only after the collector has verified the tunnel. Nothing is cut while the tunnel stays up.
@@ -96,11 +99,11 @@ while [ -f $D/subg ]; do
 done
 EOS
   cat >$D/subw.sh <<'EOS'
-D=/tmp/wp; sleep 8; n=0
+D=/tmp/wp; sleep 3; n=0
 while [ $n -lt 90 ] && [ "$(uci -q get passwall.@global[0].enabled)" = 1 ] && { ps w 2>/dev/null|grep -q '[i]nit.d/passwall' || ! pidof xray >/dev/null || ! nft list table inet passwall >/dev/null 2>&1; }; do sleep 1; n=$((n+1)); done
 rm -f $D/subg
 EOS
-  bgs "sh $D/subg.sh & $1; sh $D/subw.sh; QUERY_STRING='a=subfix&sid=$SID' /www/cgi-bin/passwallpro-api >/dev/null; sleep 15; /usr/bin/wp-collect"; }
+  bgs "touch $D/subl; sh $D/subg.sh & $1; rm -f $D/subl; sh $D/subw.sh; QUERY_STRING='a=subfix&sid=$SID' /www/cgi-bin/passwallpro-api >/dev/null; sleep 6; /usr/bin/wp-collect"; }
 # heavy requests (many processes / big files) run at most 2 at a time: a third one waits up to 8 s, then answers "busy" (the panel retries by itself).
 # Without this, a slow router + the panel's automatic retries pile up processes and RAM.
 heavy(){ w=0
@@ -350,7 +353,10 @@ subfix)
   ok;;
 subst)
   # is a subscription update still running (or its Passwall restart / tunnel check not finished yet)?
-  if [ -f $D/subg ] || ps w 2>/dev/null|grep -q '[s]ubscribe\.lua'; then echo '{"busy":1}'; else echo '{"busy":0}'; fi;;
+  # "lua":1 = the node list is still being rewritten; "lua":0 = the list is final (Passwall may still be restarting in the background, the kill switch covers that)
+  substale; l=0; { [ -f $D/subl ] || ps w 2>/dev/null|grep -q '[s]ubscribe\.lua'; } && l=1
+  b=$l; [ -f $D/subg ] && b=1
+  printf '{"busy":%s,"lua":%s}\n' $b $l;;
 subinfo)
   # traffic / expiry of a subscription, read from the "Subscription-Userinfo" and "Profile-Title" headers of the subscription link (the same data Happ shows)
   # the entry is found by its id (also an unnamed "@subscribe_list[N]") or, if that went stale, by its name
