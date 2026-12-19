@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro API (v2.00) - no daemon, one short-lived shell per request (low RAM)
+# Passwall Pro API (v2.4) - no daemon, one short-lived shell per request (low RAM)
 echo "Content-Type: application/json"; echo
 D=/tmp/wp; mkdir -p $D
 q(){ echo "$QUERY_STRING"|tr '&' '\n'|sed -n "s/^$1=//p"|head -n1|sed 's/+/ /g;s/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g'|while IFS= read -r x;do printf '%b' "$x";done; }
@@ -658,7 +658,7 @@ quality)
   tail -n $n $D/hist 2>/dev/null|awk 'BEGIN{printf "["}{printf "%s[%s,%s,%s,%s,%s]",s,$1,$2,$3,$4,$5;s=","}END{print "]"}';;
 site)
   # "HTTP request latency" like Passwall's own connection test (luci connect_status), ONE service per call, started by a click.
-  k=$(q k); case "$k" in g) u=https://www.google.com/generate_204;; cf) u=https://www.cloudflare.com/;; ig) u=https://www.instagram.com/robots.txt; u2=https://www.instagram.com/;;   # v1.83: the home page is a heavy dynamic page (the server needs 300-500 ms just to build the answer); robots.txt is a tiny static answer, the home page stays as the fallback
+  k=$(q k); case "$k" in g) u=https://www.google.com/generate_204;; cf) u=https://www.cloudflare.com/;; ig) u=https://static.cdninstagram.com/; u2=https://www.instagram.com/robots.txt;;   # v2.3: Instagram's own web servers answer slowly even for tiny pages (server time was shown as ping); the CDN edge answers at once, so the number is the real network latency   # v1.83: the home page is a heavy dynamic page (the server needs 300-500 ms just to build the answer); robots.txt is a tiny static answer, the home page stays as the fallback
    tg) u=https://telegram.org/;; yt) u=https://www.youtube.com/generate_204;; gh) u=https://github.com/;; *) echo '{"err":"bad"}';exit;; esac
   VON=0; [ "$(uci -q get $G.enabled)" = 1 ] && VON=1
   pr(){ case "$1" in 10.*|192.168.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*|127.*|"") return 0;; esac; return 1; }
@@ -689,9 +689,11 @@ site)
   ok=0; t1=; t2=; tc=
   for try in 1 2; do
     [ $try = 2 ] && [ -n "$u2" ] && u=$u2
-    o=$(curl -o /dev/null -o /dev/null -I -sk --connect-timeout 3 -m 8 $px -w '%{http_code} %{time_starttransfer} %{remote_ip} %{time_connect}\n' "$u" "$u" 2>/dev/null)
+    o=$(curl -o /dev/null -o /dev/null -I -sk --connect-timeout 3 -m 8 $px -w '%{http_code} %{time_starttransfer} %{remote_ip} %{time_connect}\n' "$u" "$u" "$u" 2>/dev/null)
     set -- $(echo "$o"|sed -n 1p); c1=${1:-000}; t1=${2:-0}; ip1=${3:-}; tc=${4:-0}
     set -- $(echo "$o"|sed -n 2p); c2=${1:-000}; t2=${2:-}; ip2=${3:-}
+    # v2.3: third request on the same connection; the lower of the two warm times is used (one slow answer no longer inflates the ping)
+    t3=$(echo "$o"|sed -n 3p|cut -d' ' -f2); case "$(echo "$o"|sed -n 3p|cut -d' ' -f1)" in 000|"") ;; *) [ -n "$t3" ] && [ -n "$t2" ] && t2=$(awk -v a=$t2 -v b=$t3 'BEGIN{print (b<a)?b:a}');; esac
     [ -z "$px" ] && pr "$ip1" && c1=000
     case "$c1" in *[!0-9]*) c1=000;; esac
     if [ "$c1" != 000 ] && [ "$c1" -lt 500 ]; then ok=1; break; fi

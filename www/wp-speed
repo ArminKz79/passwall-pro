@@ -1,22 +1,39 @@
 #!/bin/sh
-# Passwall Pro speed test v2.00 (Speedtest.net servers): ping, jitter, download, upload. Run in the background by the panel.
+# Passwall Pro speed test v2.4 (Speedtest.net servers): ping, jitter, download, upload. Run in the background by the panel.
 # Result goes to /tmp/wp/speed as key=value lines. Traffic leaves the router, so with the filter ON it goes through the tunnel.
 D=/tmp/wp; mkdir -p $D; O=$D/speed; T=$D/spt; mkdir -p $T
 W=8   # seconds per phase (download / upload)
+NDL=3; NUL=2; [ "$(awk '/^MemAvailable/{print $2}' /proc/meminfo)" -ge 40000 ] 2>/dev/null && { NDL=4; NUL=3; }   # v2.4: more parallel streams (like the Speedtest app) when RAM allows
 st(){ printf 'st=%s\nphase=%s\nsrv=%s\nping=%s\njit=%s\ndl=%s\nul=%s\n' "$1" "$2" "$SRV" "${PING:-0}" "${JIT:-0}" "${DL:-0}" "${UL:-0}" >$O.n; mv $O.n $O; }
 fail(){ st fail "$1"; rm -rf $T; exit 1; }
 now(){ cut -d' ' -f1 /proc/uptime; }
 SRV=; PING=0; JIT=0; DL=0; UL=0
 # v1.62: not with little free RAM; 3 download / 2 upload streams instead of 4 / 3 (every stream passes through Xray when the filter is on)
 [ "$(awk '/^MemAvailable/{a=$2}/^MemFree/{f=$2}/^Buffers/{b=$2}/^Cached/{c=$2}END{print (a?a:f+b+c)+0}' /proc/meminfo)" -ge 12000 ] || fail lowmem
+# v2.4: with the filter ON the test must travel the same path as the person's traffic. Passwall only redirects a few TCP ports (80, 443 ...), but Speedtest.net servers
+# mostly listen on 8080, so a plain curl left the router DIRECTLY (blocked / slow -> every server failed -> Cloudflare fallback, tiny numbers). Through Xray's local SOCKS port
+# (socks5h, remote DNS) every port goes through the tunnel, exactly like the Speedtest app on a phone behind the VPN.
+PXY=
+if [ "$(uci -q get passwall.@global[0].enabled)" = 1 ]; then
+  SK=$(cat /tmp/etc/passwall_tmp/var/GLOBAL_TCP_SOCKS_server /tmp/etc/passwall/var/GLOBAL_TCP_SOCKS_server 2>/dev/null|head -n1)
+  SP=$(uci -q get passwall.@global[0].tcp_node_socks_port); SP=${SP:-1070}
+  AP=$(netstat -lnt 2>/dev/null|awk '$4 ~ /^127\.0\.0\.1:/{print $4}'|head -n 8)
+  tried=
+  for sv in $(cat $D/socks 2>/dev/null) $SK 127.0.0.1:$SP $AP; do
+    echo "$sv"|grep -qE '^127\.0\.0\.1:[0-9]+$' || continue
+    case " $tried " in *" $sv "*) continue;; esac; tried="$tried $sv"
+    c=$(curl -skI -o /dev/null --connect-timeout 2 -m 4 -x socks5h://$sv -w '%{http_code}' https://www.google.com/generate_204 2>/dev/null)
+    [ "$c" = 204 ] && { PXY="-x socks5h://$sv"; echo "$sv" >$D/socks; break; }
+  done
+fi
 st run list
 # 1) nearest servers from speedtest.net (list is sorted by distance for this connection's IP).
 #    Certificate check is skipped only if the router has no CA bundle (the test just moves random bytes); if speedtest.net cannot be used at all,
 #    Cloudflare's speed endpoints are used instead (same measurement, much more reachable).
-CK=
+CK=$PXY
 getlist(){ curl -s $CK -m 12 -A 'Mozilla/5.0' 'https://www.speedtest.net/api/js/servers?engine=js&limit=20' 2>/dev/null | sed 's/},[ ]*{/}\n{/g' >$T/list; grep -q '"url"' $T/list; }
 MODE=ookla
-getlist || { CK=-k; getlist; } || MODE=cf
+getlist || { CK="$PXY -k"; getlist; } || MODE=cf
 best=; UPU=; DLU=; PU=
 if [ $MODE = ookla ]; then
   # 2) the list is sorted by distance from the IP the router uses right now: Iranian IP (filter off) -> Iranian servers, German exit (filter on) -> German servers.
@@ -29,7 +46,7 @@ if [ $MODE = ookla ]; then
     tn=$((tn+1)); [ $tn -gt 8 ] && break
     nm=$(echo "$l"|sed -n 's/.*"sponsor":"\([^"]*\)".*/\1/p'|tr -d '\\'); ct=$(echo "$l"|sed -n 's/.*"name":"\([^"]*\)".*/\1/p'|tr -d '\\')
     b=${u%/upload.php}; b=http://${b#*://}
-    t=$(curl -s -m 3 -o /dev/null -w '%{time_total}' "$b/latency.txt" 2>/dev/null); ms=$(awk -v t="${t:-9}" 'BEGIN{printf "%d",t*1000}')
+    t=$(curl -s $CK -m 4 -o /dev/null -w '%{time_total}' "$b/latency.txt" 2>/dev/null); ms=$(awk -v t="${t:-9}" 'BEGIN{printf "%d",t*1000}')
     [ "$ms" -gt 0 ] && [ "$ms" -lt 3000 ] && [ "$ms" -lt "$bt" ] && { bt=$ms; best=$b; SRV="$nm${ct:+ · $ct}${cc:+, $cc}"; UPU=http://${u#*://}; }
   done <$T/list
   [ -n "$best" ] || MODE=cf
@@ -44,14 +61,15 @@ fi
 st run ping
 : >$T/p; i=0
 while [ $i -lt 10 ]; do
-  curl -s $CK -m 3 -o /dev/null -w '%{time_connect} %{time_appconnect} %{time_starttransfer}\n' "$PU" 2>/dev/null|awk '{b=($2>0?$2:$1)}$3>b&&b>0{printf "%.2f\n",($3-b)*1000}' >>$T/p; i=$((i+1))
+  # v2.4: the same URL twice on ONE connection; the second answer comes over the already open connection, so its first-byte time is a pure round trip (like the Speedtest app)
+  curl -s $CK -m 5 -o /dev/null -o /dev/null -w '%{time_starttransfer}\n' "$PU" "$PU" 2>/dev/null|awk 'NR==2&&$1>0{printf "%.2f\n",$1*1000}' >>$T/p; i=$((i+1))
 done
 [ -s $T/p ] || fail ping
 set -- $(awk '{v[NR]=$1; if(NR==1||$1<m)m=$1}END{for(i=2;i<=NR;i++){d=v[i]-v[i-1]; s+=(d<0?-d:d)}; printf "%.1f %.1f",m,(NR>1?s/(NR-1):0)}' $T/p); PING=$1; JIT=$2
 # 4) download: 3 parallel streams for $W seconds, bytes actually received / elapsed time
 st run download
 a=$(now); rm -f $T/d.*
-for n in 1 2 3; do ( curl -s $CK -m $W -o /dev/null -w '%{size_download}\n' "$DLU" >$T/d.$n 2>/dev/null ) & done; wait
+for n in $(seq 1 $NDL); do ( curl -s $CK -m $W -o /dev/null -w '%{size_download}\n' "$DLU" >$T/d.$n 2>/dev/null ) & done; wait
 b=$(now); DL=$(cat $T/d.* 2>/dev/null|awk -v a=$a -v b=$b '{n+=$1}END{s=b-a; printf "%.1f",(s>0?n*8/s/1e6:0)}')
 # 5) upload: 2 parallel streams posting 256 KB blocks for $W seconds (block file lives in RAM, deleted afterwards)
 st run upload
@@ -63,7 +81,7 @@ UH=; [ $MODE = cf ] && UH='-H Origin:https://speed.cloudflare.com -e https://spe
 # really left the router (size_upload) are counted even when a request is cut off by the time limit.
 upl(){   # $1 = upload URL: 2 parallel streams posting 256 KB blocks for $W seconds
   a=$(now); rm -f $T/u.*; end=$(awk -v a=$a -v w=$W 'BEGIN{print a+w}')
-  for n in 1 2; do ( while awk -v c=$(now) -v e=$end 'BEGIN{exit !(c<e)}'; do curl -s $CK -m $((W+4)) -o /dev/null -w '%{size_upload} %{http_code}\n' $UH -H 'Expect:' -H 'Content-Type: application/octet-stream' --data-binary @$T/blk "$1" 2>/dev/null; done >$T/u.$n ) & done; wait
+  for n in $(seq 1 $NUL); do ( while awk -v c=$(now) -v e=$end 'BEGIN{exit !(c<e)}'; do curl -s $CK -m $((W+4)) -o /dev/null -w '%{size_upload} %{http_code}\n' $UH -H 'Expect:' -H 'Content-Type: application/octet-stream' --data-binary @$T/blk "$1" 2>/dev/null; done >$T/u.$n ) & done; wait
   b=$(now); UL=$(cat $T/u.* 2>/dev/null|awk -v a=$a -v b=$b '$1+0>0{n+=$1}END{s=b-a; printf "%.1f",(s>0?n*8/s/1e6:0)}')
 }
 upl "$UPU"

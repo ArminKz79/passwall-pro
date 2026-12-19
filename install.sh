@@ -1,11 +1,11 @@
 #!/bin/sh
-# Passwall Pro v2.00 installer / uninstaller (OpenWrt 24.10 = opkg, OpenWrt 25.12+ = apk).
+# Passwall Pro v2.4 installer / uninstaller (OpenWrt 24.10 = opkg, OpenWrt 25.12+ = apk).
 # Usage: sh install.sh        -> asks what to do
 #        sh install.sh 1      -> install      |  sh install.sh 2 -> quick update (panel files only)
 #        sh install.sh 3      -> remove completely
 REPO="https://raw.githubusercontent.com/ArminKz79/passwall-pro/main"
 IRD=/usr/share/passwallpro
-VER=2.00
+VER=2.4
 VF=/etc/passwallpro-version
 clr(){ [ -t 1 ] && { clear 2>/dev/null || printf '\033[2J\033[H'; }; }
 is_inst(){ [ -f /www/passwallpro/index.html ] && [ -f /www/cgi-bin/passwallpro-api ]; }
@@ -328,6 +328,8 @@ uci set system.@system[0].zonename='Asia/Tehran'; uci set system.@system[0].time
 
 prog 90 "[5/6] Panel files, settings, collector (cron, no daemon)"
 put_panel
+# v2.1: default router WiFi name/password, applied ONLY on the first install (never on update or when settings already exist)
+[ -f /etc/config/passwallpro ] || FIRST_INSTALL=1
 [ -f /etc/config/passwallpro ] || { touch /etc/config/passwallpro; uci set passwallpro.main=main; uci set passwallpro.main.wd=1; uci set passwallpro.main.ks=1; uci set passwallpro.main.ksv=2; uci commit passwallpro; }
 # kill switch is ON by default; switch existing installs from the old default (off) once
 [ "$(uci -q get passwallpro.main.ksv)" = 2 ] || { uci set passwallpro.main.ks=1; uci set passwallpro.main.ksv=2; uci commit passwallpro; }
@@ -358,9 +360,20 @@ put_luci
 rm -rf $W
 echo
 echo "$VER" >$VF
+if [ "$FIRST_INSTALL" = 1 ]; then
+  for _s in $(uci -q show wireless | sed -n 's/^wireless\.\([^.=]*\)=wifi-iface$/\1/p'); do
+    if [ "$(uci -q get wireless.$_s.mode)" = ap ] && [ "$(uci -q get wireless.$_s.network)" = lan ]; then
+      uci set wireless.$_s.ssid="Passwall-Pro"; uci set wireless.$_s.key="Admin1234"; uci set wireless.$_s.encryption=psk2
+      _r=$(uci -q get wireless.$_s.device); [ -n "$_r" ] && uci set wireless.$_r.disabled=0
+      uci set wireless.$_s.disabled=0
+    fi
+  done
+  uci commit wireless; ( wifi reload >/dev/null 2>&1 & )
+fi
 prog 100 "Done"
 echo "================ Done ================"
 echo "Panel : http://$IP/passwallpro/  (login: root + router password)"
+[ "$FIRST_INSTALL" = 1 ] && echo "WiFi  : Passwall-Pro  /  Admin1234  (default, change it in the panel)"
 echo "Storage free: $(free_kb /overlay) KB | RAM available: $(mem_kb) KB"
 echo "Passwall is OFF now. Add your link in the panel (Filter -> Import), choose a node, then turn it on."
 echo "If you are ever locked out by the kill switch, run over SSH: /usr/bin/wp-ks off   (turns the kill switch off; turn it on again from the panel)"

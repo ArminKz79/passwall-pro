@@ -10,6 +10,9 @@ button.p{background:var(--a);color:#fff}button.d{background:var(--rs);color:var(
 input,textarea,select{width:100%;padding:9px 11px;border-radius:10px;border:1px solid var(--ln);background:var(--c);color:var(--t);font:inherit}
 textarea{min-height:130px;direction:ltr;font-family:monospace;font-size:12px}
 input.l,select.l{direction:ltr;text-align:left}
+/* v2.2: select arrow with comfortable spacing from the border */
+select{-webkit-appearance:none;appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23999' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:left 14px center;padding-left:36px}
+select.l,select[style*=ltr]{background-position:right 14px center;padding-left:11px;padding-right:36px}
 svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
 [hidden]{display:none!important}
 #login{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:16px;overflow:auto;z-index:50;background:var(--bg,inherit)}#login>.card{width:100%;max-width:340px;margin:auto}#login .brand{display:flex}
@@ -160,7 +163,7 @@ function theme(){const d=document.documentElement.dataset.t=='dark'?'light':'dar
 if(MQ){const f=()=>applyT();MQ.addEventListener?MQ.addEventListener('change',f):MQ.addListener&&MQ.addListener(f)}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)applyT()});
 applyT();
-const PV='2.00';
+const PV='2.4';
 /* v1.83: the "powered on since" time on the System page counts every second */setInterval(()=>{const e=document.getElementById('upt');if(PG=='sys'&&e&&window.UPB&&!document.hidden)e.innerHTML=dur(window.UPB.v+(Date.now()-window.UPB.t)/1000)},1000);
 /* v1.62: the connection time counts every second on the page itself (the router is asked only every few seconds) */setInterval(()=>{const e=document.getElementById('cu');if(PG=='home'&&e&&window.CUB&&!document.hidden)e.innerHTML=dur(window.CUB.v+(Date.now()-window.CUB.t)/1000)},1000);
 /* v1.60: country flags as small inline SVGs (Windows has no flag emoji, it shows letters like DE) */
