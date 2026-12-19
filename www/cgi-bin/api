@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro API (v2.37) - no daemon, one short-lived shell per request (low RAM)
+# Passwall Pro API (v2.38) - no daemon, one short-lived shell per request (low RAM)
 echo "Content-Type: application/json"; echo
 D=/tmp/wp; mkdir -p $D
 q(){ echo "$QUERY_STRING"|tr '&' '\n'|sed -n "s/^$1=//p"|head -n1|sed 's/+/ /g;s/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g'|while IFS= read -r x;do printf '%b' "$x";done; }
@@ -284,6 +284,7 @@ nodes)
   # subscription entries added through LuCI or by older versions can be unnamed ("@subscribe_list[0]"); the panel needs a real name to delete / rename / update them, so they get one
   rn=$(uci -q show passwall|grep -c '^passwall\.@subscribe_list\['); [ "$rn" -gt 300 ] && rn=300; rc=0
   while [ $rc -lt $rn ]; do rc=$((rc+1)); nm=wpsub$(tr -dc 'a-f0-9' </dev/urandom|head -c 8); uci rename "passwall.@subscribe_list[0]=$nm" 2>/dev/null || break; done
+  for s in $(uci -q show passwall|sed -n 's/^passwall\.\(cfg[0-9a-f]\{6\}\)=subscribe_list$/\1/p'); do nm=wpsub$(tr -dc 'a-f0-9' </dev/urandom|head -c 8); uci rename "passwall.$s=$nm" 2>/dev/null && rc=$((rc+1)); done
   [ $rc -gt 0 ] && uci commit passwall
   mgsubs
   { uci -q show passwall; uci -q show passwallpro.main|sed 's/^passwallpro\.main\./pwp./'; }|tr -d '\001-\011\013-\037\177'|awk -v q="'" -v cur="$(cur)" '
@@ -294,21 +295,23 @@ nodes)
    /^passwall\.[^.=]+\.group=/{split($0,a,/[.=]/);g[a[2]]=unq(substr($0,index($0,"=")+1));next}
    /^passwall\.[^.=]+\.remark=/{split($0,a,/[.=]/);sr[a[2]]=unq(substr($0,index($0,"=")+1));next}
    /^pwp\.n_[^.=]+=/{k=$0;sub(/^pwp\.n_/,"",k);sub(/=.*/,"",k);nmv[k]=unq(substr($0,index($0,"=")+1));next}
+   /^pwp\.r_[^.=]+=/{k=$0;sub(/^pwp\.r_/,"",k);sub(/=.*/,"",k);nmr[k]=unq(substr($0,index($0,"=")+1));next}
    /^passwall\.[^.=]+\.address=/{split($0,a,/[.=]/);ad[a[2]]=unq(substr($0,index($0,"=")+1));next}
    /^passwall\.[^.=]+\.port=/{split($0,a,/[.=]/);pt[a[2]]=unq(substr($0,index($0,"=")+1));next}
    /^passwall\.[^.=]+\.url=/{split($0,a,/[.=]/);su[a[2]]=substr($0,index($0,"=")+1);next}
    function fake(i,  x,y){x=ad[i];y=pt[i];return (x==""||x=="0.0.0.0"||x=="localhost"||index(x,"127.")==1||y==""||y==0||y==1)}
    function inf(i,  m){m=r[i];if(m ~ /اعتبار|xpire|emaining|raffic|⌛|⏳|📊|حجم|ترافیک|باقی/)return 1;if(m ~ /[0-9] ?(GB|MB|TB)/){t=m;gsub(/[0-9.,\/]*[0-9] ?(GB|MB|TB)/,"",t);if(t ~ /[A-Za-z]/)return 0;return fake(i)}return 0}
    END{printf "{\"cur\":\"%s\",\"list\":[",cur;for(i=1;i<=n&&i<=400;i++){printf "%s{\"id\":\"%s\",\"n\":\"%s\",\"g\":\"%s\",\"i\":%d}",(i>1?",":""),o[i],r[o[i]],g[o[i]],inf(o[i])};printf "],\"subs\":[";
-     for(i=1;i<=m;i++){u=su[sl[i]];rem=(index(u,"http://")==2||index(u,"https://")==2)&&!index(u,"/passwallpro/l-");printf "%s{\"id\":\"%s\",\"r\":\"%s\",\"nm\":\"%s\",\"u\":%d}",(i>1?",":""),sl[i],sr[sl[i]],nmv[sl[i]],rem?1:0};print "]}"}' >$C.n; mv $C.n $C; cat $C;;
+     for(i=1;i<=m;i++){u=su[sl[i]];rem=(index(u,"http://")==2||index(u,"https://")==2)&&!index(u,"/passwallpro/l-");nn=nmv[sl[i]];if(nn==""){rk=sr[sl[i]];gsub(/[^0-9a-zA-Z_]/,"_",rk);nn=nmr[rk]};printf "%s{\"id\":\"%s\",\"r\":\"%s\",\"nm\":\"%s\",\"u\":%d}",(i>1?",":""),sl[i],sr[sl[i]],nn,rem?1:0};print "]}"}' >$C.n; mv $C.n $C; cat $C;;
 subname)
   # display name of a subscription tab (the Passwall entry itself is never renamed, so Passwall keeps recognising its configs)
   id=$(subid) || { echo '{"err":"bad"}';exit; }
   v=$(q v|tr -d '\001-\037'|sed 's/["\\]//g;s/^ *//;s/ *$//')
   [ ${#v} -le 120 ] || { echo '{"err":"bad"}';exit; }
   uci set $P=main
-  k=$(printf %s "$id"|tr -c "0-9a-zA-Z_" _)
-  if [ -n "$v" ]; then uci set $P.n_$k="$v"; else uci -q delete $P.n_$k; fi
+  k=$(printf %s "$id"|tr -c "0-9a-zA-Z_" _); rk=$(printf %s "$(uci -q get passwall.$id.remark)"|tr -c "0-9a-zA-Z_" _)
+  # v2.38: the name is stored under the entry id AND under its remark (Passwall never changes the remark), so it is found again even if the id of an unnamed entry changes
+  if [ -n "$v" ]; then uci set $P.n_$k="$v"; [ -n "$rk" ] && uci set $P.r_$rk="$v"; else uci -q delete $P.n_$k; [ -n "$rk" ] && uci -q delete $P.r_$rk; fi
   uci commit passwallpro
   # v2.30: read the name back; the answer says whether it really was saved (the panel used to show "name changed" even when nothing was stored), and the cached tab list is dropped so the next read is fresh
   got=$(uci -q get $P.n_$k); rm -f $D/nodes.json
@@ -323,7 +326,7 @@ delsub)
     for n in $(uci -q show passwall|awk -v g="$rm_" -v q="'" '/^passwall\.[^.=]+=nodes$/{split($0,a,/[.=]/);isn[a[2]]=1;next}/^passwall\.[^.=]+\.group=/{split($0,a,/[.=]/);v=substr($0,index($0,"=")+1);if(substr(v,1,1)==q)v=substr(v,2,length(v)-2);gr[a[2]]=v}END{for(k in gr)if(isn[k]&&gr[k]==g)print k}'); do uci delete passwall.$n; done
   fi
   uci delete passwall.$id; uci commit passwall; curfix
-  k=$(printf %s "$id"|tr -c "0-9a-zA-Z_" _); uci -q delete $P.n_$k; uci commit passwallpro; rm -f $D/si-$k
+  k=$(printf %s "$id"|tr -c "0-9a-zA-Z_" _); uci -q delete $P.n_$k; [ -n "$rm_" ] && uci -q delete $P.r_$(printf %s "$rm_"|tr -c "0-9a-zA-Z_" _); uci commit passwallpro; rm -f $D/si-$k
   printf '{"cur":"%s","en":%s}\n' "$(cur)" "$(bit "$(uci -q get $G.enabled)")";;
 subupd)
   # refresh the subscription link of one tab (or of every remote subscription when the Default tab is open) in the background
