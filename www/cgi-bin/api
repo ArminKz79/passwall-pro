@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro API (v2.36) - no daemon, one short-lived shell per request (low RAM)
+# Passwall Pro API (v2.37) - no daemon, one short-lived shell per request (low RAM)
 echo "Content-Type: application/json"; echo
 D=/tmp/wp; mkdir -p $D
 q(){ echo "$QUERY_STRING"|tr '&' '\n'|sed -n "s/^$1=//p"|head -n1|sed 's/+/ /g;s/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g'|while IFS= read -r x;do printf '%b' "$x";done; }
@@ -304,7 +304,7 @@ nodes)
 subname)
   # display name of a subscription tab (the Passwall entry itself is never renamed, so Passwall keeps recognising its configs)
   id=$(subid) || { echo '{"err":"bad"}';exit; }
-  v=$(q v|tr -d '\000-\037"\\'|sed 's/^ *//;s/ *$//')
+  v=$(q v|tr -d '\001-\037'|sed 's/["\\]//g;s/^ *//;s/ *$//')
   [ ${#v} -le 120 ] || { echo '{"err":"bad"}';exit; }
   uci set $P=main
   k=$(printf %s "$id"|tr -c "0-9a-zA-Z_" _)
@@ -587,7 +587,7 @@ devices)
 devname)
   # custom device name (stored by MAC, shown instead of the DHCP name; empty = back to the automatic name)
   M=$(q mac|tr A-F a-f); case "$M" in *[!0-9a-f:]*|"") echo '{"err":"bad"}';exit;; esac; [ ${#M} = 17 ] || { echo '{"err":"bad"}';exit; }
-  v=$(q v|tr -d '\000-\037"\\'|sed 's/^ *//;s/ *$//'); [ ${#v} -le 120 ] || { echo '{"err":"bad"}';exit; }
+  v=$(q v|tr -d '\001-\037'|sed 's/["\\]//g;s/^ *//;s/ *$//'); [ ${#v} -le 120 ] || { echo '{"err":"bad"}';exit; }
   NF_=/etc/passwallpro-names; touch $NF_; grep -vi "^$M " $NF_ >$NF_.n 2>/dev/null; [ -n "$v" ] && echo "$M $v" >>$NF_.n; mv $NF_.n $NF_; ok;;
 traffic)
   # v1.62: result reused for 4 s (several open panels = one scan), and each conntrack line is read only up to its second "bytes="
