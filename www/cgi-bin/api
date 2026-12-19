@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro API (v1.87) - no daemon, one short-lived shell per request (low RAM)
+# Passwall Pro API (v1.88) - no daemon, one short-lived shell per request (low RAM)
 echo "Content-Type: application/json"; echo
 D=/tmp/wp; mkdir -p $D
 q(){ echo "$QUERY_STRING"|tr '&' '\n'|sed -n "s/^$1=//p"|head -n1|sed 's/+/ /g;s/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g'|while IFS= read -r x;do printf '%b' "$x";done; }
@@ -12,7 +12,7 @@ G='passwall.@global[0]'; P=passwallpro.main
 bgs(){ ( sh -c "$1" >/dev/null 2>&1 </dev/null & ); }
 ksarm(){ [ "$(uci -q get $P.ks)" != 0 ] && [ "$(uci -q get $G.enabled)" = 1 ] && /usr/bin/wp-ks arm; }
 # subscription "info" entries (traffic left / expiry) look like nodes but are not: never select them
-isinfo(){ case "$1" in *اعتبار*|*xpire*|*emaining*|*raffic*|*⌛*|*حجم*|*ترافیک*|*باقی*) return 0;; esac
+isinfo(){ case "$1" in *اعتبار*|*xpire*|*emaining*|*raffic*|*⌛*|*⏳*|*📊*|*حجم*|*ترافیک*|*باقی*) return 0;; esac
   # a name with only a traffic number ("95.19GB") is an info entry only if its address / port is fake; a real config that carries the remaining traffic in its name stays a normal config
   # v1.35: a name that carries real text next to the numbers (e.g. "(Update)|v6.0|S100|28.88GB|11D,8H") is a normal config (it can ping and connect), only a bare "28.88GB" / "23.3GB/50.0GB" can be an info entry
   case "$1" in *[0-9]GB*|*[0-9]\ GB*|*[0-9]MB*|*[0-9]\ MB*|*[0-9]TB*)
@@ -82,6 +82,11 @@ subguard(){ ps w 2>/dev/null|grep -q '[s]ubscribe\.lua' && { echo '{"err":"busy"
 # armed the moment Xray or Passwall's nft table is missing, and it is released again only after the collector has verified the tunnel. Nothing is cut while the tunnel stays up.
 # $1 = the update commands (run in the background); the "heal" step and the tunnel check are added here.
 subrun(){ touch $D/subg
+  # v1.87: the update replaces every node of the group (new ids). Remember the active node by name so it can be selected again afterwards,
+  # and arm the kill switch BEFORE the update starts: Passwall is stopped inside subscribe.lua and polling for it left a gap in which the Iranian IP leaked.
+  sc=$(cur); rm -f $D/subcur
+  nodeok "$sc" && { uci -q get passwall.$sc.remarks >$D/subcur; uci -q get passwall.$sc.group >>$D/subcur; }
+  if [ "$(uci -q get $G.enabled)" = 1 ] && [ "$(uci -q get $P.ks)" != 0 ]; then rm -f $D/tun_ok; /usr/bin/wp-ks arm; fi
   cat >$D/subg.sh <<'EOS'
 D=/tmp/wp
 [ "$(uci -q get passwall.@global[0].enabled)" = 1 ] && [ "$(uci -q get passwallpro.main.ks)" != 0 ] || exit 0
@@ -95,7 +100,7 @@ D=/tmp/wp; sleep 8; n=0
 while [ $n -lt 90 ] && [ "$(uci -q get passwall.@global[0].enabled)" = 1 ] && { ps w 2>/dev/null|grep -q '[i]nit.d/passwall' || ! pidof xray >/dev/null || ! nft list table inet passwall >/dev/null 2>&1; }; do sleep 1; n=$((n+1)); done
 rm -f $D/subg
 EOS
-  bgs "sh $D/subg.sh & $1; sh $D/subw.sh; QUERY_STRING='a=heal&sid=$SID' /www/cgi-bin/passwallpro-api >/dev/null; sleep 15; /usr/bin/wp-collect"; }
+  bgs "sh $D/subg.sh & $1; sh $D/subw.sh; QUERY_STRING='a=subfix&sid=$SID' /www/cgi-bin/passwallpro-api >/dev/null; sleep 15; /usr/bin/wp-collect"; }
 # heavy requests (many processes / big files) run at most 2 at a time: a third one waits up to 8 s, then answers "busy" (the panel retries by itself).
 # Without this, a slow router + the panel's automatic retries pile up processes and RAM.
 heavy(){ w=0
@@ -282,7 +287,7 @@ nodes)
    /^passwall\.[^.=]+\.port=/{split($0,a,/[.=]/);pt[a[2]]=unq(substr($0,index($0,"=")+1));next}
    /^passwall\.[^.=]+\.url=/{split($0,a,/[.=]/);su[a[2]]=substr($0,index($0,"=")+1);next}
    function fake(i,  x,y){x=ad[i];y=pt[i];return (x==""||x=="0.0.0.0"||x=="localhost"||index(x,"127.")==1||y==""||y==0||y==1)}
-   function inf(i,  m){m=r[i];if(m ~ /اعتبار|xpire|emaining|raffic|⌛|حجم|ترافیک|باقی/)return 1;if(m ~ /[0-9] ?(GB|MB|TB)/){t=m;gsub(/[0-9.,\/]*[0-9] ?(GB|MB|TB)/,"",t);if(t ~ /[A-Za-z]/)return 0;return fake(i)}return 0}
+   function inf(i,  m){m=r[i];if(m ~ /اعتبار|xpire|emaining|raffic|⌛|⏳|📊|حجم|ترافیک|باقی/)return 1;if(m ~ /[0-9] ?(GB|MB|TB)/){t=m;gsub(/[0-9.,\/]*[0-9] ?(GB|MB|TB)/,"",t);if(t ~ /[A-Za-z]/)return 0;return fake(i)}return 0}
    END{printf "{\"cur\":\"%s\",\"list\":[",cur;for(i=1;i<=n&&i<=400;i++){printf "%s{\"id\":\"%s\",\"n\":\"%s\",\"g\":\"%s\",\"i\":%d}",(i>1?",":""),o[i],r[o[i]],g[o[i]],inf(o[i])};printf "],\"subs\":[";
      for(i=1;i<=m;i++){u=su[sl[i]];rem=(index(u,"http://")==2||index(u,"https://")==2)&&!index(u,"/passwallpro/l-");printf "%s{\"id\":\"%s\",\"r\":\"%s\",\"nm\":\"%s\",\"u\":%d}",(i>1?",":""),sl[i],sr[sl[i]],nmv[sl[i]],rem?1:0};print "]}"}' >$C.n; mv $C.n $C; cat $C;;
 subname)
@@ -320,6 +325,29 @@ subupd)
   subguard || exit
   for i in $ids; do rm -f $D/si-$(printf "%s" "$i"|tr -c A-Za-z0-9_ _); done
   subrun "for i in $ids; do lua /usr/share/passwall/subscribe.lua start \$i manual; done"; ok;;
+subfix)
+  # after a subscription update: select the same node again (by name; the ids changed), else the first real one; then make sure Passwall + Xray really run
+  c=$(cur)
+  if ! nodeok "$c"; then
+    nm=$(sed -n 1p $D/subcur 2>/dev/null); gr=$(sed -n 2p $D/subcur 2>/dev/null); f=; f2=
+    if [ -n "$nm" ]; then
+      for i in $(uci -q show passwall|sed -n 's/^passwall\.\([^.=]*\)=nodes$/\1/p'); do
+        [ "$(uci -q get passwall.$i.remarks)" = "$nm" ] || continue
+        [ -n "$f2" ] || f2=$i
+        [ "$(uci -q get passwall.$i.group)" = "$gr" ] && { f=$i; break; }
+      done
+    fi
+    [ -n "$f" ] || f=$f2
+    if [ -n "$f" ]; then setn $f; uci commit passwall; else heal; fi
+    ch=1
+  else heal; ch=0; fi
+  rm -f $D/subcur
+  if [ "$(uci -q get $G.enabled)" = 1 ]; then
+    if [ $ch = 1 ] || ! pidof xray >/dev/null || ! nft list table inet passwall >/dev/null 2>&1; then
+      /usr/bin/wp-ks arm; rm -f $D/tun_ok; bgs '/usr/bin/wp-pw restart'
+    fi
+  fi
+  ok;;
 subst)
   # is a subscription update still running (or its Passwall restart / tunnel check not finished yet)?
   if [ -f $D/subg ] || ps w 2>/dev/null|grep -q '[s]ubscribe\.lua'; then echo '{"busy":1}'; else echo '{"busy":0}'; fi;;

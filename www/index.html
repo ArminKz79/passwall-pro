@@ -160,7 +160,7 @@ function theme(){const d=document.documentElement.dataset.t=='dark'?'light':'dar
 if(MQ){const f=()=>applyT();MQ.addEventListener?MQ.addEventListener('change',f):MQ.addListener&&MQ.addListener(f)}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)applyT()});
 applyT();
-const PV='1.87';
+const PV='1.88';
 /* v1.83: the "powered on since" time on the System page counts every second */setInterval(()=>{const e=document.getElementById('upt');if(PG=='sys'&&e&&window.UPB&&!document.hidden)e.innerHTML=dur(window.UPB.v+(Date.now()-window.UPB.t)/1000)},1000);
 /* v1.62: the connection time counts every second on the page itself (the router is asked only every few seconds) */setInterval(()=>{const e=document.getElementById('cu');if(PG=='home'&&e&&window.CUB&&!document.hidden)e.innerHTML=dur(window.CUB.v+(Date.now()-window.CUB.t)/1000)},1000);
 /* v1.60: country flags as small inline SVGs (Windows has no flag emoji, it shows letters like DE) */
@@ -426,7 +426,7 @@ async function ngDel(b){if(!SDX){SDX=1;b.classList.add('arm');b.innerHTML=ic('ch
 async function ngRename(){const x=gTabs().find(y=>y.id==NG);if(!x)return;const v=prompt('نام جدید این سربرگ (خالی = نام پیش‌فرض)',gName(x));if(v===null)return;const r=await api('subname',{id:x.id,r:x.r,v:v.trim().slice(0,24)});if(r.err)return toast('نام نامعتبر است');ND=await api('nodes');nodeList();toast('نام تغییر کرد')}
 async function pingAll(force){const my=++PQ,ids=gList(NG).slice(0,80).map(n=>n.id);for(const id of ids){if(my!=PQ||PG!='vpn'||VT!='node')return;if(!force&&PING[id]!==undefined&&PING[id]!=='…')continue;PING[id]='…';let e=$('#p_'+id);if(e)e.innerHTML=pingCell(id);try{const q=await api('nping',{id});PING[id]={r:q.ms,t:q.tcp,w:q.w}}catch(x){PING[id]={r:-1,t:-1}}e=$('#p_'+id);if(e)e.innerHTML=pingCell(id)}}
 let SUBI={};function siInit(){try{SUBI=JSON.parse(sessionStorage.siC||'{}')||{}}catch(e){SUBI={}}}function siSave(){try{sessionStorage.siC=JSON.stringify(SUBI)}catch(e){}}function siClr(){SUBI={};try{sessionStorage.siC=''}catch(e){}}
-const isInfo=n=>{if(n&&typeof n=='object')return n.i!==undefined?!!n.i:isInfo(n.n);const t=String(n??'');if(/اعتبار|xpire|emaining|raffic|⌛|حجم|ترافیک|باقی/.test(t))return true;return /\d\s?(GB|MB|TB)/.test(t)&&!/[A-Za-z]/.test(t.replace(/[\d.,\/]*\d\s?(GB|MB|TB)/g,''))};
+const isInfo=n=>{if(n&&typeof n=='object')return n.i!==undefined?!!n.i:isInfo(n.n);const t=String(n??'');if(/اعتبار|xpire|emaining|raffic|⌛|⏳|📊|حجم|ترافیک|باقی/.test(t))return true;return /\d\s?(GB|MB|TB)/.test(t)&&!/[A-Za-z]/.test(t.replace(/[\d.,\/]*\d\s?(GB|MB|TB)/g,''))};
 const bytes=n=>{const g=n/1073741824;return g>=1024?(g/1024).toFixed(1)+'TB':g>=1?g.toFixed(1)+'GB':(n/1048576).toFixed(0)+'MB'};
 const siNum=(v,u)=>{v=parseFloat(String(v).replace(/,/g,''));if(isNaN(v))return 0;u=(u||'GB').toUpperCase();return v*({KB:1024,MB:1048576,GB:1073741824,TB:1099511627776}[u]||1073741824)};
 async function siCopy(id,b){let u='';try{u=(await api('suburl',{id})).u||''}catch(e){}if(!u)return toast('لینکی برای کپی نیست');let ok=0;try{await navigator.clipboard.writeText(u);ok=1}catch(e){}if(!ok){const t=document.createElement('textarea');t.value=u;t.style.cssText='position:fixed;opacity:0';document.body.appendChild(t);t.select();try{ok=document.execCommand('copy')}catch(e){}t.remove()}toast(ok?'لینک کپی شد':'کپی نشد')}
@@ -458,7 +458,7 @@ let NG='';
 const siSkel=()=>'<div class="card sbx"><div class=cb><h4>&nbsp;</h4><div class=hp><div class=sbar style="opacity:.45"></div></div></div></div>';
 // v1.83: the volume / expiry numbers are already drawn graphically in the box above the list, so they are cut out of the info entry's name
 // ("(Update)|v6.0|S100|55.64GB|90D,8H" -> "(Update)|v6.0|S100|"). Nothing is cut when the box could not read any number from it.
-const infStrip=(n,g)=>{const nm=String(n.n??'');   /* v1.87: always stripped (the config itself stays and works), no matter whether the box could read the numbers */
+const infStrip=(n,g)=>{const nm=String(n.n??'');   /* v1.88: always stripped (the config itself stays and works), no matter whether the box could read the numbers */
  const P=nm.split('|'),K=P.filter(x=>!/\d\s?(GB|MB|TB|KB)|📊|⏳|\d+\s?[DdHh]\b|اعتبار|روز|ساعت|حجم|ترافیک|باقی|xpire|emaining|raffic/i.test(x));
  return K.length&&K.length<P.length?K.join('|')+'|':nm};
 const siBoxes=()=>{const x=gTabs().find(y=>y.id==NG);if(x){const v=SUBI[x.id];if(x.u&&v===undefined)return siSkel();const d=v&&v.t!=null?v:null,ls=ND.list.filter(n=>n.g==x.r&&isInfo(n));return d||ls.length?siBox(x,d,ls)+(!d&&v&&v.w?'<p class=m style="font-size:11.5px;margin:-4px 0 10px;text-align:center">'+({nomap:'لینک اصلی این سربرگ ذخیره نشده؛ لینک را دوباره وارد کنید',nohdr:'سرور اشتراک اطلاعات حجم کل/مصرف را نفرستاد',bad:'آدرس این سربرگ برای خواندن حجم معتبر نیست'}[v.w]||'اطلاعات حجم از سرور اشتراک دریافت نشد')+(v.w=='err'&&v.m?' ('+H(v.m)+')':'')+(v.d?' ['+H(v.d)+']':'')+'</p>':''):''}

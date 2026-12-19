@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro collector (v1.87) - run by cron every minute (no daemon). State lives in /tmp/wp (a few KB).
+# Passwall Pro collector (v1.88) - run by cron every minute (no daemon). State lives in /tmp/wp (a few KB).
 D=/tmp/wp; mkdir -p $D
 # single instance: a run that is still busy (e.g. restarting passwall) blocks the next cron run
 L=$D/lock
@@ -33,7 +33,7 @@ swids(){ uci -q show passwall|awk -v q="'" '
   function uv(v){if(substr(v,1,1)==q)v=substr(v,2,length(v)-2);return v}
   /^passwall\.[^.=]+=nodes$/{split($0,a,/[.=]/);o[++n]=a[2];next}
   /^passwall\.[^.=]+\.(type|protocol|remarks|address|port)=/{split($0,a,/[.=]/);i=a[2];k=a[3];v=uv(substr($0,index($0,"=")+1));if(k=="type")t[i]=v;else if(k=="protocol")p[i]=v;else if(k=="address")ad[i]=v;else if(k=="port")pt[i]=v;else r[i]=v}
-  function inf(i,  m,x,y,t){m=r[i];if(m ~ /اعتبار|xpire|emaining|raffic|⌛|حجم|ترافیک|باقی/)return 1;if(m ~ /[0-9] ?(GB|MB|TB)/){t=m;gsub(/[0-9.,\/]*[0-9] ?(GB|MB|TB)/,"",t);if(t ~ /[A-Za-z]/)return 0;x=ad[i];y=pt[i];return (x==""||x=="0.0.0.0"||x=="localhost"||index(x,"127.")==1||y==""||y==0||y==1)}return 0}
+  function inf(i,  m,x,y,t){m=r[i];if(m ~ /اعتبار|xpire|emaining|raffic|⌛|⏳|📊|حجم|ترافیک|باقی/)return 1;if(m ~ /[0-9] ?(GB|MB|TB)/){t=m;gsub(/[0-9.,\/]*[0-9] ?(GB|MB|TB)/,"",t);if(t ~ /[A-Za-z]/)return 0;x=ad[i];y=pt[i];return (x==""||x=="0.0.0.0"||x=="localhost"||index(x,"127.")==1||y==""||y==0||y==1)}return 0}
   END{for(j=1;j<=n;j++){i=o[j];if(t[i]=="Xray"&&p[i]!=""&&substr(p[i],1,1)!="_"&&inf(i)==0)print i}}'; }
 # auto switch: move to the next Xray node (wraps around), real HTTP test decides if it works
 swnode(){
