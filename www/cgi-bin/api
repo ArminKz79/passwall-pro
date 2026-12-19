@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro API (v1.89) - no daemon, one short-lived shell per request (low RAM)
+# Passwall Pro API (v1.91) - no daemon, one short-lived shell per request (low RAM)
 echo "Content-Type: application/json"; echo
 D=/tmp/wp; mkdir -p $D
 q(){ echo "$QUERY_STRING"|tr '&' '\n'|sed -n "s/^$1=//p"|head -n1|sed 's/+/ /g;s/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g'|while IFS= read -r x;do printf '%b' "$x";done; }
