@@ -1,11 +1,11 @@
 #!/bin/sh
-# Passwall Pro v1.82 installer / uninstaller (OpenWrt 24.10 = opkg, OpenWrt 25.12+ = apk).
+# Passwall Pro v1.87 installer / uninstaller (OpenWrt 24.10 = opkg, OpenWrt 25.12+ = apk).
 # Usage: sh install.sh        -> asks what to do
 #        sh install.sh 1      -> install      |  sh install.sh 2 -> quick update (panel files only)
 #        sh install.sh 3      -> remove completely
 REPO="https://raw.githubusercontent.com/ArminKz79/passwall-pro/main"
 IRD=/usr/share/passwallpro
-VER=1.82
+VER=1.87
 VF=/etc/passwallpro-version
 clr(){ [ -t 1 ] && { clear 2>/dev/null || printf '\033[2J\033[H'; }; }
 is_inst(){ [ -f /www/passwallpro/index.html ] && [ -f /www/cgi-bin/passwallpro-api ]; }
@@ -255,7 +255,7 @@ for p in luci-app-passwall kmod-nft-socket kmod-nft-tproxy iw; do
 done
 [ -f /etc/init.d/passwall ] || die "Passwall install failed."
 pm_add luci-proto-relay >/dev/null 2>&1 || true   # optional; iptables packages are NOT installed (nftables mode, saves RAM and space)
-# v1.82: miniupnpd (automatic port opening for consoles/games, Game tab). Optional and OFF: the package is tiny (~100 KB on storage) and does nothing and uses no RAM/CPU
+# v1.83: miniupnpd (automatic port opening for consoles/games, Game tab). Optional and OFF: the package is tiny (~100 KB on storage) and does nothing and uses no RAM/CPU
 # until it is switched on from the panel. It is only installed when there is plenty of free storage, and a failure never stops the install.
 if ! pm_has miniupnpd && [ "$(free_kb /overlay)" -ge 4000 ] 2>/dev/null; then
   pm_add miniupnpd >/dev/null 2>&1 || true
