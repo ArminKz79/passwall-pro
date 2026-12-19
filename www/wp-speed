@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro speed test v2.4 (Speedtest.net servers): ping, jitter, download, upload. Run in the background by the panel.
+# Passwall Pro speed test v2.5 (Speedtest.net servers): ping, jitter, download, upload. Run in the background by the panel.
 # Result goes to /tmp/wp/speed as key=value lines. Traffic leaves the router, so with the filter ON it goes through the tunnel.
 D=/tmp/wp; mkdir -p $D; O=$D/speed; T=$D/spt; mkdir -p $T
 W=8   # seconds per phase (download / upload)
@@ -30,14 +30,17 @@ st run list
 # 1) nearest servers from speedtest.net (list is sorted by distance for this connection's IP).
 #    Certificate check is skipped only if the router has no CA bundle (the test just moves random bytes); if speedtest.net cannot be used at all,
 #    Cloudflare's speed endpoints are used instead (same measurement, much more reachable).
-CK=$PXY
-getlist(){ curl -s $CK -m 12 -A 'Mozilla/5.0' 'https://www.speedtest.net/api/js/servers?engine=js&limit=20' 2>/dev/null | sed 's/},[ ]*{/}\n{/g' >$T/list; grep -q '"url"' $T/list; }
+CK=$PXY; WHY=
+# v2.5: the list may come back pretty-printed over several lines (the old code then found no server and fell back to Cloudflare): join everything first.
+# Several ways are tried one after the other: through the tunnel, then directly, each with and without certificate check.
+getlist(){ curl -s $CK -m 12 -A 'Mozilla/5.0' -H 'Accept: application/json' 'https://www.speedtest.net/api/js/servers?engine=js&limit=20&https_functional=true' 2>/dev/null | tr -d '\r\n' | sed 's/}[ ]*,[ ]*{/}\n{/g' >$T/list; grep -q '"url"' $T/list; }
 MODE=ookla
-getlist || { CK="$PXY -k"; getlist; } || MODE=cf
+getlist || { CK="$PXY -k"; getlist; } || { [ -n "$PXY" ] && { CK=; getlist || { CK=-k; getlist; }; }; } || { MODE=cf; WHY=list; }
 best=; UPU=; DLU=; PU=
 if [ $MODE = ookla ]; then
   # 2) the list is sorted by distance from the IP the router uses right now: Iranian IP (filter off) -> Iranian servers, German exit (filter on) -> German servers.
   #    Only servers of that same country are tried (the first entry tells which), the one with the lowest response time wins.
+  #    v2.5: every server is tried over http first and then https (same port), because some servers only answer one of them.
   st run server
   cc0=$(sed -n 's/.*"cc":"\([A-Za-z]*\)".*/\1/p' $T/list|head -n1); bt=99999; tn=0
   while IFS= read -r l || [ -n "$l" ]; do
@@ -45,14 +48,18 @@ if [ $MODE = ookla ]; then
     cc=$(echo "$l"|sed -n 's/.*"cc":"\([A-Za-z]*\)".*/\1/p'); [ -n "$cc0" ] && [ "$cc" != "$cc0" ] && continue
     tn=$((tn+1)); [ $tn -gt 8 ] && break
     nm=$(echo "$l"|sed -n 's/.*"sponsor":"\([^"]*\)".*/\1/p'|tr -d '\\'); ct=$(echo "$l"|sed -n 's/.*"name":"\([^"]*\)".*/\1/p'|tr -d '\\')
-    b=${u%/upload.php}; b=http://${b#*://}
-    t=$(curl -s $CK -m 4 -o /dev/null -w '%{time_total}' "$b/latency.txt" 2>/dev/null); ms=$(awk -v t="${t:-9}" 'BEGIN{printf "%d",t*1000}')
-    [ "$ms" -gt 0 ] && [ "$ms" -lt 3000 ] && [ "$ms" -lt "$bt" ] && { bt=$ms; best=$b; SRV="$nm${ct:+ · $ct}${cc:+, $cc}"; UPU=http://${u#*://}; }
+    r=${u#*://}; r=${r%/upload.php}
+    for sch in http https; do
+      b=$sch://$r
+      t=$(curl -sk $CK -m 4 -o /dev/null -w '%{time_total} %{http_code}' "$b/latency.txt" 2>/dev/null); hc=${t#* }; t=${t%% *}
+      ms=$(awk -v t="${t:-9}" 'BEGIN{printf "%d",t*1000}')
+      [ "$hc" = 200 ] && [ "$ms" -gt 0 ] && [ "$ms" -lt 3000 ] && [ "$ms" -lt "$bt" ] && { bt=$ms; best=$b; SRV="$nm${ct:+ · $ct}${cc:+, $cc}"; UPU=$sch://${u#*://}; break; }
+    done
   done <$T/list
-  [ -n "$best" ] || MODE=cf
+  [ -n "$best" ] || { MODE=cf; WHY=latency; }
 fi
 if [ $MODE = cf ]; then
-  SRV=Cloudflare; best=https://speed.cloudflare.com; PU="$best/__down?bytes=0"; DLU="$best/__down?bytes=25000000"; UPU="$best/__up"
+  SRV="Cloudflare [no Speedtest.net server: $WHY]"; best=https://speed.cloudflare.com; PU="$best/__down?bytes=0"; DLU="$best/__down?bytes=25000000"; UPU="$best/__up"
   curl -s $CK -m 6 -o /dev/null -w '%{http_code}' "$PU" 2>/dev/null|grep -q '^200$' || fail server
 else
   PU="$best/latency.txt"; DLU="$best/random4000x4000.jpg"
@@ -62,7 +69,7 @@ st run ping
 : >$T/p; i=0
 while [ $i -lt 10 ]; do
   # v2.4: the same URL twice on ONE connection; the second answer comes over the already open connection, so its first-byte time is a pure round trip (like the Speedtest app)
-  curl -s $CK -m 5 -o /dev/null -o /dev/null -w '%{time_starttransfer}\n' "$PU" "$PU" 2>/dev/null|awk 'NR==2&&$1>0{printf "%.2f\n",$1*1000}' >>$T/p; i=$((i+1))
+  curl -sk $CK -m 5 -o /dev/null -o /dev/null -w '%{time_starttransfer}\n' "$PU" "$PU" 2>/dev/null|awk 'NR==2&&$1>0{printf "%.2f\n",$1*1000}' >>$T/p; i=$((i+1))
 done
 [ -s $T/p ] || fail ping
 set -- $(awk '{v[NR]=$1; if(NR==1||$1<m)m=$1}END{for(i=2;i<=NR;i++){d=v[i]-v[i-1]; s+=(d<0?-d:d)}; printf "%.1f %.1f",m,(NR>1?s/(NR-1):0)}' $T/p); PING=$1; JIT=$2
