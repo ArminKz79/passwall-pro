@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro API (v2.17) - no daemon, one short-lived shell per request (low RAM)
+# Passwall Pro API (v2.20) - no daemon, one short-lived shell per request (low RAM)
 echo "Content-Type: application/json"; echo
 D=/tmp/wp; mkdir -p $D
 q(){ echo "$QUERY_STRING"|tr '&' '\n'|sed -n "s/^$1=//p"|head -n1|sed 's/+/ /g;s/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g'|while IFS= read -r x;do printf '%b' "$x";done; }
@@ -10,7 +10,10 @@ ubus call session get "{\"ubus_rpc_session\":\"$SID\"}" >/dev/null 2>&1 || { ech
 G='passwall.@global[0]'; P=passwallpro.main
 # background jobs must close every fd, or uhttpd waits for them
 bgs(){ ( sh -c "$1" >/dev/null 2>&1 </dev/null & ); }
-ksarm(){ [ "$(uci -q get $P.ks)" != 0 ] && [ "$(uci -q get $G.enabled)" = 1 ] && /usr/bin/wp-ks arm; }
+# v2.20: ksarm = arm AND forget the old "tunnel verified" mark (a stale mark let the collector / status check release the kill switch in the middle of a restart: the Iranian IP leaked).
+# kspend = a Passwall restart is requested: until wp-pw has finished and verified it, wp-ks refuses every release. Both are called BEFORE anything is changed or restarted.
+ksarm(){ if [ "$(uci -q get $P.ks)" != 0 ] && [ "$(uci -q get $G.enabled)" = 1 ]; then /usr/bin/wp-ks arm; rm -f $D/tun_ok; fi; return 0; }
+kspend(){ [ "$(uci -q get $P.ks)" != 0 ] && [ "$(uci -q get $G.enabled)" = 1 ] && touch $D/pwpend; return 0; }
 # subscription "info" entries (traffic left / expiry) look like nodes but are not: never select them
 isinfo(){ case "$1" in *اعتبار*|*xpire*|*emaining*|*raffic*|*⌛*|*⏳*|*📊*|*حجم*|*ترافیک*|*باقی*) return 0;; esac
   # a name with only a traffic number ("95.19GB") is an info entry only if its address / port is fake; a real config that carries the remaining traffic in its name stays a normal config
@@ -50,7 +53,7 @@ heal(){ c=$(cur); nodeok "$c" && { [ "$(uci -q get $G.node)" = "$c" ] && [ "$(uc
 # after the active config was deleted: pick another real node (and reconnect); with no node left the filter is switched off (and the kill switch released) so the internet is not cut
 curfix(){ nodeok "$(cur)" && return 0
   if heal; then [ "$(uci -q get $G.enabled)" = 1 ] && rst
-  else uci set $G.enabled=0; uci commit passwall; /usr/bin/wp-ks disarm; bgs '/usr/bin/wp-pw stop; sync'; fi; }
+  else uci set $G.enabled=0; uci commit passwall; rm -f $D/pwpend; /usr/bin/wp-ks disarm force; bgs '/usr/bin/wp-pw stop; sync'; fi; }
 # "IPv6 first" (switch in the Protection tab): every Xray config gets domain_strategy=UseIPv6v4 (Xray tries IPv6, falls back to IPv4 only if there is no IPv6 address),
 # Happy Eyeballs off (it would replace the strategy) and Passwall's "IPv6 TProxy" on. Re-applied on every restart, so configs added by a subscription update get it too.
 # $1 = 1 apply, 0 remove. Prints nothing; commits only when something changed.
@@ -70,7 +73,7 @@ v6papply(){ ch=0
     [ "$(uci -q get $G.filter_proxy_ipv6)" = 1 ] || { uci set $G.filter_proxy_ipv6=1; ch=1; }   # back to the installer default
   fi
   [ $ch = 1 ] && uci commit passwall; return 0; }
-rst(){ ra6fix; [ "$(uci -q get $P.v6p)" = 1 ] && v6papply 1; heal; ksarm; rm -f $D/tun_since; bgs '/usr/bin/wp-pw restart; sleep 25; /usr/bin/wp-collect'; }
+rst(){ kspend; ksarm; ra6fix; [ "$(uci -q get $P.v6p)" = 1 ] && v6papply 1; heal; kspend; ksarm; rm -f $D/tun_since; bgs '/usr/bin/wp-pw restart; sleep 25; /usr/bin/wp-collect'; }
 ok(){ echo '{}'; }
 # available RAM in KB
 memav(){ awk '/^MemAvailable/{a=$2}/^MemFree/{f=$2}/^Buffers/{b=$2}/^Cached/{c=$2}END{print (a?a:f+b+c)+0}' /proc/meminfo; }
@@ -150,11 +153,14 @@ cpu(){ cs(){ read -r _ u n s i w q sq st _ </proc/stat; echo $((u+n+s+i+w+q+sq+s
 ping1(){ ping -c2 -W1 -q "$1" 2>/dev/null|awk '/packet loss/{for(i=1;i<=NF;i++)if($i~/%/)l=$i+0}/min\/avg\/max/{split($4,a,"/");m=a[2]}END{printf "%d %d",m+0.5,(l==""?100:l)}'; }
 gwip(){ ip -4 route show default 2>/dev/null|awk '/ via /&&!/ dev (tun|tap|wg|utun)/{for(i=1;i<NF;i++)if($i=="via"){print $(i+1);exit}}'; }
 
-R=/usr/share/passwall/rules; IRD=/usr/share/passwallpro; CU=/etc/passwallpro-custom
+# v2.19: Passwall (new versions) reads and shows the user lists in /etc/passwall/rules (LuCI Direct List page); older ones used /usr/share/passwall/rules
+R=/etc/passwall/rules; [ -d $R ] || R=/usr/share/passwall/rules; IRD=/usr/share/passwallpro; CU=/etc/passwallpro-custom
 iron(){ [ "$(uci -q get $P.ir)" != 0 ]; }
-ircompose(){ mkdir -p $IRD; for t in ip host; do
+ircompose(){ mkdir -p $IRD; IRCH=0; for t in ip host; do
     [ -s $IRD/iran_$t ] || { [ -s $R/direct_$t ] && cp $R/direct_$t $IRD/iran_$t; }
-    { iron && cat $IRD/iran_$t 2>/dev/null; cat $CU.$t 2>/dev/null; } >$R/direct_$t.new; mv $R/direct_$t.new $R/direct_$t; done; }
+    { iron && cat $IRD/iran_$t 2>/dev/null; cat $CU.$t 2>/dev/null; } >$R/direct_$t.new
+    cmp -s $R/direct_$t.new $R/direct_$t 2>/dev/null || { IRCH=1; kspend; ksarm; }   # v2.19: IRCH=1 when Passwall's list really changed; v2.20: the kill switch is armed before the list is replaced
+    mv $R/direct_$t.new $R/direct_$t; done; }
 
 # subscription entries are called Sub1, Sub2 ... (older versions: "Passwall Pro Subs", "Passwall Pro Subs 2"); nextsub = first free number after the highest
 nextsub(){ mx=0; for n in $(uci -q show passwall|sed -n "s/^passwall\.[^.=]*\.remark='Sub\([0-9][0-9]*\)'$/\1/p"); do [ "$n" -gt "$mx" ] && mx=$n; done; echo $((mx+1)); }
@@ -213,7 +219,7 @@ status)
   pw=0; pidof xray >/dev/null && pw=1
   # Fast "connected" detection: as soon as Passwall's log says the start finished ("Execution complete" / "运行完成") and xray runs, verify the tunnel
   # right here (same 204 check as the collector) instead of waiting for the next cron run; on success mark it up and release the kill switch.
-  if [ $pw = 1 ] && [ ! -f $D/tun_ok ] && [ "$(uci -q get $G.enabled)" = 1 ] && nft list table inet passwall >/dev/null 2>&1 && [ -f /tmp/log/passwall.log ] && tail -n 80 /tmp/log/passwall.log 2>/dev/null|grep -qE 'Execution complete|运行完成'; then
+  if [ $pw = 1 ] && [ ! -f $D/tun_ok ] && [ "$(uci -q get $G.enabled)" = 1 ] && nft list table inet passwall >/dev/null 2>&1 && [ -f /tmp/log/passwall.log ] && tail -n 80 /tmp/log/passwall.log 2>/dev/null|grep -qE 'Execution complete|运行完成' && ! /usr/bin/wp-ks busy; then   # v2.20: "! wp-ks busy": during a restart the old Xray, the old table and the old log line still look "connected" and released the kill switch while Passwall was about to be stopped
     qn=$(date +%s); qt=$(cat $D/qchk 2>/dev/null); case "$qt" in ""|*[!0-9]*) qt=0;; esac
     if [ $((qn-qt)) -ge 4 ]; then
       echo $qn >$D/qchk
@@ -265,9 +271,11 @@ toggle)
   v=$(bit "$(q v)")
   # never switch on without a valid node (otherwise Passwall has nothing to connect to while the kill switch cuts the internet)
   [ $v = 1 ] && { heal || { echo '{"err":"nonode"}';exit; }; }
+  # v2.20: turning the filter ON: the kill switch is armed BEFORE the switch is set (no moment in which the filter is on but the kill switch is not)
+  [ $v = 1 ] && [ "$(uci -q get $P.ks)" != 0 ] && { touch $D/pwpend; /usr/bin/wp-ks arm; rm -f $D/tun_ok; }
   uci set $G.enabled=$v; uci commit passwall
   # (v1.62: no more drop_caches here - it only evicts the page cache and makes the USB drive re-read programs; the kernel frees cache by itself when needed)
-  if [ $v = 1 ]; then rst; else /usr/bin/wp-ks disarm; bgs '/usr/bin/wp-pw stop; sync'; fi; ok;;
+  if [ $v = 1 ]; then rst; else rm -f $D/pwpend; /usr/bin/wp-ks disarm; bgs '/usr/bin/wp-pw stop; sync'; fi; ok;;   # off by hand = the only case in which the modem's own IP is used on purpose
 nodes)
   # v1.62: the answer is cached until the Passwall / panel config changes (max 1 min); with hundreds of configs "uci show" is slow and was run several times per call
   C=$D/nodes.json
@@ -347,7 +355,7 @@ subfix)
   rm -f $D/subcur
   if [ "$(uci -q get $G.enabled)" = 1 ]; then
     if [ $ch = 1 ] || ! pidof xray >/dev/null || ! nft list table inet passwall >/dev/null 2>&1; then
-      /usr/bin/wp-ks arm; rm -f $D/tun_ok; bgs '/usr/bin/wp-pw restart'
+      kspend; ksarm; bgs '/usr/bin/wp-pw restart'
     fi
   fi
   ok;;
@@ -446,7 +454,7 @@ setnode)
   [ "$(uci -q get $G.node)" = "$id" ] && [ "$(uci -q get $G.tcp_node)" = "$id" ] || { setn $id; uci commit passwall; }
   [ "$(uci -q get $G.node)" = "$id" ] || { echo '{"err":"set"}';exit; }
   # filter on: switch off, then on again so it connects to the new node (kill switch stays armed in between)
-  [ "$(uci -q get $G.enabled)" = 1 ] && { ksarm; rm -f $D/tun_since; bgs '/usr/bin/wp-pw cycle; sleep 25; /usr/bin/wp-collect'; }; ok;;
+  [ "$(uci -q get $G.enabled)" = 1 ] && { kspend; ksarm; rm -f $D/tun_since; bgs '/usr/bin/wp-pw cycle; sleep 25; /usr/bin/wp-collect'; }; ok;;
 suburl)
   id=$(subid) || { echo '{}';exit; }
   u=$(uci -q get passwall.$id.url)
@@ -720,7 +728,7 @@ dnsget)
   dd=; [ -n "$(uci -q get $G.direct_dns_mode)" ] && dd=$(uci -q get $G.direct_dns)
   printf '{"remote":"%s","proto":"%s","dd":"%s"}\n' "$(uci -q get $G.remote_dns|esc)" $pr "$(echo "$dd"|esc)";;
 ddset)
-  # v2.17: Passwall "Direct DNS" = the DNS used for the Iranian / direct sites. Auto = the first DNS of the modem, which often cannot resolve .ir domains
+  # v2.19: Passwall "Direct DNS" = the DNS used for the Iranian / direct sites. Auto = the first DNS of the modem, which often cannot resolve .ir domains
   v=$(q v)
   if [ -z "$v" ]; then uci -q delete $G.direct_dns_mode; uci -q delete $G.direct_dns
   else
@@ -768,11 +776,11 @@ opt)
   k=$(q k); v=$(bit "$(q v)")
   [ "$k" = ks ] && [ $v = 1 ] && [ "$(uci -q get $G.udp_proxy_mode)" != proxy ] && { echo '{"err":"udp"}';exit; }   # v1.83: kill switch and direct UDP exclude each other
   case "$k" in ks|wd|as) uci set $P=main; uci set $P.$k=$v; uci commit passwallpro
-    [ $k = ks ] && { if [ $v = 0 ]; then /usr/bin/wp-ks disarm; elif [ ! -f $D/tun_ok ]; then ksarm; fi; };; esac; ok;;
+    [ $k = ks ] && { if [ $v = 0 ]; then /usr/bin/wp-ks disarm force; elif [ ! -f $D/tun_ok ]; then ksarm; fi; /usr/bin/wp-ks v6; };; esac; ok;;
 v6p)
   # IPv6 first (v6 -> v4). Needs IPv6 switched on in the panel; applied to all Xray configs, then Passwall restarts if it is running
   v=$(bit "$(q v)"); uci set $P=main; uci set $P.v6p=$v; uci commit passwallpro; v6papply $v
-  [ "$(uci -q get $G.enabled)" = 1 ] && rst; rm -f $D/ipc; ok;;
+  [ "$(uci -q get $G.enabled)" = 1 ] && rst; /usr/bin/wp-ks v6; rm -f $D/ipc; ok;;
 v6)
   if [ "$(q v)" = 0 ]; then
     uci set dhcp.lan.dhcpv6=disabled; uci set dhcp.lan.ra=disabled; uci set dhcp.lan.ndp=disabled; uci set dhcp.@dnsmasq[0].filter_aaaa=1
@@ -928,8 +936,10 @@ ir)
   mkdir -p $IRD; for t in ip host; do [ -s $IRD/iran_$t ] || { [ -s $R/direct_$t ] && iron && cp $R/direct_$t $IRD/iran_$t; }; done; cn(){ [ -s "$1" ] && wc -l <"$1" || echo 0; }
   printf '{"on":%s,"nip":%s,"nhost":%s,"upd":"%s","c":"%s"}\n' $(iron && echo 1 || echo 0) "$(cn $IRD/iran_ip|tr -d ' ')" "$(cn $IRD/iran_host|tr -d ' ')" "$(uci -q get $P.ir_upd)" "$(cat $CU.ip $CU.host 2>/dev/null|esc_nl)";;
 irset)
+  kspend; ksarm   # v2.20: Iran bypass on / off = Passwall restart; the kill switch is armed first, before anything is touched
   uci set $P=main; uci set $P.ir=$(bit "$(q v)"); uci commit passwallpro; ircompose; rst; ok;;
 irsave)
+  kspend; ksarm
   body=$(head -c "${CONTENT_LENGTH:-0}" | head -c 8000|tr -d '\r')
   : >$CU.ip.n; : >$CU.host.n
   printf '%s\n' "$body"|tr ',; ' '\n\n\n'|sed 's/^[[:space:]]*//;s/[[:space:]]*$//'|grep -v '^$'|head -n 300|while IFS= read -r l; do
@@ -941,7 +951,7 @@ irupd)
   wplib >$D/getlib.sh
   bgs ". /tmp/wp/getlib.sh; cd $IRD 2>/dev/null || { mkdir -p $IRD; cd $IRD; }; B=https://raw.githubusercontent.com/ArminKz79/passwall-pro; s=\$(wpget 10 https://api.github.com/repos/ArminKz79/passwall-pro/commits/main 'Accept: application/vnd.github.sha' | head -c 40); case \"\$s\" in *[!0-9a-f]*|'') s=main;; esac; [ \${#s} = 40 ] || s=main; U=\$B/\$s/iran; g=0; for f in ip host; do m=100; [ \$f = ip ] && m=500; if wpdl iran_\$f.new \"\$U/direct_\$f?t=\$(date +%s)\" && [ \"\$(wc -c <iran_\$f.new)\" -ge \$m ]; then mv iran_\$f.new iran_\$f; g=1; else rm -f iran_\$f.new; fi; done; [ \$g = 1 ] && uci set $P.ir_upd=\$(date +%F) && uci commit passwallpro; QUERY_STRING='a=ircomp&sid=$SID' /www/cgi-bin/passwallpro-api"
   ok;;
-ircomp) ircompose; rst; ok;;
+ircomp) ircompose; [ "$IRCH" = 1 ] && rst; ok;;
 myip)
   # exit country + IP as seen from the router: through the tunnel when Passwall is on (localhost proxy), direct when off.
   # Several services are tried one after another (HTTPS first); if none can tell the country, the IP is still shown and
@@ -1057,7 +1067,7 @@ factoryreset)
   # nothing may write to the config while it is being cleaned
   for fp in $(ps w 2>/dev/null|awk '/[s]ubscribe\.lua/{print $1}'); do kill $fp 2>/dev/null; done
   uci set $G.enabled=0; uci commit passwall
-  /usr/bin/wp-ks disarm; /usr/bin/wp-ks unblk
+  rm -f $D/pwpend; /usr/bin/wp-ks disarm force; /usr/bin/wp-ks unblk
   # 1) Passwall: all configs, all subscription entries, socks entries (they point to configs) and the per-device "direct" rules of the panel
   uci -q show passwall|sed -n 's/^passwall\.\([^.=]*\)=\(nodes\|subscribe_list\|socks\)$/delete passwall.\1/p;s/^passwall\.\(wd_[0-9a-f]*\)=acl_rule$/delete passwall.\1/p'|uci -q batch
   uci -q delete $G.node; uci -q delete $G.tcp_node; uci set $G.udp_node=tcp

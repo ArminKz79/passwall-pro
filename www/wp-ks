@@ -1,11 +1,46 @@
 #!/bin/sh
-# Passwall Pro kill switch + device blocking (v2.17). Own nft tables (survive firewall/passwall reloads, nothing written to flash).
+# Passwall Pro kill switch + device blocking (v2.20). Own nft tables (survive firewall/passwall reloads, nothing written to flash).
 # Kill switch (table wpks): while armed, LAN and guest -> outside forwarding is dropped (IPv4+IPv6). The router itself,
 #   the panel, DNS and the Passwall transparent proxy (redirected to the router) keep working.
 # Blocking (table wpblk): devices listed in /etc/passwallpro-blocked lose their internet (and any traffic to other devices): it is dropped at the very first hook,
 #   before Passwall can redirect it. The router itself stays reachable for them (panel, LuCI, DNS, DHCP), so a blocked device can always undo the block.
-T=wpks; D=/tmp/wp; BLF=/etc/passwallpro-blocked; mkdir -p $D
-arm(){ nft list table inet $T >/dev/null 2>&1 && return
+# v2.20: while the kill switch is ON and the filter is ON, nothing may release the kill switch unless the tunnel is really up and nothing is restarting Passwall.
+#   disarm = guarded (refuses while a restart is pending / running / a subscription update runs / Xray or Passwall's table is missing); "disarm force" = unconditional (uninstall)
+#   release = used by wp-pw only, after it verified the tunnel itself (it holds the restart lock, so the guard must not apply to it)
+#   guard = fail closed: arm when the filter is on but the tunnel is not up; hotplug = a network change may reload Passwall: arm first, the collector releases after verifying
+#   v6 = IPv6 guard (table wpks6): while the kill switch is on and Passwall's "IPv6 TProxy" is off, forwarded IPv6 is rejected (it would bypass the tunnel with the modem's own IPv6)
+T=wpks; T6=wpks6; D=/tmp/wp; BLF=/etc/passwallpro-blocked; P=passwallpro.main; G='passwall.@global[0]'; mkdir -p $D
+pend(){ [ -f $D/pwpend ] && [ -n "$(find $D/pwpend -mmin -3 2>/dev/null)" ]; }   # a Passwall restart was requested and has not finished (max 3 min)
+ksreq(){ [ "$(uci -q get $P.ks)" != 0 ] && { [ "$(uci -q get $G.enabled)" = 1 ] || pend; }; }   # the kill switch has to protect right now
+tunup(){ pidof xray >/dev/null 2>&1 && nft list table inet passwall >/dev/null 2>&1; }
+pwbusy(){
+  [ -f $D/pw_next ] && return 0
+  pend && return 0
+  if [ -d $D/pwlock ]; then lp=$(cat $D/pwlock/pid 2>/dev/null)
+    if [ -n "$lp" ]; then kill -0 "$lp" 2>/dev/null && return 0; else [ -z "$(find $D/pwlock -mmin +1 2>/dev/null)" ] && return 0; fi
+  fi
+  [ -f $D/subg ] && [ -z "$(find $D/subg -mmin +5 2>/dev/null)" ] && return 0
+  ps w 2>/dev/null | grep -q '[i]nit.d/passwall' && return 0   # Passwall is being started / stopped by anything (LuCI, hotplug, cron)
+  return 1; }
+v6guard(){
+  if ksreq && [ "$(uci -q get passwall.@global_forwarding[0].ipv6_tproxy)" != 1 ]; then
+    nft list table inet $T6 >/dev/null 2>&1 || nft -f - <<NFT
+table inet $T6 {
+  chain wpfwd6 {
+    type filter hook forward priority -11; policy accept;
+    meta nfproto ipv6 iifname { "br-lan", "br-wpguest" } oifname != { "br-lan", "br-wpguest" } counter reject with icmpx type admin-prohibited
+  }
+}
+NFT
+  else nft delete table inet $T6 >/dev/null 2>&1; fi
+  return 0; }
+# connections that were already established (direct ones, also flow-offloaded ones that skip the forward hook) must not keep running outside the tunnel
+flushct(){
+  if command -v conntrack >/dev/null 2>&1; then
+    for ip in $(ip -4 neigh show 2>/dev/null | awk '$1 ~ /^[0-9.]+$/ {print $1}'); do conntrack -D -s $ip >/dev/null 2>&1; done
+  elif [ -w /proc/net/nf_conntrack ]; then { echo f >/proc/net/nf_conntrack; } 2>/dev/null; fi
+  return 0; }
+arm(){ nft list table inet $T >/dev/null 2>&1 && { v6guard; return 0; }
   nft -f - <<NFT && touch $D/ks_on
 table inet $T {
   chain wpfwd {
@@ -15,8 +50,12 @@ table inet $T {
   }
 }
 NFT
-}
-disarm(){ nft delete table inet $T >/dev/null 2>&1; rm -f $D/ks_on; }
+  [ -f $D/ks_on ] && flushct
+  v6guard; return 0; }
+disarm(){
+  if [ "$1" != force ] && ksreq && { pwbusy || ! tunup; }; then return 1; fi   # v2.20: guarded
+  nft delete table inet $T >/dev/null 2>&1; rm -f $D/ks_on; v6guard; return 0; }
+release(){ ksreq && ! tunup && return 1; nft delete table inet $T >/dev/null 2>&1; rm -f $D/ks_on; v6guard; return 0; }
 blk(){ nft delete table inet wpblk >/dev/null 2>&1
   [ -s $BLF ] || return 0
   set=$(grep -E '^([0-9a-f]{2}:){5}[0-9a-f]{2}$' $BLF | tr '\n' ',' | sed 's/,$//')
@@ -55,13 +94,22 @@ direct(){ M=$1; V=$2; LV=$D/direct_live; touch $LV
 case "$1" in
   direct) command -v nft >/dev/null 2>&1 || exit 1; direct "$2" "$3"; exit $?;;
   arm) command -v nft >/dev/null 2>&1 && arm;;
-  disarm) disarm;;
-  off) uci set passwallpro.main=main; uci set passwallpro.main.ks=0; uci commit passwallpro; disarm; echo "Kill switch is OFF (re-enable it from the panel: Filter -> Protection).";;   # emergency: disarm AND stop the collector from re-arming
+  disarm) disarm "$2"; exit $?;;
+  release) release; exit $?;;
+  busy) pwbusy; exit $?;;
+  v6) command -v nft >/dev/null 2>&1 && v6guard;;
+  guard) command -v nft >/dev/null 2>&1 || exit 0
+    v6guard
+    if ksreq && [ "$(uci -q get $G.enabled)" = 1 ] && ! tunup; then rm -f $D/tun_ok; arm; fi;;
+  hotplug) command -v nft >/dev/null 2>&1 || exit 0
+    if ksreq && [ "$(uci -q get $G.enabled)" = 1 ]; then rm -f $D/tun_ok; arm; ( sleep 25; /usr/bin/wp-collect ) >/dev/null 2>&1 </dev/null & fi;;
+  off) uci set passwallpro.main=main; uci set passwallpro.main.ks=0; uci commit passwallpro; disarm force; echo "Kill switch is OFF (re-enable it from the panel: Filter -> Protection).";;   # emergency: disarm AND stop the collector from re-arming
   blk) command -v nft >/dev/null 2>&1 && blk;;
   unblk) nft delete table inet wpblk >/dev/null 2>&1;;
   boot) # fail closed from the first second: stay armed until the collector confirms the tunnel works
     uci -q get firewall.wp_ks >/dev/null && { uci -q delete firewall.wp_ks; uci commit firewall; }   # old (v1-v6) method
     command -v nft >/dev/null 2>&1 && blk
-    [ "$(uci -q get passwallpro.main.ks)" != 0 ] && [ "$(uci -q get passwall.@global[0].enabled)" = 1 ] && command -v nft >/dev/null 2>&1 && arm;;
+    [ "$(uci -q get passwallpro.main.ks)" != 0 ] && [ "$(uci -q get passwall.@global[0].enabled)" = 1 ] && command -v nft >/dev/null 2>&1 && arm
+    command -v nft >/dev/null 2>&1 && v6guard;;
 esac
 exit 0

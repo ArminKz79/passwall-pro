@@ -1,11 +1,11 @@
 #!/bin/sh
-# Passwall Pro v2.17 installer / uninstaller (OpenWrt 24.10 = opkg, OpenWrt 25.12+ = apk).
+# Passwall Pro v2.20 installer / uninstaller (OpenWrt 24.10 = opkg, OpenWrt 25.12+ = apk).
 # Usage: sh install.sh        -> asks what to do
 #        sh install.sh 1      -> install      |  sh install.sh 2 -> quick update (panel files only)
 #        sh install.sh 3      -> remove completely
 REPO="https://raw.githubusercontent.com/ArminKz79/passwall-pro/main"
 IRD=/usr/share/passwallpro
-VER=2.17
+VER=2.20
 VF=/etc/passwallpro-version
 clr(){ [ -t 1 ] && { clear 2>/dev/null || printf '\033[2J\033[H'; }; }
 is_inst(){ [ -f /www/passwallpro/index.html ] && [ -f /www/cgi-bin/passwallpro-api ]; }
@@ -85,6 +85,17 @@ cp $W/wp-ks /usr/bin/wp-ks; chmod 755 /usr/bin/wp-ks
 cp $W/wp-speed /usr/bin/wp-speed; chmod 755 /usr/bin/wp-speed
 cp $W/wp-pw /usr/bin/wp-pw; chmod 755 /usr/bin/wp-pw
 cp $W/wp-mem /usr/bin/wp-mem; chmod 755 /usr/bin/wp-mem
+# v2.20: a network change (modem reconnect, Wi-Fi client drop) can make Passwall reload itself: the kill switch is armed first (wp-ks hotplug), the collector releases it after verifying the tunnel
+mkdir -p /etc/hotplug.d/iface
+cat >/etc/hotplug.d/iface/01-passwallpro-ks <<'EOF'
+#!/bin/sh
+# Passwall Pro v2.20: arm the kill switch before Passwall (hotplug 98-passwall) reacts to a network change.
+[ "$ACTION" = ifup ] || [ "$ACTION" = ifdown ] || exit 0
+case "$INTERFACE" in lan|loopback|lo|wpguest) exit 0;; esac
+[ -x /usr/bin/wp-ks ] && /usr/bin/wp-ks hotplug
+exit 0
+EOF
+chmod 755 /etc/hotplug.d/iface/01-passwallpro-ks
 # router name (System -> Hostname) is set to WRT-Pro after every install and update
 if [ "$(uci -q get system.@system[0].hostname)" != WRT-Pro ]; then
   uci set system.@system[0].hostname='WRT-Pro'; uci commit system
@@ -128,6 +139,32 @@ EOF
 sysctl -p /etc/sysctl.d/99-passwallpro.conf >/dev/null 2>&1
 }
 
+# v2.19: download the newest Iran lists and put them where Passwall reads them (the LuCI "Direct List" page = /etc/passwall/rules),
+# together with the user's own entries; the Iran part is left out when the bypass is switched off in the panel.
+# Passwall is restarted only when a list really changed and Passwall is on. "iran_apply norestart" never restarts.
+iran_apply() {
+  mkdir -p $IRD; R=/etc/passwall/rules; [ -d $R ] || R=/usr/share/passwall/rules; mkdir -p $R
+  for f in ip host; do
+    if ! fetch $REPO/iran/direct_$f $IRD/iran_$f $([ $f = ip ] && echo 5000 || echo 100); then
+      warn "could not download the Iran $f list (the old one is kept)"
+      [ -s $IRD/iran_$f ] || { [ -s $R/direct_$f ] && cp $R/direct_$f $IRD/iran_$f; }
+    fi
+  done
+  ON=1; [ "$(uci -q get passwallpro.main.ir)" = 0 ] && ON=0
+  CHG=0
+  for f in ip host; do
+    { [ $ON = 1 ] && cat $IRD/iran_$f 2>/dev/null; cat /etc/passwallpro-custom.$f 2>/dev/null; } >$R/direct_$f.new
+    cmp -s $R/direct_$f.new $R/direct_$f 2>/dev/null || { CHG=1; mv $R/direct_$f.new $R/direct_$f; }
+    rm -f $R/direct_$f.new
+  done
+  if [ $CHG = 1 ]; then
+    echo "Iran lists: applied to Passwall ($R)"
+    if [ "$1" != norestart ] && [ "$(uci -q get passwall.@global[0].enabled)" = 1 ]; then
+      if [ -x /usr/bin/wp-pw ]; then /usr/bin/wp-pw restart >/dev/null 2>&1; else /etc/init.d/passwall restart >/dev/null 2>&1; fi
+    fi
+  else echo "Iran lists: already up to date in Passwall"; fi
+}
+
 do_update() {
 echo "Quick update: panel files only (Passwall, Xray and your settings are not touched)"
 [ "$(id -u)" = 0 ] || die "run as root"
@@ -138,8 +175,10 @@ dl_panel
 prog 50 "[2/3] Replacing panel files"
 put_panel
 fix_delay
+prog 70 "[2/3] Iran direct lists (Passwall)"
+iran_apply
 # v1.60+: default DNS is TCP (UDP DNS through the tunnel gives empty/poisoned answers for some sites); migrate once from older versions
-if [ "$OLD" != "$VER" ] && [ "$(uci -q get passwall.@global[0].dns_mode)" = udp ]; then uci set passwall.@global[0].dns_mode=tcp; uci set passwall.@global[0].remote_dns=8.8.8.8; uci commit passwall; /etc/init.d/passwall restart >/dev/null 2>&1; fi
+if [ "$OLD" != "$VER" ] && [ "$(uci -q get passwall.@global[0].dns_mode)" = udp ]; then uci set passwall.@global[0].dns_mode=tcp; uci set passwall.@global[0].remote_dns=8.8.8.8; uci commit passwall; /usr/bin/wp-pw restart >/dev/null 2>&1; fi   # v2.20: through wp-pw (kill switch armed first)
 printf '#!/bin/sh /etc/rc.common\nSTART=19\nstart() { /usr/bin/wp-ks boot; }\nstop() { :; }\n' >/etc/init.d/wp-ks; chmod 755 /etc/init.d/wp-ks; /etc/init.d/wp-ks enable
 grep -q wp-collect /etc/crontabs/root 2>/dev/null || echo "* * * * * /usr/bin/wp-collect" >> /etc/crontabs/root
 sed -i '/drop_caches/d' /etc/crontabs/root 2>/dev/null
@@ -302,11 +341,7 @@ if [ "$CM" -gt 32768 ]; then
 fi
 
 prog 82 "[4/6] Iran direct lists"
-mkdir -p $IRD; R=/usr/share/passwall/rules; mkdir -p $R
-for f in ip host; do
-  if fetch $REPO/iran/direct_$f $IRD/iran_$f $([ $f = ip ] && echo 5000 || echo 100); then cp $IRD/iran_$f $R/direct_$f
-  else warn "could not download the Iran $f list (the old one is kept)"; [ -s $R/direct_$f ] && [ ! -s $IRD/iran_$f ] && cp $R/direct_$f $IRD/iran_$f; fi
-done
+iran_apply norestart   # v2.19: download + compose (Iran list + your own entries) into the folder Passwall reads
 G='passwall.@global[0]'; F='passwall.@global_forwarding[0]'
 uci set $G.tcp_proxy_mode=proxy; uci set $G.udp_proxy_mode=proxy; uci set $G.remote_dns=8.8.4.4
 uci set $G.dns_mode=tcp; uci set $G.udp_node=tcp; uci set $G.chn_list=0; uci set $G.enabled=0; uci set $G.localhost_proxy=1
@@ -381,7 +416,7 @@ echo "If you are ever locked out by the kill switch, run over SSH: /usr/bin/wp-k
 
 do_uninstall() {
 echo "[1/4] Stopping collector and web panel"
-/usr/bin/wp-ks disarm 2>/dev/null; /usr/bin/wp-ks unblk 2>/dev/null; /etc/init.d/wp-ks disable 2>/dev/null; rm -f /etc/init.d/wp-ks /usr/bin/wp-ks
+/usr/bin/wp-ks disarm force 2>/dev/null; nft delete table inet wpks6 >/dev/null 2>&1; rm -f /etc/hotplug.d/iface/01-passwallpro-ks; /usr/bin/wp-ks unblk 2>/dev/null; /etc/init.d/wp-ks disable 2>/dev/null; rm -f /etc/init.d/wp-ks /usr/bin/wp-ks
 sed -i '/wp-collect/d;/wp-mem/d;/drop_caches/d' /etc/crontabs/root 2>/dev/null; /etc/init.d/cron restart >/dev/null 2>&1
 uci -q delete uhttpd.wrt; uci commit uhttpd; /etc/init.d/uhttpd restart >/dev/null 2>&1
 echo "[2/4] Removing settings created by the panel (guest WiFi, blocks, kill switch, subscriptions)"

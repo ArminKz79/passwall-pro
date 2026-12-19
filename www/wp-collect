@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro collector (v2.17) - run by cron every minute (no daemon). State lives in /tmp/wp (a few KB).
+# Passwall Pro collector (v2.20) - run by cron every minute (no daemon). State lives in /tmp/wp (a few KB).
 D=/tmp/wp; mkdir -p $D
 # single instance: a run that is still busy (e.g. restarting passwall) blocks the next cron run
 L=$D/lock
@@ -24,14 +24,15 @@ mi=$(date +%M); mi=${mi#0}; [ $(( ${mi:-0} % 5 )) = 0 ] && { echo "$(date +%s) $
 # so the tunnel is not judged (no failure counting, no restart). Restarting a router that is already overloaded only makes it worse.
 busy(){
   [ -d $D/pwlock ] && kill -0 "$(cat $D/pwlock/pid 2>/dev/null)" 2>/dev/null && return 0
-  [ -f $D/subg ] && [ -z "$(find $D/subg -mmin +5 2>/dev/null)" ] && return 0   # v2.17: a subscription update is running (Passwall restarts itself inside it): the state is left exactly as it is
+  [ -f $D/subg ] && [ -z "$(find $D/subg -mmin +5 2>/dev/null)" ] && return 0   # v2.19: a subscription update is running (Passwall restarts itself inside it): the state is left exactly as it is
+  ps w 2>/dev/null | grep -q '[i]nit.d/passwall' && return 0   # v2.20: Passwall is being started / stopped / restarted right now (by anything)
   [ "$(sed -n 's/^st=//p' $D/speed 2>/dev/null)" = run ] && [ -n "$(find $D/speed -mmin -3 2>/dev/null)" ] && return 0
   read -r l1 _ </proc/loadavg; l1=${l1%%.*}; cr=$(grep -c ^processor /proc/cpuinfo); [ "${cr:-1}" -ge 1 ] 2>/dev/null || cr=1
   [ "${l1:-0}" -ge $((cr*4)) ] 2>/dev/null && return 0
   return 1; }
-# v2.17 self-heal: the Iran bypass list must be the list Passwall really uses (/usr/share/passwall/rules/direct_*). If something put Passwall's own
+# v2.19 self-heal: the Iran bypass list must be the list Passwall really uses (/etc/passwall/rules/direct_*). If something put Passwall's own
 # default (Chinese) list back, the Iranian sites went through the tunnel (403 / NXDOMAIN). Re-applied here (at most once per 30 min, never while busy).
-IRD=/usr/share/passwallpro; RU=/usr/share/passwall/rules; CUF=/etc/passwallpro-custom
+IRD=/usr/share/passwallpro; RU=/etc/passwall/rules; [ -d $RU ] || RU=/usr/share/passwall/rules; CUF=/etc/passwallpro-custom
 if [ "$(uci -q get $P.ir)" != 0 ] && [ -s $IRD/iran_host ] && [ -s $IRD/iran_ip ] && [ -d $RU ] && ! busy && [ -z "$(find $D/irfix -mmin -30 2>/dev/null)" ]; then
   if [ "$(head -n1 $IRD/iran_host)" != "$(head -n1 $RU/direct_host 2>/dev/null)" ] || [ "$(head -n1 $IRD/iran_ip)" != "$(head -n1 $RU/direct_ip 2>/dev/null)" ]; then
     touch $D/irfix
@@ -90,7 +91,10 @@ elif [ "$(uci -q get $G.enabled)" = 1 ]; then
   fi
 else rm -f $D/tun_ok $D/tun_since; fi
 # kill switch (default ON): armed at boot and whenever the tunnel is down, released only once the tunnel is verified
+# v2.20: fail closed. Xray or Passwall's table missing = armed, even when the health check above was skipped (busy); the release itself is guarded inside wp-ks
 if [ "$(uci -q get $P.ks)" != 0 ] && [ "$(uci -q get $G.enabled)" = 1 ]; then
-  if [ -f $D/tun_ok ]; then [ -f $D/subg ] && [ -z "$(find $D/subg -mmin +5 2>/dev/null)" ] || /usr/bin/wp-ks disarm   # v2.17: never released during a subscription update
+  if ! { pidof xray >/dev/null && nft list table inet passwall >/dev/null 2>&1; }; then rm -f $D/tun_ok; /usr/bin/wp-ks arm
+  elif [ -f $D/tun_ok ]; then /usr/bin/wp-ks disarm   # refuses by itself while a restart / subscription update is running
   elif [ $bad = 1 ]; then /usr/bin/wp-ks arm; fi
 else /usr/bin/wp-ks disarm; fi
+/usr/bin/wp-ks v6
