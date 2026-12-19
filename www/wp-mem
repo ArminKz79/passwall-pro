@@ -1,17 +1,28 @@
 #!/bin/sh
-# Passwall Pro v1.64 memory guard - run by cron twice a minute (no daemon, ~3 short processes per run).
+# Passwall Pro v1.78 memory guard - run by cron twice a minute (no daemon, ~3 short processes per run).
 # Goal: relieve memory BEFORE the kernel's out-of-memory killer fires (an OOM on a 128 MB router can take down system daemons,
 # freeze the box and end in a hard reset, which is what damages the USB / extroot file system).
 #   low      (MemAvailable < ~10 % of RAM, at least 10 MB): stop the speed test, trim temporary files
 #   critical (< ~5 % of RAM, at least 5 MB): also stop a running subscription update; if it stays critical (or goes below 3 MB)
 #            Passwall is restarted (through wp-pw, which is rate limited)
 D=/tmp/wp; mkdir -p $D
-set -- $(awk '/^MemTotal/{t=$2}/^MemAvailable/{a=$2}/^MemFree/{f=$2}/^Buffers/{b=$2}/^Cached/{c=$2}END{print t+0,(a?a:f+b+c)+0}' /proc/meminfo)
-MT=$1; MA=$2
+set -- $(awk '/^MemTotal/{t=$2}/^MemAvailable/{a=$2}/^MemFree/{f=$2}/^Buffers/{b=$2}/^Cached/{c=$2}END{print t+0,(a?a:f+b+c)+0,f+0}' /proc/meminfo)
+MT=$1; MA=$2; MF=$3
 [ "$MT" -gt 0 ] 2>/dev/null || exit 0
 LOW=$((MT/10)); [ $LOW -lt 10000 ] && LOW=10000
 CRIT=$((MT/20)); [ $CRIT -lt 5000 ] && CRIT=5000
 echo "$MA" >$D/memav
+
+# v1.65: when the RAM usage shown on the home page (MemTotal - MemFree, cache counted as used, like LuCI) is above 85 %, free the RAM cache
+# (page cache / dentries / inodes only: no program or setting is touched). At most once per minute, so it can never run in a loop.
+if [ $(( (MT-${MF:-0})*100 )) -gt $((MT*85)) ]; then
+  tn=$(cut -d. -f1 /proc/uptime); tl=$(cat $D/dropt 2>/dev/null); case "$tl" in ""|*[!0-9]*) tl=0;; esac
+  if [ $((tn-tl)) -ge 60 ] || [ $tn -lt $tl ]; then
+    echo $tn >$D/dropt; sync; echo 3 >/proc/sys/vm/drop_caches 2>/dev/null && logger -t passwallpro "RAM usage above 85 %: RAM cache cleared"
+    set -- $(awk '/^MemTotal/{t=$2}/^MemAvailable/{a=$2}/^MemFree/{f=$2}/^Buffers/{b=$2}/^Cached/{c=$2}END{print t+0,(a?a:f+b+c)+0,f+0}' /proc/meminfo)
+    MT=$1; MA=$2; MF=$3; echo "$MA" >$D/memav
+  fi
+fi
 
 # once per boot: protect the system daemons from the OOM killer, and make Xray the first one to be sacrificed
 # (the watchdog starts Xray again; a killed ubusd / dropbear / uhttpd would need a reboot)

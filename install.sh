@@ -1,11 +1,11 @@
 #!/bin/sh
-# Passwall Pro v1.64 installer / uninstaller (OpenWrt 24.10 = opkg, OpenWrt 25.12+ = apk).
+# Passwall Pro v1.78 installer / uninstaller (OpenWrt 24.10 = opkg, OpenWrt 25.12+ = apk).
 # Usage: sh install.sh        -> asks what to do
 #        sh install.sh 1      -> install      |  sh install.sh 2 -> quick update (panel files only)
 #        sh install.sh 3      -> remove completely
 REPO="https://raw.githubusercontent.com/ArminKz79/passwall-pro/main"
 IRD=/usr/share/passwallpro
-VER=1.64
+VER=1.78
 VF=/etc/passwallpro-version
 clr(){ [ -t 1 ] && { clear 2>/dev/null || printf '\033[2J\033[H'; }; }
 is_inst(){ [ -f /www/passwallpro/index.html ] && [ -f /www/cgi-bin/passwallpro-api ]; }
@@ -255,6 +255,16 @@ for p in luci-app-passwall kmod-nft-socket kmod-nft-tproxy iw; do
 done
 [ -f /etc/init.d/passwall ] || die "Passwall install failed."
 pm_add luci-proto-relay >/dev/null 2>&1 || true   # optional; iptables packages are NOT installed (nftables mode, saves RAM and space)
+# v1.78: miniupnpd (automatic port opening for consoles/games, Game tab). Optional and OFF: the package is tiny (~100 KB on storage) and does nothing and uses no RAM/CPU
+# until it is switched on from the panel. It is only installed when there is plenty of free storage, and a failure never stops the install.
+if ! pm_has miniupnpd && [ "$(free_kb /overlay)" -ge 4000 ] 2>/dev/null; then
+  pm_add miniupnpd >/dev/null 2>&1 || true
+  if [ -x /etc/init.d/miniupnpd ]; then
+    uci -q set upnpd.config.enabled=0; uci -q commit upnpd
+    /etc/init.d/miniupnpd stop >/dev/null 2>&1; /etc/init.d/miniupnpd disable >/dev/null 2>&1
+    echo "miniupnpd installed (switched off; turn it on in the panel: Internet -> Game)."
+  else warn "miniupnpd could not be installed (optional); UPnP stays unavailable."; fi
+fi
 # Firewall for relay / repeater setups (no WAN zone): same as LuCI "Firewall - Zone Settings" -> Input/Output/Forward = accept, lan zone accept/accept/accept.
 # Routers that have a WAN zone (or masquerading) are NOT touched, opening them would expose the LAN to the internet.
 if [ -f /etc/config/firewall ] && command -v uci >/dev/null 2>&1; then
