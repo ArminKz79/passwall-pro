@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro API (v1.0) - no daemon, one short-lived shell per request (low RAM)
+# Passwall Pro API (v1.1) - no daemon, one short-lived shell per request (low RAM)
 echo "Content-Type: application/json"; echo
 D=/tmp/wp; mkdir -p $D
 q(){ echo "$QUERY_STRING"|tr '&' '\n'|sed -n "s/^$1=//p"|head -n1|sed 's/+/ /g;s/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g'|while IFS= read -r x;do printf '%b' "$x";done; }
@@ -1060,7 +1060,9 @@ myip)
     done
   fi
   if [ -n "$ip" ]; then
-    if true; then
+    # v1.1: an address inside the Iran IP list stored on the router is Iranian by definition: no geo service is asked (each one could cost up to 5 s)
+    if inir "$ip"; then cc=IR; [ $en = 1 ] && [ $tn = 1 ] && [ $viat = 0 ] && { ip=; cc=; }
+    else
       for u in "https://ipwho.is/$ip|country_code" "https://api.country.is/$ip|country" "https://ipinfo.io/$ip/json|country"; do r=$(gg "${u%|*}"); cc=$(echo "$r"|jv "${u#*|}"); case "$cc" in [A-Z][A-Z]) break;; *) cc=;; esac; done
       [ -n "$cc" ] || ! echo "$ip"|grep -q : || cc=$(v4cc)   # v2.23: only for an IPv6 answer (v4cc asks the router directly, which would say Iran for an IPv4 exit found through the tunnel)
       if [ "$cc" = IR ] && [ $en = 1 ] && [ $tn = 1 ] && [ $viat = 0 ]; then ip=; cc=; fi
@@ -1080,7 +1082,8 @@ myip)
       [ -n "$i2" ] || i2=$(gj -4 "$u"|tr -d ' \r\n')
       okip "$i2" && { ip=$i2; break; }
     done
-    if [ -n "$ip" ]; then
+    if [ -n "$ip" ] && inir "$ip"; then cc=IR   # v1.1: Iran IP list first, no geo service needed
+    elif [ -n "$ip" ]; then
       for u in "https://ipwho.is/$ip|country_code" "https://api.country.is/$ip|country" "https://ipinfo.io/$ip/json|country" "http://ip-api.com/json/$ip?fields=countryCode|countryCode"; do
         [ $(( $(cut -d. -f1 /proc/uptime) - t0 )) -gt 34 ] && break
         r=$(gg "${u%|*}"); c2=$(echo "$r"|jv "${u#*|}"); case "$c2" in [A-Z][A-Z]) cc=$c2; break;; esac
