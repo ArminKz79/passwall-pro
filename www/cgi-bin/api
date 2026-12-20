@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro API (v2.53) - no daemon, one short-lived shell per request (low RAM)
+# Passwall Pro API (v2.54) - no daemon, one short-lived shell per request (low RAM)
 echo "Content-Type: application/json"; echo
 D=/tmp/wp; mkdir -p $D
 q(){ echo "$QUERY_STRING"|tr '&' '\n'|sed -n "s/^$1=//p"|head -n1|sed 's/+/ /g;s/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g'|while IFS= read -r x;do printf '%b' "$x";done; }
@@ -149,11 +149,11 @@ psup(){ grep -rqs "$1" /usr/lib/lua/luci/passwall /usr/share/passwall /usr/lib/l
 msname(){ n=$(uci -q show passwall|sed -n 's/^passwall\.[^.=]*\.\(fragment_[A-Za-z_]*[Ss]plit\)=.*/\1/p'|head -n1); echo "${n:-fragment_maxSplit}"; }
 # real CPU use in % from /proc/stat (difference to the previous call; the load average is not a CPU percentage)
 cpu(){ cs(){ read -r _ u n s i w q sq st _ </proc/stat; echo $((u+n+s+i+w+q+sq+st)) $((u+n+s+q+sq+st)); }
-  # a sample window of at least 3 s (shorter ones, e.g. two requests at once or a 0.3 s first sample, made the value jump between 100% and 10%);
+  # a sample window of at least 2 s (v2.54: was 3 s, the System page asks every 2 s) (shorter ones, e.g. two requests at once or a 0.3 s first sample, made the value jump between 100% and 10%);
   # inside the window the last value is returned unchanged; after a long pause (>60 s) a fresh 1 s sample is taken
   now=$(date +%s); pt=; pn=0; pv=0; [ -f $D/cpu ] && read -r pt pb pn pv <$D/cpu
   if [ -z "$pt" ] || [ $((now-${pn:-0})) -gt 60 ]; then set -- $(cs); pt=$1; pb=$2; sleep 1
-  elif [ $((now-pn)) -lt 3 ]; then echo ${pv:-0}; return; fi
+  elif [ $((now-pn)) -lt 2 ]; then echo ${pv:-0}; return; fi
   set -- $(cs); dt=$(($1-pt)); v=0; [ $dt -gt 0 ] && v=$(( ($2-pb)*100/dt )); [ $v -gt 100 ] && v=100; [ $v -lt 0 ] && v=0
   echo "$1 $2 $(date +%s) $v" >$D/cpu; echo $v; }
 ping1(){ ping -c2 -W1 -q "$1" 2>/dev/null|awk '/packet loss/{for(i=1;i<=NF;i++)if($i~/%/)l=$i+0}/min\/avg\/max/{split($4,a,"/");m=a[2]}END{printf "%d %d",m+0.5,(l==""?100:l)}'; }
@@ -227,7 +227,7 @@ status)
   # right here (same 204 check as the collector) instead of waiting for the next cron run; on success mark it up and release the kill switch.
   if [ $pw = 1 ] && [ ! -f $D/tun_ok ] && [ "$(uci -q get $G.enabled)" = 1 ] && nft list table inet passwall >/dev/null 2>&1 && [ -f /tmp/log/passwall.log ] && tail -n 80 /tmp/log/passwall.log 2>/dev/null|grep -qE 'Execution complete|运行完成' && ! /usr/bin/wp-ks busy; then   # v2.20: "! wp-ks busy": during a restart the old Xray, the old table and the old log line still look "connected" and released the kill switch while Passwall was about to be stopped
     qn=$(date +%s); qt=$(cat $D/qchk 2>/dev/null); case "$qt" in ""|*[!0-9]*) qt=0;; esac
-    if [ $((qn-qt)) -ge 4 ]; then
+    if [ $((qn-qt)) -ge 2 ]; then   # v2.54: was 4 s - the "connected" check is repeated sooner while the tunnel is not verified yet
       echo $qn >$D/qchk
       if wget -q -T3 -O /dev/null http://connectivitycheck.gstatic.com/generate_204 2>/dev/null; then
         echo 0 >$D/tfail; echo 0 >$D/rn; echo 0 >$D/swn; echo 0 >$D/xdown; rm -f $D/hunt
@@ -264,7 +264,7 @@ lping)
   tn=$(date +%s); tt=$(cat $D/lping.t 2>/dev/null); case "$tt" in ""|*[!0-9]*) tt=0;; esac
   if [ $((tn-tt)) -ge 2 ] || [ ! -s $D/last ]; then
     echo $tn >$D/lping.t
-    EH=$(uci -q get $P.ext_host); EH=${EH:-1.1.1.1}; NH=$(uci -q get $P.nat_host); NH=${NH:-217.218.127.127}
+    EH=$(uci -q get $P.ext_host); EH=${EH:-1.1.1.1}; NH=$(uci -q get $P.nat_host); NH=${NH:-217.218.155.155}
     RH=$(gwip); [ -n "$RH" ] || { RH=$(uci -q get network.lan.ipaddr); RH=${RH%%/*}; }  # v1.60: "router" chip = ping to the modem (default gateway), falls back to the LAN address
     ( ping1 ${RH:-127.0.0.1} >$D/lp1 ) & ( ping1 $NH >$D/lp2 ) & ( ping1 $EH >$D/lp3 ) & wait
     read -r gm gl <$D/lp1; read -r nm nl <$D/lp2; read -r em el <$D/lp3
@@ -758,7 +758,7 @@ site)
   if [ $ok = 1 ]; then echo "{\"k\":\"$k\",\"ms\":$(awk -v t=$t2 'BEGIN{v=t*1000+0.5;if(v<1)v=1;printf "%d",v}'),\"hs\":$(awk -v t=$t1 'BEGIN{printf "%d",t*1000+0.5}'),\"cn\":$(awk -v t=$tc 'BEGIN{printf "%d",t*1000+0.5}'),\"ok\":1,\"d\":$via}"; else echo "{\"k\":\"$k\",\"ms\":0,\"ok\":0}"; fi;;
 diag)
   RH=$(gwip); [ -n "$RH" ] || { RH=$(uci -q get network.lan.ipaddr); RH=${RH%%/*}; }  # v1.60: "router" chip = ping to the modem (default gateway), falls back to the LAN address
-  EH=$(uci -q get $P.ext_host); EH=${EH:-1.1.1.1}; NH=$(uci -q get $P.nat_host); NH=${NH:-217.218.127.127}
+  EH=$(uci -q get $P.ext_host); EH=${EH:-1.1.1.1}; NH=$(uci -q get $P.nat_host); NH=${NH:-217.218.155.155}
   r(){ printf '%s{"k":"%s","ok":%s,"d":"%s"}' "$s" "$1" "$2" "$3"; s=,; }
   printf '['; s=
   set -- $(ping1 ${RH:-127.0.0.1}); [ "$2" -lt 100 ] && r modem 1 "$1ms" || r modem 0 "no reply"
