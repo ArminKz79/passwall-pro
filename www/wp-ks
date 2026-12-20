@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro kill switch + device blocking (v2.55). Own nft tables (survive firewall/passwall reloads, nothing written to flash).
+# Passwall Pro kill switch + device blocking (v2.57). Own nft tables (survive firewall/passwall reloads, nothing written to flash).
 # Kill switch (table wpks): while armed, LAN and guest -> outside forwarding is dropped (IPv4+IPv6). The router itself,
 #   the panel, DNS and the Passwall transparent proxy (redirected to the router) keep working.
 # Blocking (table wpblk): devices listed in /etc/passwallpro-blocked lose their internet (and any traffic to other devices): it is dropped at the very first hook,
@@ -109,7 +109,12 @@ case "$1" in
   boot) # fail closed from the first second: stay armed until the collector confirms the tunnel works
     uci -q get firewall.wp_ks >/dev/null && { uci -q delete firewall.wp_ks; uci commit firewall; }   # old (v1-v6) method
     command -v nft >/dev/null 2>&1 && blk
-    [ "$(uci -q get passwallpro.main.ks)" != 0 ] && [ "$(uci -q get passwall.@global[0].enabled)" = 1 ] && command -v nft >/dev/null 2>&1 && arm
+    # v2.56: armed as the very first thing after the kernel modules are loaded (init script START=11, before dnsmasq / firewall / network / Wi-Fi) and again after the firewall and
+    # the network are up (wp-ks-late, START=25): the second run only matters if the firewall start removed the table. If nft is not ready yet, arming is retried every second (max 40 s).
+    if [ "$(uci -q get passwallpro.main.ks)" != 0 ] && [ "$(uci -q get passwall.@global[0].enabled)" = 1 ] && command -v nft >/dev/null 2>&1; then
+      arm
+      nft list table inet $T >/dev/null 2>&1 || ( n=0; while [ $n -lt 40 ] && ! nft list table inet $T >/dev/null 2>&1; do sleep 1; arm >/dev/null 2>&1; n=$((n+1)); done ) >/dev/null 2>&1 </dev/null &
+    fi
     command -v nft >/dev/null 2>&1 && v6guard;;
 esac
 exit 0

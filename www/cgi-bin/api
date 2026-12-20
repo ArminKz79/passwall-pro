@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro API (v2.55) - no daemon, one short-lived shell per request (low RAM)
+# Passwall Pro API (v2.57) - no daemon, one short-lived shell per request (low RAM)
 echo "Content-Type: application/json"; echo
 D=/tmp/wp; mkdir -p $D
 q(){ echo "$QUERY_STRING"|tr '&' '\n'|sed -n "s/^$1=//p"|head -n1|sed 's/+/ /g;s/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g'|while IFS= read -r x;do printf '%b' "$x";done; }
@@ -1003,6 +1003,9 @@ myip)
   # Several services are tried one after another (HTTPS first); if none can tell the country, the IP is still shown and
   # "Iran" is recognised from the Iran IP list stored on the router. IPv6 is shown when IPv6 is on and reachable. Cached 5 min per state.
   en=$(bit "$(uci -q get $G.enabled)"); tn=0; [ -f $D/tun_ok ] && tn=1; v6=1; [ "$(uci -q get dhcp.lan.ra)" = disabled ] && v6=0
+  # v2.56: filter on but tunnel not verified = the lookup would go out through the modem and show (and send to the lookup service) the modem's own IP: not done at all
+  # (only when the kill switch is switched on in the panel's Protection section; with it off the modem's IP is shown as before)
+  [ $en = 1 ] && [ $tn = 0 ] && [ "$(uci -q get $P.ks)" != 0 ] && { echo '{"cc":"","ip":"","wait":1}'; exit; }
   # tunnel verified only a moment ago: give the routing a few seconds to settle, or the router would still answer with its Iranian address
   if [ $en = 1 ] && [ $tn = 1 ] && [ -f $D/tun_since ]; then ts=$(cat $D/tun_since 2>/dev/null); case "$ts" in ""|*[!0-9]*) ;; *) ag=$(( $(date +%s) - ts )); [ $ag -ge 0 ] && [ $ag -lt 6 ] && sleep $((6-ag));; esac; fi
   key="$en-$tn-$v6-$(cur)-3"; now=$(cut -d. -f1 /proc/uptime)

@@ -1,11 +1,11 @@
 #!/bin/sh
-# Passwall Pro v2.55 installer / uninstaller (OpenWrt 24.10 = opkg, OpenWrt 25.12+ = apk).
+# Passwall Pro v2.57 installer / uninstaller (OpenWrt 24.10 = opkg, OpenWrt 25.12+ = apk).
 # Usage: sh install.sh        -> asks what to do
 #        sh install.sh 1      -> install      |  sh install.sh 2 -> quick update (panel files only)
 #        sh install.sh 3      -> remove completely
 REPO="https://raw.githubusercontent.com/ArminKz79/passwall-pro/main"
 IRD=/usr/share/passwallpro
-VER=2.55
+VER=2.57
 VF=/etc/passwallpro-version
 clr(){ [ -t 1 ] && { clear 2>/dev/null || printf '\033[2J\033[H'; }; }
 is_inst(){ [ -f /www/passwallpro/index.html ] && [ -f /www/cgi-bin/passwallpro-api ]; }
@@ -179,7 +179,7 @@ prog 70 "[2/3] Iran direct lists (Passwall)"
 iran_apply
 # v1.60+: default DNS is TCP (UDP DNS through the tunnel gives empty/poisoned answers for some sites); migrate once from older versions
 if [ "$OLD" != "$VER" ] && [ "$(uci -q get passwall.@global[0].dns_mode)" = udp ]; then uci set passwall.@global[0].dns_mode=tcp; uci set passwall.@global[0].remote_dns=8.8.8.8; uci commit passwall; /usr/bin/wp-pw restart >/dev/null 2>&1; fi   # v2.20: through wp-pw (kill switch armed first)
-printf '#!/bin/sh /etc/rc.common\nSTART=19\nstart() { /usr/bin/wp-ks boot; }\nstop() { :; }\n' >/etc/init.d/wp-ks; chmod 755 /etc/init.d/wp-ks; /etc/init.d/wp-ks enable
+/etc/init.d/wp-ks disable >/dev/null 2>&1; /etc/init.d/wp-ks-late disable >/dev/null 2>&1; printf '#!/bin/sh /etc/rc.common\nSTART=11\nstart() { /usr/bin/wp-ks boot; }\nstop() { :; }\n' >/etc/init.d/wp-ks; printf '#!/bin/sh /etc/rc.common\nSTART=25\nstart() { /usr/bin/wp-ks boot; }\nstop() { :; }\n' >/etc/init.d/wp-ks-late; chmod 755 /etc/init.d/wp-ks /etc/init.d/wp-ks-late; /etc/init.d/wp-ks enable; /etc/init.d/wp-ks-late enable   # v2.56: kill switch armed first (START=11) and checked again after firewall + network (START=25)
 grep -q wp-collect /etc/crontabs/root 2>/dev/null || echo "* * * * * /usr/bin/wp-collect" >> /etc/crontabs/root
 sed -i '/drop_caches/d' /etc/crontabs/root 2>/dev/null
 put_guard
@@ -368,7 +368,7 @@ put_panel
 [ -f /etc/config/passwallpro ] || { touch /etc/config/passwallpro; uci set passwallpro.main=main; uci set passwallpro.main.wd=1; uci set passwallpro.main.ks=1; uci set passwallpro.main.ksv=2; uci commit passwallpro; }
 # kill switch is ON by default; switch existing installs from the old default (off) once
 [ "$(uci -q get passwallpro.main.ksv)" = 2 ] || { uci set passwallpro.main.ks=1; uci set passwallpro.main.ksv=2; uci commit passwallpro; }
-printf '#!/bin/sh /etc/rc.common\nSTART=19\nstart() { /usr/bin/wp-ks boot; }\nstop() { :; }\n' >/etc/init.d/wp-ks; chmod 755 /etc/init.d/wp-ks; /etc/init.d/wp-ks enable
+/etc/init.d/wp-ks disable >/dev/null 2>&1; /etc/init.d/wp-ks-late disable >/dev/null 2>&1; printf '#!/bin/sh /etc/rc.common\nSTART=11\nstart() { /usr/bin/wp-ks boot; }\nstop() { :; }\n' >/etc/init.d/wp-ks; printf '#!/bin/sh /etc/rc.common\nSTART=25\nstart() { /usr/bin/wp-ks boot; }\nstop() { :; }\n' >/etc/init.d/wp-ks-late; chmod 755 /etc/init.d/wp-ks /etc/init.d/wp-ks-late; /etc/init.d/wp-ks enable; /etc/init.d/wp-ks-late enable   # v2.56: kill switch armed first (START=11) and checked again after firewall + network (START=25)
 uci -q get firewall.wp_ks >/dev/null && { uci -q delete firewall.wp_ks; uci commit firewall; }
 # devices blocked from the old (v1-v7) firewall rules are moved to the new blocking list
 for s in $(uci -q show firewall | sed -n 's/^firewall\.\(wb_[0-9a-f]*\)=rule$/\1/p'); do
@@ -416,7 +416,7 @@ echo "If you are ever locked out by the kill switch, run over SSH: /usr/bin/wp-k
 
 do_uninstall() {
 echo "[1/4] Stopping collector and web panel"
-/usr/bin/wp-ks disarm force 2>/dev/null; nft delete table inet wpks6 >/dev/null 2>&1; rm -f /etc/hotplug.d/iface/01-passwallpro-ks; /usr/bin/wp-ks unblk 2>/dev/null; /etc/init.d/wp-ks disable 2>/dev/null; rm -f /etc/init.d/wp-ks /usr/bin/wp-ks
+/usr/bin/wp-ks disarm force 2>/dev/null; nft delete table inet wpks6 >/dev/null 2>&1; rm -f /etc/hotplug.d/iface/01-passwallpro-ks; /usr/bin/wp-ks unblk 2>/dev/null; /etc/init.d/wp-ks disable 2>/dev/null; /etc/init.d/wp-ks-late disable 2>/dev/null; rm -f /etc/init.d/wp-ks /etc/init.d/wp-ks-late /usr/bin/wp-ks
 sed -i '/wp-collect/d;/wp-mem/d;/drop_caches/d' /etc/crontabs/root 2>/dev/null; /etc/init.d/cron restart >/dev/null 2>&1
 uci -q delete uhttpd.wrt; uci commit uhttpd; /etc/init.d/uhttpd restart >/dev/null 2>&1
 echo "[2/4] Removing settings created by the panel (guest WiFi, blocks, kill switch, subscriptions)"

@@ -166,7 +166,7 @@ function theme(){const d=document.documentElement.dataset.t=='dark'?'light':'dar
 if(MQ){const f=()=>applyT();MQ.addEventListener?MQ.addEventListener('change',f):MQ.addListener&&MQ.addListener(f)}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)applyT()});
 applyT();
-const PV='2.55';
+const PV='2.57';
 /* v2.15: Gregorian YYYY-MM-DD -> Jalali (Shamsi) YYYY/MM/DD with Persian digits */
 const jal=d=>{const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(d||'');if(!m)return d||'';let gy=+m[1],gm=+m[2],gd=+m[3];const g=[0,31,59,90,120,151,181,212,243,273,304,334];let gy2=gm>2?gy+1:gy,days=355666+365*gy+Math.floor((gy2+3)/4)-Math.floor((gy2+99)/100)+Math.floor((gy2+399)/400)+gd+g[gm-1],jy=-1595+33*Math.floor(days/12053);days%=12053;jy+=4*Math.floor(days/1461);days%=1461;if(days>365){jy+=Math.floor((days-1)/365);days=(days-1)%365}const jm=days<186?1+Math.floor(days/31):7+Math.floor((days-186)/30),jd=1+(days<186?days%31:(days-186)%30);return fa(jy+'/'+String(jm).padStart(2,'0')+'/'+String(jd).padStart(2,'0'))};
 /* v1.83: the "powered on since" time on the System page counts every second */setInterval(()=>{const e=document.getElementById('upt');if(PG=='sys'&&e&&window.UPB&&!document.hidden)e.innerHTML=dur(window.UPB.v+(Date.now()-window.UPB.t)/1000)},1000);
@@ -260,7 +260,7 @@ const ipk=s=>s.en+'-'+s.tun+'-'+s.v6;
 const irNow=s=>!!(s&&s.en&&s.tun&&IPI.k==ipk(s)&&IPI.cc=='IR');   // tunnel reported up but the exit is still Iranian: international internet is NOT connected yet
 /* v2.54/2.55: while the filter is on but not connected (starting / kill switch / connecting) no IP or country is shown, only the grey globe flag (same as the info configs) and a short note */
 const ipText=()=>{if(HS&&HS.en){if(!HS.pw)return GLB+' در حال راه‌اندازی…';if(HS.ksn)return GLB+' بدون اتصال';if(!HS.tun)return GLB+' در حال اتصال…'}if(IPI.k!=CK||IPI.l&&!IPI.ip||irNow(HS))return 'در حال دریافت…';if(!IPI.ip&&!IPI.cc)return IPI.k?'<a onclick="IPI.k=\'\';ipFill(HS)" style="cursor:pointer">دریافت نشد؛ تلاش دوباره</a>':'در حال دریافت…';if(!IPI.cc)return `<span class=ltr>${H(IPI.ip)}</span>`;let n=IPI.cc;try{n=new Intl.DisplayNames(['fa'],{type:'region'}).of(IPI.cc)||n}catch(e){}return `${flag(IPI.cc)} ${n} (<span class=ltr>${H(IPI.ip)}</span>)`};
-let HS;async function ipFill(s){HS=s;const k=ipk(s);CK=k;if(IPI.l||(IPI.k==k&&Date.now()-IPI.t<60000))return;IPI.l=1;let cc='',ip='';try{const r=await api('myip');cc=r.cc||'';ip=r.ip||''}catch(e){}IPI.l=0;
+let HS;async function ipFill(s){HS=s;const k=ipk(s);CK=k;if(s.en&&!s.tun&&s.ks)return;   /* v2.56: filter on, not connected and the kill switch is on (Protection): no IP lookup at all (the router would ask through the modem) */if(IPI.l||(IPI.k==k&&Date.now()-IPI.t<60000))return;IPI.l=1;let cc='',ip='';try{const r=await api('myip');cc=r.cc||'';ip=r.ip||''}catch(e){}IPI.l=0;
  if(ipk(HS)!=k){IPI.k='';ipFill(HS);return}   // the connection state changed while waiting: this answer is old, ask again
  const ir=s.en&&s.tun&&cc=='IR';   // tunnel is up but the exit still looks Iranian: it is probably not settled yet, so look again in a few seconds (max 8 times)
  IPI.cc=cc;IPI.ip=ip;IPI.k=k;IPI.t=ip?Date.now():Date.now()-45000;if(ir&&(IPI.n=(IPI.n||0)+1)<=60)IPI.t=Date.now()-55000;else if(!ir)IPI.n=0;
