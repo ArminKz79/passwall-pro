@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro speed test v2.38 (Speedtest.net servers): ping, jitter, download, upload. Run in the background by the panel.
+# Passwall Pro speed test v2.53 (Speedtest.net servers): ping, jitter, download, upload. Run in the background by the panel.
 # Result goes to /tmp/wp/speed as key=value lines. Traffic leaves the router, so with the filter ON it goes through the tunnel.
 D=/tmp/wp; mkdir -p $D; O=$D/speed; T=$D/spt; mkdir -p $T
 W=15   # seconds per phase (download / upload); v2.7: longer, so TCP slow start no longer drags the average down

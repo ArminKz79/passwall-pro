@@ -1,10 +1,16 @@
 #!/bin/sh
-# Passwall Pro API (v2.38) - no daemon, one short-lived shell per request (low RAM)
+# Passwall Pro API (v2.53) - no daemon, one short-lived shell per request (low RAM)
 echo "Content-Type: application/json"; echo
 D=/tmp/wp; mkdir -p $D
 q(){ echo "$QUERY_STRING"|tr '&' '\n'|sed -n "s/^$1=//p"|head -n1|sed 's/+/ /g;s/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g'|while IFS= read -r x;do printf '%b' "$x";done; }
 esc_nl(){ sed 's/\\/\\\\/g;s/"/\\"/g'|awk 'BEGIN{ORS="\\n"}1'; }
 esc(){ sed 's/\\/\\\\/g;s/"/\\"/g'|tr -d '\n\r\t'; }
+# v2.53: short CPU model for the system page (cached in /tmp/wp/cpum; MIPS "system type", ARM "Hardware", x86 "model name", else the board name)
+cpum(){ [ -s $D/cpum ] && { cat $D/cpum; return; }
+  m=; for k in 'system type' Hardware 'model name' 'cpu model'; do m=$(sed -n "s/^$k[[:space:]]*:[[:space:]]*//p" /proc/cpuinfo 2>/dev/null|head -n1); [ -n "$m" ] && break; done
+  [ -n "$m" ] || m=$(cat /tmp/sysinfo/model 2>/dev/null)
+  m=$(printf %s "$m"|sed 's/(R)//g;s/(TM)//g;s/ CPU / /;s/ @.*//;s/  */ /g;s/^ //;s/ $//'|tr -d '"\\'|cut -c1-40)
+  printf %s "$m" >$D/cpum; printf %s "$m"; }
 SID=$(q sid); case "$SID" in ""|*[!0-9a-f]*) echo '{"err":"auth"}';exit;; esac
 ubus call session get "{\"ubus_rpc_session\":\"$SID\"}" >/dev/null 2>&1 || { echo '{"err":"auth"}';exit; }
 G='passwall.@global[0]'; P=passwallpro.main
@@ -249,9 +255,9 @@ status)
   dv=$(livemacs|sort -u|grep -c .)
   v6=1; [ "$(uci -q get dhcp.lan.ra)" = disabled ] && v6=0
   cu=0; [ -f $D/tun_since ] && { tsn=$(cat $D/tun_since 2>/dev/null); case "$tsn" in ""|*[!0-9]*) ;; *) cu=$(( $(date +%s) - tsn )); [ $cu -ge 0 ] || cu=0;; esac; }
-  printf '{"pw":%s,"en":%s,"memt":%s,"mema":%s,"memu":%s,"rx":%s,"tx":%s,"up":%s,"load":"%s","cores":%s,"ft":%s,"fu":%s,"dev":%s,"node":"%s","gw":"%s","em":%s,"el":%s,"nm":%s,"nl":%s,"gm":%s,"gl":%s,"ks":%s,"ksn":%s,"wd":%s,"v6":%s,"v6p":%s,"tun":%s,"as":%s,"asl":"%s","cu":%s,"cpu":%s,"ts":%s,"lrx":%s,"ltx":%s,"wrx":%s,"wtx":%s}\n' \
+  printf '{"pw":%s,"en":%s,"memt":%s,"mema":%s,"memu":%s,"rx":%s,"tx":%s,"up":%s,"load":"%s","cores":%s,"ft":%s,"fu":%s,"dev":%s,"node":"%s","gw":"%s","em":%s,"el":%s,"nm":%s,"nl":%s,"gm":%s,"gl":%s,"ks":%s,"ksn":%s,"wd":%s,"v6":%s,"v6p":%s,"tun":%s,"as":%s,"asl":"%s","cu":%s,"cpu":%s,"ts":%s,"lrx":%s,"ltx":%s,"wrx":%s,"wtx":%s,"cm":"%s"}\n' \
    $pw $(bit "$(uci -q get $G.enabled)") ${mt:-0} ${ma:-0} ${mu:-0} ${t% *} ${t#* } "$(cut -d. -f1 /proc/uptime)" "$l1" "$(grep -c ^processor /proc/cpuinfo)" $ft $fu $dv "$nn" "$gw" \
-   ${em:-0} ${el:-100} ${nm:-0} ${nl:-100} ${gm:-0} ${gl:-100} $([ "$(uci -q get $P.ks)" != 0 ] && echo 1 || echo 0) $([ -f $D/ks_on ] && echo 1 || echo 0) $(bit "$(uci -q get $P.wd)") $v6 $(bit "$(uci -q get $P.v6p)") $([ -f $D/tun_ok ] && echo 1 || echo 0) $([ "$(uci -q get $P.as)" != 0 ] && echo 1 || echo 0) "$(cat $D/aslast 2>/dev/null|esc)" $cu ${cp:-0} ${upt:-0} ${bl% *} ${bl#* } ${wl% *} ${wl#* };;
+   ${em:-0} ${el:-100} ${nm:-0} ${nl:-100} ${gm:-0} ${gl:-100} $([ "$(uci -q get $P.ks)" != 0 ] && echo 1 || echo 0) $([ -f $D/ks_on ] && echo 1 || echo 0) $(bit "$(uci -q get $P.wd)") $v6 $(bit "$(uci -q get $P.v6p)") $([ -f $D/tun_ok ] && echo 1 || echo 0) $([ "$(uci -q get $P.as)" = 1 ] && echo 1 || echo 0) "$(cat $D/aslast 2>/dev/null|esc)" $cu ${cp:-0} ${upt:-0} ${bl% *} ${bl#* } ${wl% *} ${wl#* } "$(cpum)";;
 lping)
   # v1.9: fresh ping of the three home chips (router / domestic / international), 3 pings in parallel (~1 s), result also saved as the collector's "last" values.
   # Answers from cache if called again within 2 s (several open panels never multiply the work).
@@ -310,7 +316,7 @@ subname)
   [ ${#v} -le 120 ] || { echo '{"err":"bad"}';exit; }
   uci set $P=main
   k=$(printf %s "$id"|tr -c "0-9a-zA-Z_" _); rk=$(printf %s "$(uci -q get passwall.$id.remark)"|tr -c "0-9a-zA-Z_" _)
-  # v2.38: the name is stored under the entry id AND under its remark (Passwall never changes the remark), so it is found again even if the id of an unnamed entry changes
+  # v2.53: the name is stored under the entry id AND under its remark (Passwall never changes the remark), so it is found again even if the id of an unnamed entry changes
   if [ -n "$v" ]; then uci set $P.n_$k="$v"; [ -n "$rk" ] && uci set $P.r_$rk="$v"; else uci -q delete $P.n_$k; [ -n "$rk" ] && uci -q delete $P.r_$rk; fi
   uci commit passwallpro
   # v2.30: read the name back; the answer says whether it really was saved (the panel used to show "name changed" even when nothing was stored), and the cached tab list is dropped so the next read is fresh
