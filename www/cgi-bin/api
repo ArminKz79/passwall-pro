@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro API (v2.57) - no daemon, one short-lived shell per request (low RAM)
+# Passwall Pro API (v1.0) - no daemon, one short-lived shell per request (low RAM)
 echo "Content-Type: application/json"; echo
 D=/tmp/wp; mkdir -p $D
 q(){ echo "$QUERY_STRING"|tr '&' '\n'|sed -n "s/^$1=//p"|head -n1|sed 's/+/ /g;s/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g'|while IFS= read -r x;do printf '%b' "$x";done; }
@@ -705,7 +705,7 @@ quality)
   tail -n $n $D/hist 2>/dev/null|awk 'BEGIN{printf "["}{printf "%s[%s,%s,%s,%s,%s]",s,$1,$2,$3,$4,$5;s=","}END{print "]"}';;
 site)
   # "HTTP request latency" like Passwall's own connection test (luci connect_status), ONE service per call, started by a click.
-  k=$(q k); case "$k" in g) u=https://www.google.com/generate_204;; cf) u=https://www.cloudflare.com/;; ig) u=https://static.cdninstagram.com/; ul='https://static.cdninstagram.com/ https://scontent.cdninstagram.com/ https://graph.instagram.com/ https://www.instagram.com/robots.txt';;   # v2.3: Instagram's own web servers answer slowly even for tiny pages (server time was shown as ping); the CDN edge answers at once, so the number is the real network latency   # v1.83: the home page is a heavy dynamic page (the server needs 300-500 ms just to build the answer); robots.txt is a tiny static answer, the home page stays as the fallback
+  k=$(q k); case "$k" in g) u=https://www.google.com/generate_204;; cf) u=https://www.cloudflare.com/;; ig) u=https://static.cdninstagram.com/; ul='https://scontent.cdninstagram.com/ https://static.cdninstagram.com/';;   # v2.57: scontent answers 204 in ~170 ms like Google / YouTube; static.cdninstagram.com is only the fallback if scontent fails (measured through the tunnel: graph.instagram.com ~270 ms, www.instagram.com/robots.txt ~1 s, favicon.ico fails)   # v2.3: Instagram's own web servers answer slowly even for tiny pages (server time was shown as ping); the CDN edge answers at once, so the number is the real network latency   # v1.83: the home page is a heavy dynamic page (the server needs 300-500 ms just to build the answer); robots.txt is a tiny static answer, the home page stays as the fallback
    tg) u=https://telegram.org/;; yt) u=https://www.youtube.com/generate_204;; gh) u=https://github.com/;; *) echo '{"err":"bad"}';exit;; esac
   VON=0; [ "$(uci -q get $G.enabled)" = 1 ] && VON=1
   pr(){ case "$1" in 10.*|192.168.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*|127.*|"") return 0;; esac; return 1; }
@@ -754,6 +754,7 @@ site)
         break
       fi
     done
+    [ $ok = 1 ] && break   # v2.57: first answering host is used (a list is only a fallback chain now)
   done
   if [ $ok = 1 ]; then echo "{\"k\":\"$k\",\"ms\":$(awk -v t=$t2 'BEGIN{v=t*1000+0.5;if(v<1)v=1;printf "%d",v}'),\"hs\":$(awk -v t=$t1 'BEGIN{printf "%d",t*1000+0.5}'),\"cn\":$(awk -v t=$tc 'BEGIN{printf "%d",t*1000+0.5}'),\"ok\":1,\"d\":$via}"; else echo "{\"k\":\"$k\",\"ms\":0,\"ok\":0}"; fi;;
 diag)
