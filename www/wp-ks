@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro kill switch + device blocking (v1.1). Own nft tables (survive firewall/passwall reloads, nothing written to flash).
+# Passwall Pro kill switch + device blocking (v1.2). Own nft tables (survive firewall/passwall reloads, nothing written to flash).
 # Kill switch (table wpks): while armed, LAN and guest -> outside forwarding is dropped (IPv4+IPv6). The router itself,
 #   the panel, DNS and the Passwall transparent proxy (redirected to the router) keep working.
 # Blocking (table wpblk): devices listed in /etc/passwallpro-blocked lose their internet (and any traffic to other devices): it is dropped at the very first hook,
@@ -12,7 +12,7 @@
 T=wpks; T6=wpks6; D=/tmp/wp; BLF=/etc/passwallpro-blocked; P=passwallpro.main; G='passwall.@global[0]'; mkdir -p $D
 pend(){ [ -f $D/pwpend ] && [ -n "$(find $D/pwpend -mmin -3 2>/dev/null)" ]; }   # a Passwall restart was requested and has not finished (max 3 min)
 ksreq(){ [ "$(uci -q get $P.ks)" != 0 ] && { [ "$(uci -q get $G.enabled)" = 1 ] || pend; }; }   # the kill switch has to protect right now
-tunup(){ pidof xray >/dev/null 2>&1 && nft list table inet passwall >/dev/null 2>&1; }
+tunup(){ pidof xray >/dev/null 2>&1 && nft list tables 2>/dev/null|grep -qx 'table inet passwall'; }
 pwbusy(){
   [ -f $D/pw_next ] && return 0
   pend && return 0
@@ -37,7 +37,7 @@ NFT
 # connections that were already established (direct ones, also flow-offloaded ones that skip the forward hook) must not keep running outside the tunnel
 flushct(){
   if command -v conntrack >/dev/null 2>&1; then
-    for ip in $(ip -4 neigh show 2>/dev/null | awk '$1 ~ /^[0-9.]+$/ {print $1}'); do conntrack -D -s $ip >/dev/null 2>&1; done
+    nice -n 10 conntrack -F >/dev/null 2>&1   # v1.2: one process (was one per device, spawned at the busiest moment of a restart), low priority
   elif [ -w /proc/net/nf_conntrack ]; then { echo f >/proc/net/nf_conntrack; } 2>/dev/null; fi
   return 0; }
 arm(){ nft list table inet $T >/dev/null 2>&1 && { v6guard; return 0; }

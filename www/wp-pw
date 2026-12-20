@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro v1.1 - the ONLY place that restarts / cycles / stops Passwall (API, collector and memory guard all call this).
+# Passwall Pro v1.2 - the ONLY place that restarts / cycles / stops Passwall (API, collector and memory guard all call this).
 #  - one operation at a time (lock). A request that arrives meanwhile is remembered (the latest one wins) and runs right after,
 #    so two restarts never overlap (overlapping restarts = two Xray copies = the RAM spike that kills small routers).
 #  - automatic callers ("auto": watchdog, memory guard) are rate limited: never twice within 90 s,
@@ -34,6 +34,8 @@ if ! mkdir $L 2>/dev/null; then
 fi
 echo $$ >$L/pid; trap 'rm -rf $L' EXIT
 T=; command -v timeout >/dev/null 2>&1 && T="timeout 240"
+# v1.2: Passwall's own start (firewall rules, DNS) runs at a higher CPU priority than the panel's polling, so a slow router finishes the restart sooner
+NI=; command -v nice >/dev/null 2>&1 && NI="nice -n -10"; T="$NI $T"
 # v2.19 kill switch: EVERY restart / cycle, whoever asks for it, arms the kill switch BEFORE Passwall is touched (no window in which the modem's own IP can leave),
 # and it is released here only after the tunnel is verified again (the collector would need up to a minute). stop never arms (the filter is being turned off).
 KS=0; [ "$act" != stop ] && [ "$(uci -q get passwallpro.main.ks)" != 0 ] && [ "$(uci -q get passwall.@global[0].enabled)" = 1 ] && KS=1
@@ -50,8 +52,8 @@ while [ $n -lt 3 ] && [ -f $D/pw_next ]; do a=$(cat $D/pw_next 2>/dev/null); rm 
 if [ $KS = 1 ] && [ ! -f $D/pw_next ]; then n=0
   while [ $n -lt 45 ]; do   # v2.21: checked every ~1 s (was 2 s), same total wait
     [ "$(uci -q get passwall.@global[0].enabled)" = 1 ] || break
-    [ -n "$X1" ] || { pidof xray >/dev/null && X1=$(up); }; [ -n "$N1" ] || { nft list table inet passwall >/dev/null 2>&1 && N1=$(up); }
-    if pidof xray >/dev/null && nft list table inet passwall >/dev/null 2>&1 && wget -q -T3 -O /dev/null http://connectivitycheck.gstatic.com/generate_204 2>/dev/null; then
+    [ -n "$X1" ] || { pidof xray >/dev/null && X1=$(up); }; [ -n "$N1" ] || { nft list tables 2>/dev/null|grep -qx 'table inet passwall' && N1=$(up); }
+    if pidof xray >/dev/null && nft list tables 2>/dev/null|grep -qx 'table inet passwall' && wget -q -T2 -O /dev/null http://connectivitycheck.gstatic.com/generate_204 2>/dev/null; then
       echo 0 >$D/tfail; echo 0 >$D/xdown; [ -f $D/tun_since ] || date +%s >$D/tun_since; touch $D/tun_ok
       [ -f $D/subg ] || /usr/bin/wp-ks release
       T3=$(up); logger -t passwallpro "timing $act: wait-for-lock $(df_ $TS $T1)s, passwall $act $(df_ $T1 $T2)s, xray up +$(df_ $T2 ${X1:-$T3})s, firewall table +$(df_ $T2 ${N1:-$T3})s, tunnel verified +$(df_ $T2 $T3)s after Passwall finished, TOTAL $(df_ $TS $T3)s"

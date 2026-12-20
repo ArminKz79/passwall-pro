@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro API (v1.1) - no daemon, one short-lived shell per request (low RAM)
+# Passwall Pro API (v1.2) - no daemon, one short-lived shell per request (low RAM)
 echo "Content-Type: application/json"; echo
 D=/tmp/wp; mkdir -p $D
 q(){ echo "$QUERY_STRING"|tr '&' '\n'|sed -n "s/^$1=//p"|head -n1|sed 's/+/ /g;s/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g'|while IFS= read -r x;do printf '%b' "$x";done; }
@@ -103,13 +103,13 @@ subrun(){ touch $D/subg
 D=/tmp/wp
 [ "$(uci -q get passwall.@global[0].enabled)" = 1 ] && [ "$(uci -q get passwallpro.main.ks)" != 0 ] || exit 0
 while [ -f $D/subg ]; do
-  if ! { pidof xray >/dev/null && nft list table inet passwall >/dev/null 2>&1; }; then rm -f $D/tun_ok; /usr/bin/wp-ks arm; fi
+  if ! { pidof xray >/dev/null && nft list tables 2>/dev/null|grep -qx 'table inet passwall'; }; then rm -f $D/tun_ok; /usr/bin/wp-ks arm; fi
   sleep 0.2 2>/dev/null || sleep 1
 done
 EOS
   cat >$D/subw.sh <<'EOS'
 D=/tmp/wp; sleep 3; n=0
-while [ $n -lt 90 ] && [ "$(uci -q get passwall.@global[0].enabled)" = 1 ] && { ps w 2>/dev/null|grep -q '[i]nit.d/passwall' || ! pidof xray >/dev/null || ! nft list table inet passwall >/dev/null 2>&1; }; do sleep 1; n=$((n+1)); done
+while [ $n -lt 90 ] && [ "$(uci -q get passwall.@global[0].enabled)" = 1 ] && { ps w 2>/dev/null|grep -q '[i]nit.d/passwall' || ! pidof xray >/dev/null || ! nft list tables 2>/dev/null|grep -qx 'table inet passwall'; }; do sleep 1; n=$((n+1)); done
 rm -f $D/subg
 EOS
   bgs "touch $D/subl; sh $D/subg.sh & $1; rm -f $D/subl; sh $D/subw.sh; QUERY_STRING='a=subfix&sid=$SID' /www/cgi-bin/passwallpro-api >/dev/null; sleep 6; /usr/bin/wp-collect"; }
@@ -225,7 +225,7 @@ status)
   pw=0; pidof xray >/dev/null && pw=1
   # Fast "connected" detection: as soon as Passwall's log says the start finished ("Execution complete" / "运行完成") and xray runs, verify the tunnel
   # right here (same 204 check as the collector) instead of waiting for the next cron run; on success mark it up and release the kill switch.
-  if [ $pw = 1 ] && [ ! -f $D/tun_ok ] && [ "$(uci -q get $G.enabled)" = 1 ] && nft list table inet passwall >/dev/null 2>&1 && [ -f /tmp/log/passwall.log ] && tail -n 80 /tmp/log/passwall.log 2>/dev/null|grep -qE 'Execution complete|运行完成' && ! /usr/bin/wp-ks busy; then   # v2.20: "! wp-ks busy": during a restart the old Xray, the old table and the old log line still look "connected" and released the kill switch while Passwall was about to be stopped
+  if [ $pw = 1 ] && [ ! -f $D/tun_ok ] && [ "$(uci -q get $G.enabled)" = 1 ] && nft list tables 2>/dev/null|grep -qx 'table inet passwall' && [ -f /tmp/log/passwall.log ] && tail -n 80 /tmp/log/passwall.log 2>/dev/null|grep -qE 'Execution complete|运行完成' && ! /usr/bin/wp-ks busy; then   # v2.20: "! wp-ks busy": during a restart the old Xray, the old table and the old log line still look "connected" and released the kill switch while Passwall was about to be stopped
     qn=$(date +%s); qt=$(cat $D/qchk 2>/dev/null); case "$qt" in ""|*[!0-9]*) qt=0;; esac
     if [ $((qn-qt)) -ge 2 ]; then   # v2.54: was 4 s - the "connected" check is repeated sooner while the tunnel is not verified yet
       echo $qn >$D/qchk
@@ -368,7 +368,7 @@ subfix)
   else heal; ch=0; fi
   rm -f $D/subcur
   if [ "$(uci -q get $G.enabled)" = 1 ]; then
-    if [ $ch = 1 ] || ! pidof xray >/dev/null || ! nft list table inet passwall >/dev/null 2>&1; then
+    if [ $ch = 1 ] || ! pidof xray >/dev/null || ! nft list tables 2>/dev/null|grep -qx 'table inet passwall'; then
       kspend; ksarm; bgs '/usr/bin/wp-pw restart'
     fi
   fi
@@ -1009,7 +1009,7 @@ myip)
   [ $en = 1 ] && [ $tn = 0 ] && [ "$(uci -q get $P.ks)" != 0 ] && { echo '{"cc":"","ip":"","wait":1}'; exit; }
   # tunnel verified only a moment ago: give the routing a few seconds to settle, or the router would still answer with its Iranian address
   if [ $en = 1 ] && [ $tn = 1 ] && [ -f $D/tun_since ]; then ts=$(cat $D/tun_since 2>/dev/null); case "$ts" in ""|*[!0-9]*) ;; *) ag=$(( $(date +%s) - ts )); [ $ag -ge 0 ] && [ $ag -lt 6 ] && sleep $((6-ag));; esac; fi
-  key="$en-$tn-$v6-$(cur)-3"; now=$(cut -d. -f1 /proc/uptime)
+  key="$en-$tn-$v6-$(cur)-4"; now=$(cut -d. -f1 /proc/uptime)
   if [ -f $D/ipc ]; then read -r ck ct cc ip <$D/ipc; if [ "$ck" = "$key" ] && [ $((now-${ct:-0})) -lt 300 ] && [ -n "$ip" ]; then echo "{\"cc\":\"${cc#-}\",\"ip\":\"$ip\"}"; exit; fi; fi
   jv(){ sed -n 's/.*"'"$1"'" *: *"\{0,1\}\([^",}]*\).*/\1/p' | head -n1 | tr -d ' \r\n'; }
   okip(){ case "$1" in ""|*[!0-9a-fA-F.:]*) return 1;; esac; return 0; }
@@ -1040,17 +1040,20 @@ myip)
   gg(){ r=; [ -n "$gsv" ] && r=$(gs "$gsv" "$1"); [ -n "$r" ] || r=$(gj "$1"); echo "$r"; }   # geo lookups: through the tunnel first, direct as fallback
   viat=0
   for sv in $PXL; do
-    # v2.23: icanhazip.com goes first and its answer is taken as it comes (IPv6 if the exit has it, otherwise IPv4: the very same thing the browser sees there); the IPv6-only services follow
-    for u in https://icanhazip.com https://api6.ipify.org https://v6.ident.me; do
-      [ $(( $(cut -d. -f1 /proc/uptime) - t0 )) -gt 9 ] && break 2
+    # v1.2: IPv6 FIRST: the IPv6-only services are asked first (through the SOCKS port the remote side resolves AAAA only, so an exit that has IPv6 answers with it).
+    # icanhazip.com (answers IPv4 through the tunnel even when the exit has IPv6) is only the fallback, so IPv4 is shown only when no IPv6 answer came.
+    for u in https://ipv6.icanhazip.com https://api6.ipify.org https://v6.ident.me https://icanhazip.com; do
+      [ $(( $(cut -d. -f1 /proc/uptime) - t0 )) -gt 10 ] && break 2
       ip=$(gs "$sv" "$u"|tr -d ' \r\n')
-      case "$u" in *icanhazip*) okip "$ip" && { gsv=$sv; viat=1; break 2; };; *) case "$ip" in *:*) okip "$ip" && { gsv=$sv; viat=1; break 2; };; esac;; esac
+      case "$u" in *icanhazip.com) [ "$u" = https://icanhazip.com ] && { okip "$ip" && { gsv=$sv; viat=1; break 2; }; ip=; continue; };; esac
+      case "$ip" in *:*) okip "$ip" && { gsv=$sv; viat=1; break 2; };; esac
       ip=
     done
   done
   if [ -z "$ip" ] && [ $v6 = 1 ]; then
     # v2.24: directly from the router (VPN off) icanhazip.com goes first too, answer taken as it comes (IPv6 if the router has it, otherwise IPv4); the IPv6-only services follow
-    for u in https://icanhazip.com https://api6.ipify.org https://v6.ident.me https://api64.ipify.org https://ipv6.wtfismyip.com/text; do
+    # v1.2: IPv6-only services first, plain icanhazip.com (IPv4 or IPv6) last
+    for u in https://ipv6.icanhazip.com https://api6.ipify.org https://v6.ident.me https://api64.ipify.org https://ipv6.wtfismyip.com/text https://icanhazip.com; do
       [ $(( $(cut -d. -f1 /proc/uptime) - t0 )) -gt 12 ] && break   # v2.22: was 14 s
       case "$u" in
         https://icanhazip.com) ip=$(gj "$u"|tr -d ' \r\n'); okip "$ip" && break;;

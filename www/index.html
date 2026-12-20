@@ -166,7 +166,7 @@ function theme(){const d=document.documentElement.dataset.t=='dark'?'light':'dar
 if(MQ){const f=()=>applyT();MQ.addEventListener?MQ.addEventListener('change',f):MQ.addListener&&MQ.addListener(f)}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)applyT()});
 applyT();
-const PV='1.1';
+const PV='1.2';
 /* v2.15: Gregorian YYYY-MM-DD -> Jalali (Shamsi) YYYY/MM/DD with Persian digits */
 const jal=d=>{const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(d||'');if(!m)return d||'';let gy=+m[1],gm=+m[2],gd=+m[3];const g=[0,31,59,90,120,151,181,212,243,273,304,334];let gy2=gm>2?gy+1:gy,days=355666+365*gy+Math.floor((gy2+3)/4)-Math.floor((gy2+99)/100)+Math.floor((gy2+399)/400)+gd+g[gm-1],jy=-1595+33*Math.floor(days/12053);days%=12053;jy+=4*Math.floor(days/1461);days%=1461;if(days>365){jy+=Math.floor((days-1)/365);days=(days-1)%365}const jm=days<186?1+Math.floor(days/31):7+Math.floor((days-186)/30),jd=1+(days<186?days%31:(days-186)%30);return fa(jy+'/'+String(jm).padStart(2,'0')+'/'+String(jd).padStart(2,'0'))};
 /* v1.83: the "powered on since" time on the System page counts every second */setInterval(()=>{const e=document.getElementById('upt');if(PG=='sys'&&e&&window.UPB&&!document.hidden)e.innerHTML=dur(window.UPB.v+(Date.now()-window.UPB.t)/1000)},1000);
@@ -268,7 +268,7 @@ let HS;async function ipFill(s){HS=s;const k=ipk(s);CK=k;if(window.TGL)return;  
 // v1.9: fresh pings for the 3 home chips (the collector only measures once a minute): a light 'lping' request every ~3 s while the home page is open
 let LP=null,LPb=0;
 const chipsH=s=>{const m=LP&&Date.now()-LP.t<20000?LP:s,tn=!!s.tun&&!irNow(s);return `<div class=chips>${chip('نت داخلی',m.nm,m.nl)}${chip('روتر',m.gm,m.gl)}${(c=>chip('نت بین‌الملل',m.em,c?100:m.el,'',c))(!s.en||!s.pw||!tn)}</div>`};
-function lpGo(){if(LPb||PG!='home')return;if(LP&&Date.now()-LP.t<2500)return;LPb=1;api('lping').then(r=>{if(!r||r.err)return;LP={nm:r.nm,nl:r.nl,gm:r.gm,gl:r.gl,em:r.em,el:r.el,t:Date.now()};const e=document.querySelector('.chips');if(PG=='home'&&HS&&e)e.outerHTML=chipsH(HS)}).catch(()=>{}).then(()=>{LPb=0})}
+function lpGo(){if(LPb||PG!='home'||window.FASTP)return;   /* v1.2: no extra pings while connecting: the router is busy starting Passwall */if(LP&&Date.now()-LP.t<2500)return;LPb=1;api('lping').then(r=>{if(!r||r.err)return;LP={nm:r.nm,nl:r.nl,gm:r.gm,gl:r.gl,em:r.em,el:r.el,t:Date.now()};const e=document.querySelector('.chips');if(PG=='home'&&HS&&e)e.outerHTML=chipsH(HS)}).catch(()=>{}).then(()=>{LPb=0})}
 // ---------- Home
 R.home=async()=>{
  const draw=async()=>{const s=await api('status'),now=Date.now();if(PG!='home')return;
@@ -296,7 +296,7 @@ R.home=async()=>{
 // v1.5: quick-action icons: each glyph is cropped to its own outline (same scale as before), so the gap icon->text is identical on every button
 const fitIc=()=>document.querySelectorAll('.acts svg.i').forEach(v=>{try{const b=v.querySelector('path').getBBox(),e=.9,w=b.width+2*e,h=b.height+2*e;v.setAttribute('viewBox',`${b.x-e} ${b.y-e} ${w} ${h}`);v.style.width=w*.75+'px';v.style.height=h*.75+'px'}catch(x){}});
 /* v2.54: own ticker for the home page (no focus check: inside the LuCI iframe the shared poll() skipped every other tick = 4 s). 2 s normally, every 1 s while the state is changing (not connected / connecting / kill switch), so the shield and the headline switch to "connected" at once. */
-function homeLive(f){clearInterval(T);let b=0,k=0;T=setInterval(async()=>{if(document.hidden||b||PG!='home')return;k++;if(!window.FASTP&&k%2)return;b=1;try{await f()}catch(e){}b=0},1000)}
+function homeLive(f){clearInterval(T);let b=0,k=0;T=setInterval(async()=>{if(document.hidden||b||PG!='home')return;k++;if(window.FASTP?k%3:k%2)return;b=1;try{await f()}catch(e){}b=0},1000)}
 const quickT=async v=>{window.TGL={v:+v,t:Date.now()};const e=document.querySelector('.hero .sh'),h=document.querySelector('.hero h2');if(e)e.className='sh '+(v?'o':'');if(h)h.textContent=v?'فیلترشکن روشن است':'فیلترشکن خاموش است';
  /* v1.1: the whole card follows the click at once (IP line and chips), not 2-4 s later with the next poll */if(PG=='home'&&HS){HS=Object.assign({},HS,{en:+v,pw:v?HS.pw:0,tun:v?HS.tun:0,ksn:0});CK=ipk(HS);const p=$('#ipl');if(p)p.innerHTML=ipText();const c=document.querySelector('.chips');if(c)c.outerHTML=chipsH(HS)}
  let r;try{r=await api('toggle',{v})}catch(x){window.TGL=null;throw x}if(r.err)window.TGL=null;if(r.err)toast('کانفیگی انتخاب نشده یا کانفیگ معتبر نیست؛ اول از «کانفیگ‌ها» یکی را انتخاب کنید');else toast(v?'فیلترشکن روشن شد':'فیلترشکن خاموش شد');setTimeout(()=>{if(PG=='home')R.home()},r.err?100:1500)};
