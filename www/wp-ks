@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro kill switch + device blocking (v1.3). Own nft tables (survive firewall/passwall reloads, nothing written to flash).
+# Passwall Pro kill switch + device blocking (v1.6). Own nft tables (survive firewall/passwall reloads, nothing written to flash).
 # Kill switch (table wpks): while armed, LAN and guest -> outside forwarding is dropped (IPv4+IPv6). The router itself,
 #   the panel, DNS and the Passwall transparent proxy (redirected to the router) keep working.
 # Blocking (table wpblk): devices listed in /etc/passwallpro-blocked lose their internet (and any traffic to other devices): it is dropped at the very first hook,
@@ -91,7 +91,23 @@ direct(){ M=$1; V=$2; LV=$D/direct_live; touch $LV
   grep -vxF "$M" $LV >$LV.n; mv $LV.n $LV
   ip=$(ipof); [ -n "$ip" ] && command -v conntrack >/dev/null 2>&1 && conntrack -D -s $ip >/dev/null 2>&1
   return 0; }
+# v1.5: ANY start / restart / reload / stop of Passwall (SSH "/etc/init.d/passwall restart", LuCI, Passwall's own update, cron) used to bypass the kill switch: it was armed only by
+#   the panel's own wp-pw, the network hotplug and the collector (up to 1 minute later), so the modem's real IP leaked while Passwall was down. Now a one-line hook is put at the top of
+#   /etc/init.d/passwall (patch, idempotent, re-applied every minute because a Passwall update replaces that file); it runs "wp-ks initarm" BEFORE anything is stopped.
+HOOK='[ -x /usr/bin/wp-ks ] && case "$action" in start|restart|reload|stop) /usr/bin/wp-ks initarm >/dev/null 2>&1 </dev/null;; esac # wp-ks-hook'
+patch(){ I=/etc/init.d/passwall; [ -f $I ] || return 0; grep -q 'wp-ks-hook' $I && return 0
+  { sed -n 1p $I; printf '%s\n' "$HOOK"; sed 1d $I; } >$D/init.wpn 2>/dev/null && sh -n $D/init.wpn 2>/dev/null && cat $D/init.wpn >$I; rm -f $D/init.wpn; return 0; }
+unpatch(){ I=/etc/init.d/passwall; [ -f $I ] && grep -q 'wp-ks-hook' $I && sed -i '/wp-ks-hook/d' $I; return 0; }
+initarm(){ [ "$(uci -q get $P.ks)" != 0 ] && [ "$(uci -q get $G.enabled)" = 1 ] || return 0
+  command -v nft >/dev/null 2>&1 || return 0
+  rm -f $D/tun_ok; arm
+  # not started by wp-pw (it arms itself and verifies the tunnel afterwards): the collector releases the kill switch once the tunnel is verified (guarded, refuses while init.d/passwall runs)
+  [ -d $D/pwlock ] || ( sleep 8; /usr/bin/wp-collect; sleep 12; /usr/bin/wp-collect ) >/dev/null 2>&1 </dev/null &
+  return 0; }
 case "$1" in
+  patch) patch;;
+  unpatch) unpatch;;
+  initarm) initarm;;
   direct) command -v nft >/dev/null 2>&1 || exit 1; direct "$2" "$3"; exit $?;;
   arm) command -v nft >/dev/null 2>&1 && arm;;
   disarm) disarm "$2"; exit $?;;
@@ -115,6 +131,7 @@ case "$1" in
       arm
       nft list table inet $T >/dev/null 2>&1 || ( n=0; while [ $n -lt 40 ] && ! nft list table inet $T >/dev/null 2>&1; do sleep 1; arm >/dev/null 2>&1; n=$((n+1)); done ) >/dev/null 2>&1 </dev/null &
     fi
+    patch
     command -v nft >/dev/null 2>&1 && v6guard;;
 esac
 exit 0

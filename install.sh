@@ -1,11 +1,11 @@
 #!/bin/sh
-# Passwall Pro v1.3 installer / uninstaller (OpenWrt 24.10 = opkg, OpenWrt 25.12+ = apk).
+# Passwall Pro v1.6 installer / uninstaller (OpenWrt 24.10 = opkg, OpenWrt 25.12+ = apk).
 # Usage: sh install.sh        -> asks what to do
 #        sh install.sh 1      -> install      |  sh install.sh 2 -> quick update (panel files only)
 #        sh install.sh 3      -> remove completely
 REPO="https://raw.githubusercontent.com/ArminKz79/passwall-pro/main"
 IRD=/usr/share/passwallpro
-VER=1.3
+VER=1.6
 VF=/etc/passwallpro-version
 clr(){ [ -t 1 ] && { clear 2>/dev/null || printf '\033[2J\033[H'; }; }
 is_inst(){ [ -f /www/passwallpro/index.html ] && [ -f /www/cgi-bin/passwallpro-api ]; }
@@ -82,6 +82,7 @@ cp $W/vazirmatn.woff2 /www/passwallpro/vazirmatn.woff2
 cp $W/cgi-bin/api /www/cgi-bin/passwallpro-api; chmod 755 /www/cgi-bin/passwallpro-api
 cp $W/wp-collect /usr/bin/wp-collect; chmod 755 /usr/bin/wp-collect
 cp $W/wp-ks /usr/bin/wp-ks; chmod 755 /usr/bin/wp-ks
+[ -f /etc/init.d/passwall ] && /usr/bin/wp-ks patch   # v1.5: kill switch also arms on a direct /etc/init.d/passwall restart
 cp $W/wp-speed /usr/bin/wp-speed; chmod 755 /usr/bin/wp-speed
 cp $W/wp-pw /usr/bin/wp-pw; chmod 755 /usr/bin/wp-pw
 cp $W/wp-mem /usr/bin/wp-mem; chmod 755 /usr/bin/wp-mem
@@ -304,6 +305,12 @@ if ! pm_has miniupnpd && [ "$(free_kb /overlay)" -ge 4000 ] 2>/dev/null; then
     echo "miniupnpd installed (switched off; turn it on in the panel: Internet -> Game)."
   else warn "miniupnpd could not be installed (optional); UPnP stays unavailable."; fi
 fi
+# v1.5: tcpdump (diagnostics only: finding which domain an app contacts, e.g. to bypass one domain instead of an IP). Does nothing and uses no RAM until it is run by hand.
+# Only installed when there is plenty of free storage; a failure never stops the install.
+if ! command -v tcpdump >/dev/null 2>&1 && [ "$(free_kb /overlay)" -ge 6000 ] 2>/dev/null; then
+  pm_add tcpdump >/dev/null 2>&1 || true
+  command -v tcpdump >/dev/null 2>&1 && echo "tcpdump installed (diagnostics tool, not running)." || warn "tcpdump could not be installed (optional)."
+fi
 # Firewall for relay / repeater setups (no WAN zone): same as LuCI "Firewall - Zone Settings" -> Input/Output/Forward = accept, lan zone accept/accept/accept.
 # Routers that have a WAN zone (or masquerading) are NOT touched, opening them would expose the LAN to the internet.
 if [ -f /etc/config/firewall ] && command -v uci >/dev/null 2>&1; then
@@ -357,7 +364,7 @@ fi
 fix_delay
 uci commit passwall
 # allow these Iranian domains to resolve to private IPs (DNS rebind protection)
-for d in www.ebanksepah.ir my.irancell.ir; do uci -q del_list dhcp.@dnsmasq[0].rebind_domain=$d; uci add_list dhcp.@dnsmasq[0].rebind_domain=$d; done
+for d in www.ebanksepah.ir my.irancell.ir qbank24.ir; do uci -q del_list dhcp.@dnsmasq[0].rebind_domain=$d; uci add_list dhcp.@dnsmasq[0].rebind_domain=$d; done
 uci commit dhcp
 uci set system.@system[0].zonename='Asia/Tehran'; uci set system.@system[0].timezone='<+0330>-3:30'; uci commit system
 
@@ -416,7 +423,7 @@ echo "If you are ever locked out by the kill switch, run over SSH: /usr/bin/wp-k
 
 do_uninstall() {
 echo "[1/4] Stopping collector and web panel"
-/usr/bin/wp-ks disarm force 2>/dev/null; nft delete table inet wpks6 >/dev/null 2>&1; rm -f /etc/hotplug.d/iface/01-passwallpro-ks; /usr/bin/wp-ks unblk 2>/dev/null; /etc/init.d/wp-ks disable 2>/dev/null; /etc/init.d/wp-ks-late disable 2>/dev/null; rm -f /etc/init.d/wp-ks /etc/init.d/wp-ks-late /usr/bin/wp-ks
+/usr/bin/wp-ks unpatch 2>/dev/null; /usr/bin/wp-ks disarm force 2>/dev/null; nft delete table inet wpks6 >/dev/null 2>&1; rm -f /etc/hotplug.d/iface/01-passwallpro-ks; /usr/bin/wp-ks unblk 2>/dev/null; /etc/init.d/wp-ks disable 2>/dev/null; /etc/init.d/wp-ks-late disable 2>/dev/null; rm -f /etc/init.d/wp-ks /etc/init.d/wp-ks-late /usr/bin/wp-ks
 sed -i '/wp-collect/d;/wp-mem/d;/drop_caches/d' /etc/crontabs/root 2>/dev/null; /etc/init.d/cron restart >/dev/null 2>&1
 uci -q delete uhttpd.wrt; uci commit uhttpd; /etc/init.d/uhttpd restart >/dev/null 2>&1
 echo "[2/4] Removing settings created by the panel (guest WiFi, blocks, kill switch, subscriptions)"

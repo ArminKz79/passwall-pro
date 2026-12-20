@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro collector (v1.3) - run by cron every minute (no daemon). State lives in /tmp/wp (a few KB).
+# Passwall Pro collector (v1.6) - run by cron every minute (no daemon). State lives in /tmp/wp (a few KB).
 D=/tmp/wp; mkdir -p $D
 # single instance: a run that is still busy (e.g. restarting passwall) blocks the next cron run
 L=$D/lock
@@ -98,3 +98,4 @@ if [ "$(uci -q get $P.ks)" != 0 ] && [ "$(uci -q get $G.enabled)" = 1 ]; then
   elif [ $bad = 1 ]; then /usr/bin/wp-ks arm; fi
 else /usr/bin/wp-ks disarm; fi
 /usr/bin/wp-ks v6
+/usr/bin/wp-ks patch   # v1.5: keeps the kill-switch hook in /etc/init.d/passwall (a Passwall update replaces that file)

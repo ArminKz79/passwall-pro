@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro API (v1.3) - no daemon, one short-lived shell per request (low RAM)
+# Passwall Pro API (v1.6) - no daemon, one short-lived shell per request (low RAM)
 echo "Content-Type: application/json"; echo
 D=/tmp/wp; mkdir -p $D
 q(){ echo "$QUERY_STRING"|tr '&' '\n'|sed -n "s/^$1=//p"|head -n1|sed 's/+/ /g;s/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g'|while IFS= read -r x;do printf '%b' "$x";done; }
@@ -219,7 +219,7 @@ lkfilter(){ while IFS= read -r ln; do [ -n "$ln" ] || continue; lkchk "$ln" "$2"
 lksave(){ [ -f /etc/passwallpro-links ] || return 0; cat >/etc/passwallpro-links.n; mv /etc/passwallpro-links.n /etc/passwallpro-links; }
 
 A=$(q a)
-case "$A" in nodes|traffic|devices|subinfo|nping|site|myip|diag|dnsall|dnsping|dnstest|wscan|backup) heavy;; esac
+case "$A" in nodes|traffic|devices|subinfo|nping|site|myip|diag|dnsall|dnsping|wscan|backup) heavy;; esac
 case "$A" in
 status)
   pw=0; pidof xray >/dev/null && pw=1
@@ -773,7 +773,7 @@ dnsget)
   # Passwall: "Filter Mode" (dns_mode) = udp / tcp (Requery DNS By UDP/TCP), or xray / sing-box with the remote protocol in v2ray_dns_mode
   dm=$(uci -q get $G.dns_mode); case "$dm" in tcp|udp) pr=$dm;; xray|sing-box) pr=$(uci -q get $G.v2ray_dns_mode); case "$pr" in tcp|udp) ;; *) pr=udp;; esac;; *) pr=udp;; esac
   dd=; [ -n "$(uci -q get $G.direct_dns_mode)" ] && dd=$(uci -q get $G.direct_dns)
-  printf '{"remote":"%s","proto":"%s","dd":"%s"}\n' "$(uci -q get $G.remote_dns|esc)" $pr "$(echo "$dd"|esc)";;
+  printf '{"remote":"%s","proto":"%s","dd":"%s","gw":"%s"}\n' "$(uci -q get $G.remote_dns|esc)" $pr "$(echo "$dd"|esc)" "$(gwip|tr -cd '0-9.')";;
 ddset)
   # v2.19: Passwall "Direct DNS" = the DNS used for the Iranian / direct sites. Auto = the first DNS of the modem, which often cannot resolve .ir domains
   v=$(q v)
@@ -815,10 +815,6 @@ dnsping)
   esac
   b=$(cut -d' ' -f1 /proc/uptime)
   [ $r = 1 ] && echo "{\"ms\":$(awk -v a=$a -v b=$b -v s=$sl 'BEGIN{m=(b-a-s)*1000;if(m<1)m=1;printf "%d",m}'),\"ok\":1}" || echo '{"ms":0,"ok":0}';;
-dnstest)
-  d=$(q d); case "$d" in ""|*[!0-9a-zA-Z.-]*) echo '{"err":"bad"}';exit;; esac
-  a=$(cut -d' ' -f1 /proc/uptime); ip=$(timeout 5 nslookup "$d" 127.0.0.1 2>/dev/null|awk '/^Name:/{f=1}f&&/^Address/{print $NF;exit}'); b=$(cut -d' ' -f1 /proc/uptime)
-  echo "{\"ip\":\"$ip\",\"ms\":$(awk -v a=$a -v b=$b 'BEGIN{printf "%d",(b-a)*1000}')}";;
 opt)
   k=$(q k); v=$(bit "$(q v)")
   [ "$k" = ks ] && [ $v = 1 ] && [ "$(uci -q get $G.udp_proxy_mode)" != proxy ] && { echo '{"err":"udp"}';exit; }   # v1.83: kill switch and direct UDP exclude each other
@@ -878,6 +874,7 @@ pwlog)
    -e 's~\[\([0-9]*\)\]加入WAN IPv4到nftset\[\(.*\)\]：~[\1] Added WAN IPv4 to nftset [\2]: ~' \
    -e 's~\[\([0-9]*\)\]追加ISP IPv4 DNS到nftset\[\(.*\)\]：~[\1] Added ISP IPv4 DNS to nftset [\2]: ~' \
    -e 's~\[\([0-9]*\)\]追加直连DNS到nftables：~[\1] Added direct DNS to nftables: ~' \
+   -e 's~\[\([0-9]*\)\]加入所有\(IPv[46]\) *node服务器IP到nftset\[\(.*\)\]直连 *done~[\1] Added all \2 node server IPs to nftset [\3] for direct connection. Done.~' \
    -e 's~【路由器本机】，屏蔽代理 UDP 端口\[\([0-9]*\)\]~[Router itself], blocking proxy UDP port [\1]~' \
    -e 's~\[\([0-9]*\)\]将上游 DNS 服务器 \(.*\) 加入到路由器自身代理的 TCP 转发链~[\1] Added upstream DNS server \2 to the router'\''s own proxy TCP forwarding chain~' \
    -e 's~访问控制：~Access Control:~' \
@@ -996,7 +993,7 @@ irsave)
 irupd)
   # the lists come from the panel's own GitHub repo (folder iran). "main" is cached for minutes, so the newest commit is asked first and the files are taken from that exact commit
   wplib >$D/getlib.sh
-  bgs ". /tmp/wp/getlib.sh; cd $IRD 2>/dev/null || { mkdir -p $IRD; cd $IRD; }; B=https://raw.githubusercontent.com/ArminKz79/passwall-pro; s=\$(wpget 10 https://api.github.com/repos/ArminKz79/passwall-pro/commits/main 'Accept: application/vnd.github.sha' | head -c 40); case \"\$s\" in *[!0-9a-f]*|'') s=main;; esac; [ \${#s} = 40 ] || s=main; U=\$B/\$s/iran; g=0; for f in ip host; do m=100; [ \$f = ip ] && m=500; if wpdl iran_\$f.new \"\$U/direct_\$f?t=\$(date +%s)\" && [ \"\$(wc -c <iran_\$f.new)\" -ge \$m ]; then mv iran_\$f.new iran_\$f; g=1; else rm -f iran_\$f.new; fi; done; [ \$g = 1 ] && uci set $P.ir_upd=\$(date +%F) && uci commit passwallpro; QUERY_STRING='a=ircomp&sid=$SID' /www/cgi-bin/passwallpro-api"
+  bgs ". /tmp/wp/getlib.sh; cd $IRD 2>/dev/null || { mkdir -p $IRD; cd $IRD; }; B=https://raw.githubusercontent.com/ArminKz79/passwall-pro; s=\$(wpget 10 https://api.github.com/repos/ArminKz79/passwall-pro/commits/main 'Accept: application/vnd.github.sha' | head -c 40); case \"\$s\" in *[!0-9a-f]*|'') s=main;; esac; [ \${#s} = 40 ] || s=main; U=\$B/\$s/iran; g=0; for f in ip host; do m=100; [ \$f = ip ] && m=500; if wpdl iran_\$f.new \"\$U/direct_\$f?t=\$(date +%s)\" && [ \"\$(wc -c <iran_\$f.new)\" -ge \$m ]; then mv iran_\$f.new iran_\$f; g=1; else rm -f iran_\$f.new; fi; done; [ \$g = 1 ] && uci set $P.ir_upd=\"\$(date '+%F %H:%M')\" && uci commit passwallpro; QUERY_STRING='a=ircomp&sid=$SID' /www/cgi-bin/passwallpro-api"
   ok;;
 ircomp) ircompose; [ "$IRCH" = 1 ] && rst; ok;;
 myip)
