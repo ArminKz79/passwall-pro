@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro v1.6 - the ONLY place that restarts / cycles / stops Passwall (API, collector and memory guard all call this).
+# Passwall Pro v1.7 - the ONLY place that restarts / cycles / stops Passwall (API, collector and memory guard all call this).
 #  - one operation at a time (lock). A request that arrives meanwhile is remembered (the latest one wins) and runs right after,
 #    so two restarts never overlap (overlapping restarts = two Xray copies = the RAM spike that kills small routers).
 #  - automatic callers ("auto": watchdog, memory guard) are rate limited: never twice within 90 s,

@@ -167,7 +167,7 @@ function theme(){const d=document.documentElement.dataset.t=='dark'?'light':'dar
 if(MQ){const f=()=>applyT();MQ.addEventListener?MQ.addEventListener('change',f):MQ.addListener&&MQ.addListener(f)}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)applyT()});
 applyT();
-const PV='1.6';
+const PV='1.7';
 /* v2.15: Gregorian YYYY-MM-DD -> Jalali (Shamsi) YYYY/MM/DD with Persian digits */
 const jal=d=>{const m=/^(\d{4})-(\d{2})-(\d{2})(?: (\d{2}):(\d{2}))?$/.exec(d||'');if(!m)return d||'';let gy=+m[1],gm=+m[2],gd=+m[3];const g=[0,31,59,90,120,151,181,212,243,273,304,334];let gy2=gm>2?gy+1:gy,days=355666+365*gy+Math.floor((gy2+3)/4)-Math.floor((gy2+99)/100)+Math.floor((gy2+399)/400)+gd+g[gm-1],jy=-1595+33*Math.floor(days/12053);days%=12053;jy+=4*Math.floor(days/1461);days%=1461;if(days>365){jy+=Math.floor((days-1)/365);days=(days-1)%365}const jm=days<186?1+Math.floor(days/31):7+Math.floor((days-186)/30),jd=1+(days<186?days%31:(days-186)%30);return fa(jy+'/'+String(jm).padStart(2,'0')+'/'+String(jd).padStart(2,'0'))+(m[4]?' - '+fa(m[4]+':'+m[5]):'')};
 /* v1.83: the "powered on since" time on the System page counts every second */setInterval(()=>{const e=document.getElementById('upt');if(PG=='sys'&&e&&window.UPB&&!document.hidden)e.innerHTML=dur(window.UPB.v+(Date.now()-window.UPB.t)/1000)},1000);
@@ -385,13 +385,15 @@ async function dv(mac,t,v){await api('dev',{mac,t,v});toast('انجام شد');d
 async function devName(mac){const d=DL.find(x=>x.mac==mac);if(!d)return;const v=prompt('نام این دستگاه (خالی = نام خودکار)',d.n||'');if(v===null)return;const r=await api('devname',{mac,v:v.trim().slice(0,40)});if(r.err)return toast('نام نامعتبر است');toast('نام تغییر کرد');dget()}
 // ---------- Filter
 let VT='node',ND,NQ='',NLD=0;
-R.vpn=async()=>{window.VS=window.VS||{en:0,pw:0,ks:1,wd:1,as:0,v6:1,node:''};ND={cur:'',list:[],subs:[]};siInit();NG='';NLD=1;let bad=0;vpnTab('node',1);
+R.vpn=async()=>{/* v1.6: old ping results (configs + DNS servers) are dropped every time the page is opened or refreshed */for(const k in PING)delete PING[k];DPG={tcp:{},udp:{},dnssec:{}};PQ++;window.VS=window.VS||{en:0,pw:0,ks:1,wd:1,as:0,v6:1,node:''};ND={cur:'',list:[],subs:[]};siInit();NG='';NLD=1;let bad=0;vpnTab('node',1);
  try{window.VS=await api('status')}catch(e){if(e===0)return;bad=String(e&&e.message||e)}
- if(PG!='vpn')return;if($('#vh'))$('#vh').outerHTML=heroV();
+ if(PG!='vpn')return;if($('#vh'))$('#vh').outerHTML=heroV();vpnLive();
  try{const r=await api('nodes');if(!r||!Array.isArray(r.list))throw new Error('nodes: پاسخ نامعتبر');ND=r}catch(e){if(e===0)return;bad=String(e&&e.message||e)}
- NLD=0;if(PG!='vpn'||VT!='node'||!$('#vb'))return;nodeList();
+ NLD=0;if(PG!='vpn'||VT!='node'||!$('#vb'))return;NG='';nodeList();   /* v1.6: open the group tab of the connected/selected config (Default if none) */
  if(bad)$('#vb').insertAdjacentHTML('afterbegin','<div class=card><div class=cb><p class=m>دریافت اطلاعات از روتر کامل نشد.</p><p class=m style="direction:ltr;text-align:left;font-size:12px">'+H(bad)+'</p><button class=p onclick="go(\'vpn\')">تلاش دوباره</button></div></div>');
  siLoad()};
+/* v1.6: the status card on the Filtershekan page (on/off, shield colour, config name) follows the router by itself every 3 s; it used to be read only once when the page was opened */
+function vpnLive(){clearInterval(T);let b=0;const hold=()=>window.VTG&&Date.now()-window.VTG<8000;T=setInterval(async()=>{if(document.hidden||b||PG!='vpn'||hold())return;b=1;try{const s=await api('status');if(PG=='vpn'&&$('#vh')&&!hold()){const o=window.VS||{};window.VS=s;if(o.en!=s.en||o.pw!=s.pw||o.node!=s.node)$('#vh').outerHTML=heroV()}}catch(e){}b=0},3000)}
 async function nodeRefresh(){let r;try{r=await api('nodes')}catch(e){return}if(PG!='vpn'||VT!='node'||!$('#vb'))return;const ch=JSON.stringify(r.list)!=JSON.stringify(ND.list)||r.cur!=ND.cur||JSON.stringify(r.subs)!=JSON.stringify(ND.subs);ND=r;if(ch)nodeList();siLoad()}
 const nfl=n=>{n=String(n??'');const m=n.match(/[\u{1F1E6}-\u{1F1FF}]{2}/u);return m?m[0]+' '+n.replace(m[0],'').replace(/\s{2,}/g,' ').trim():n};
 // v1.90: the emoji flag in a config name is replaced by the same small inline SVG flags (Windows shows letters like DE for flag emoji)
@@ -399,7 +401,7 @@ const GLB='<svg class=fl viewBox="0 0 30 20"><rect width=30 height=20 fill=#6b6b
 const nflH=(n,g)=>{n=String(n??'');const m=n.match(/[\u{1F1E6}-\u{1F1FF}]{2}/u);if(!m)return (g?GLB+' ':'')+H(n);const cc=[...m[0]].map(c=>String.fromCharCode(c.codePointAt(0)-0x1F1E6+65)).join('');return flag(cc)+' '+H(n.replace(m[0],'').replace(/\s{2,}/g,' ').trim())};
 const heroV=()=>{const s=VS;return `<div class=card id=vh><div class=hero style="padding:13px;flex-wrap:nowrap"><div class="sh ${s.en&&s.pw?'g':s.en?'o':''}" onclick="$('#ven').click()" title="روشن / خاموش کردن فیلترشکن">${shd()}</div><div style="min-width:0;flex:0 1 auto;overflow:hidden"><h2>${s.en?'فیلترشکن روشن است':'فیلترشکن خاموش است'}</h2><p style="direction:ltr;text-align:left;unicode-bidi:isolate;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${String(s.node??'').trim()?nflH(s.node,1):''}</p></div><div style="margin-inline-start:auto">${sw('ven',s.en,'vToggle(this.checked)')}</div></div></div>`};
 window.vpnTab=(t,f)=>{VT=t;const s=VS;$('#pg').innerHTML=heroV()+tabs([['node','کانفیگ‌ها'],['ir','بایپس ایران'],['dns','دی‌ان‌اس'],['frag','فرگمنت'],['prot','حفاظت']],t,'vpnTab')+'<div id=vb></div>';
- if(t=='node'){nodeList();if(!f)nodeRefresh()}
+ if(t=='node'){if(!f)NG='';nodeList();if(!f)nodeRefresh()}
  else if(t=='ir')irTab();
  else if(t=='dns')dnsTab();
  else if(t=='frag')fragTab();
@@ -496,7 +498,7 @@ let NSO=0,NSF=0;let NIO=0;const impCard=()=>card('lock','لینک اشتراک �
 let DX='',DT;const dxReset=()=>{DX='';clearTimeout(DT);document.querySelectorAll('.nd .dx').forEach(x=>{x.innerHTML=ic('x');x.style.fontSize=''})};
 async function delNode(id,b){if(DX!=id){dxReset();DX=id;b.innerHTML='<small>حذف؟</small>';DT=setTimeout(dxReset,3000);return}dxReset();const r=await api('delnode',{id});if(r.err){toast(r.err=='cur'?'کانفیگ فعال را نمی‌توان حذف کرد':'حذف نشد');return}const wc=id==ND.cur;ND.list=ND.list.filter(x=>x.id!=id);delete PING[id];if(wc){ND=await api('nodes');window.VS=await api('status');if(PG=='vpn'&&$('#vh'))$('#vh').outerHTML=heroV()}const l=$('.lst'),sc=l?l.scrollTop:0;nodeList();if($('.lst'))$('.lst').scrollTop=sc;toast(wc&&r.en===0?'کانفیگی نمانده؛ فیلترشکن خاموش شد':'کانفیگ حذف شد')}
 async function pick(id){if(id==ND.cur)return;const pn=ND.list.find(x=>x.id==id),pon=window.VS&&VS.en;if(!confirm((pn?'«'+String(pn.n).replace(/\s+/g,' ').trim()+'»\n\n':'')+(pon?'به این کانفیگ تغییر کنید؟ فیلترشکن چند لحظه قطع و دوباره وصل می‌شود.':'این کانفیگ انتخاب شود؟')))return;ND.cur=id;const n=ND.list.find(x=>x.id==id),on=window.VS&&VS.en;if(n)VS.node=n.n;if(on)VS.pw=0;nodeList();if($('#vh'))$('#vh').outerHTML=heroV();const r=await api('setnode',{id});if(r.err){ND=await api('nodes');window.VS=await api('status');if(PG=='vpn'&&$('#vb')){nodeList();if($('#vh'))$('#vh').outerHTML=heroV()}return toast('انتخاب کانفیگ ذخیره نشد؛ دوباره تلاش کنید')}toast(on?'کانفیگ انتخاب شد؛ فیلترشکن خاموش و دوباره روشن می‌شود':'کانفیگ انتخاب شد');if(on)setTimeout(async()=>{if(PG=='vpn'&&$('#vh')){const o=VS.node;window.VS=await api('status');$('#vh').outerHTML=heroV()}},9000)}
-async function vToggle(v){VS.en=v?1:0;if(!v)VS.pw=0;$('#vh').outerHTML=heroV();const r=await api('toggle',{v:v?1:0});if(r.err)toast('کانفیگی انتخاب نشده یا کانفیگ معتبر نیست؛ اول از «کانفیگ‌ها» یکی را انتخاب کنید');else toast(v?'فیلترشکن روشن شد':'فیلترشکن خاموش شد');setTimeout(async()=>{if(PG=='vpn'&&$('#vh')){window.VS=await api('status');$('#vh').outerHTML=heroV()}},r.err?100:3000)}
+async function vToggle(v){window.VTG=Date.now();VS.en=v?1:0;if(!v)VS.pw=0;$('#vh').outerHTML=heroV();const r=await api('toggle',{v:v?1:0});if(r.err)toast('کانفیگی انتخاب نشده یا کانفیگ معتبر نیست؛ اول از «کانفیگ‌ها» یکی را انتخاب کنید');else toast(v?'فیلترشکن روشن شد':'فیلترشکن خاموش شد');setTimeout(async()=>{if(PG=='vpn'&&$('#vh')){window.VS=await api('status');$('#vh').outerHTML=heroV()}},r.err?100:3000)}
 function j2l(c){const o=(c.outbounds||[]).find(x=>x.tag=='proxy')||(c.outbounds||[]).find(x=>/^(vless|vmess|trojan|shadowsocks)$/.test(x.protocol));if(!o)return'';const st=o.streamSettings||{},net=st.network||'tcp',sec=st.security||'none',q=new URLSearchParams(),E=encodeURIComponent,nm=E(c.remarks||o.tag||'JSON'),S=o.settings||{};
  const ws=st.wsSettings||{},gr=st.grpcSettings||{},xh=st.xhttpSettings||st.splithttpSettings||{},tc=st.tcpSettings||{},tl=st.tlsSettings||{},rl=st.realitySettings||{};
  q.set('type',net);q.set('security',sec);
