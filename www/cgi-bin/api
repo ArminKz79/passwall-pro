@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro API (v1.2) - no daemon, one short-lived shell per request (low RAM)
+# Passwall Pro API (v1.3) - no daemon, one short-lived shell per request (low RAM)
 echo "Content-Type: application/json"; echo
 D=/tmp/wp; mkdir -p $D
 q(){ echo "$QUERY_STRING"|tr '&' '\n'|sed -n "s/^$1=//p"|head -n1|sed 's/+/ /g;s/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g'|while IFS= read -r x;do printf '%b' "$x";done; }
@@ -1214,8 +1214,11 @@ updstat) # state of the update started by selfupd
   pc=0; if [ "$r" = ok ]; then pc=100; elif [ "$r" = run ] && [ -f /tmp/wp/upd.log ]; then pc=$(ls /tmp/wpdl/index.html /tmp/wpdl/vazirmatn.woff2 /tmp/wpdl/cgi-bin/api /tmp/wpdl/wp-collect /tmp/wpdl/wp-ks /tmp/wpdl/wp-speed /tmp/wpdl/wp-pw /tmp/wpdl/wp-mem /tmp/wpdl/menu.json /tmp/wpdl/main.js 2>/dev/null|wc -l); pc=$((pc*9)); [ $pc -ge 90 ] && pc=95; fi
   echo "{\"s\":\"$r\",\"p\":$pc,\"v\":\"$(cat /etc/passwallpro-version 2>/dev/null | head -n1 | tr -cd '0-9.')\"}";;
 dropcache) # free the kernel page cache / dentries / inodes (RAM cache only; no program or setting is touched)
-  mav(){ awk '/^MemAvailable/{a=$2}/^MemFree/{f=$2}/^Buffers/{b=$2}/^Cached/{c=$2}END{print (a?a:f+b+c)+0}' /proc/meminfo; }
-  b=$(mav); sync; echo 3 >/proc/sys/vm/drop_caches 2>/dev/null || { echo '{"err":"fail"}';exit; }; a=$(mav)
+  # v1.3: "sync" is given at most 4 s (on a busy router / slow flash it could take longer than the panel waits, so the button seemed dead and the request was repeated);
+  # dropping the cache works without it (only clean pages are freed). The freed amount is measured with MemFree (MemAvailable already counts the cache as free, so it never changed).
+  mav(){ awk '/^MemFree/{print $2+0}' /proc/meminfo; }
+  b=$(mav); sync >/dev/null 2>&1 </dev/null & sp=$!; n=0; while kill -0 $sp 2>/dev/null && [ $n -lt 4 ]; do sleep 1; n=$((n+1)); done
+  echo 3 >/proc/sys/vm/drop_caches 2>/dev/null || { echo '{"err":"fail"}';exit; }; a=$(mav)
   echo "{\"b\":$b,\"a\":$a}";;
 pwlogclear) : >/tmp/log/passwall.log 2>/dev/null; ok;;
 heal) heal; ok;;

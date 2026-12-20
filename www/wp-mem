@@ -14,12 +14,12 @@ LOW=$((MT/10)); [ $LOW -lt 10000 ] && LOW=10000
 CRIT=$((MT/20)); [ $CRIT -lt 5000 ] && CRIT=5000
 echo "$MA" >$D/memav
 
-# v1.65: when the RAM usage shown on the home page (MemTotal - MemFree, cache counted as used, like LuCI) is above 85 %, free the RAM cache
+# v1.65: when the RAM usage shown on the home page (MemTotal - MemFree, cache counted as used, like LuCI) is above 90 %, free the RAM cache
 # (page cache / dentries / inodes only: no program or setting is touched). At most once per minute, so it can never run in a loop.
-if [ $(( (MT-${MF:-0})*100 )) -gt $((MT*85)) ]; then
+if [ $(( (MT-${MF:-0})*100 )) -gt $((MT*90)) ]; then
   tn=$(cut -d. -f1 /proc/uptime); tl=$(cat $D/dropt 2>/dev/null); case "$tl" in ""|*[!0-9]*) tl=0;; esac
   if [ $((tn-tl)) -ge 60 ] || [ $tn -lt $tl ]; then
-    echo $tn >$D/dropt; sync; echo 3 >/proc/sys/vm/drop_caches 2>/dev/null && logger -t passwallpro "RAM usage above 85 %: RAM cache cleared"
+    echo $tn >$D/dropt; sync; echo 3 >/proc/sys/vm/drop_caches 2>/dev/null && logger -t passwallpro "RAM usage above 90 %: RAM cache cleared"
     set -- $(awk '/^MemTotal/{t=$2}/^MemAvailable/{a=$2}/^MemFree/{f=$2}/^Buffers/{b=$2}/^Cached/{c=$2}END{print t+0,(a?a:f+b+c)+0,f+0}' /proc/meminfo)
     MT=$1; MA=$2; MF=$3; echo "$MA" >$D/memav
   fi
