@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro API (v1.7) - no daemon, one short-lived shell per request (low RAM)
+# Passwall Pro API (v1.0) - no daemon, one short-lived shell per request (low RAM)
 echo "Content-Type: application/json"; echo
 D=/tmp/wp; mkdir -p $D
 q(){ echo "$QUERY_STRING"|tr '&' '\n'|sed -n "s/^$1=//p"|head -n1|sed 's/+/ /g;s/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g'|while IFS= read -r x;do printf '%b' "$x";done; }
@@ -241,7 +241,7 @@ status)
     fi
   fi
   set -- $(awk '/^MemTotal/{a=$2}/^MemAvailable/{b=$2}/^MemFree/{f=$2}/^Buffers/{u=$2}/^Cached/{c=$2}END{print a,(b?b:f+u+c),a-f}' /proc/meminfo)
-  mt=$1; ma=$2; mu=$3   # v1.35: mu = "Used" exactly as LuCI shows it = MemTotal - MemFree (buffers and cache count as used there)
+  mt=$1; ma=$2; mu=$3   # v2.58: mu = MemTotal - MemFree, the same number LuCI shows (cache counts as used), so the home page, the system page and LuCI agree; mema (usable RAM) is still sent for the memory guard
   set -- $(ip route|awk '/^default/{print $3,$5;exit}'); gw=$1; w=$2
   t=$(awk -v i="$w:" '$1==i{print $2,$10}' /proc/net/dev); t=${t:-0 0}; upt=$(cut -d' ' -f1 /proc/uptime 2>/dev/null)   # v1.1: own name; 'ts' used to be overwritten by tun_since below (constant -> speed always 0)
   # v2.0: LAN bridge counters too: traffic that is not counted on the WAN interface (flow offloading, direct/Iran traffic) is still seen on br-lan
@@ -591,13 +591,29 @@ devices)
     case "$WF" in *" $k "*) w=1; o=1;; esac
     case "$NB" in *" $k "*) o=1;; esac
     uci -q get passwall.wd_$k >/dev/null && d=1
-    printf '%s{"mac":"%s","ip":"%s","n":"%s","b":%s,"d":%s,"w":%s,"o":%s}' "$s" "$m" "$i" "$(echo "$n"|esc)" $b $d $w $o; s=,
+    ld=0; lu=0; if [ -s /etc/passwallpro-limits ]; then set -- $(awk -v m="$m" '$1==m{print $2,$3}' /etc/passwallpro-limits); ld=${1:-0}; lu=${2:-0}; fi
+    printf '%s{"mac":"%s","ip":"%s","n":"%s","b":%s,"d":%s,"w":%s,"o":%s,"ld":%s,"lu":%s}' "$s" "$m" "$i" "$(echo "$n"|esc)" $b $d $w $o $ld $lu; s=,
   done; echo ']';;
 devname)
   # custom device name (stored by MAC, shown instead of the DHCP name; empty = back to the automatic name)
   M=$(q mac|tr A-F a-f); case "$M" in *[!0-9a-f:]*|"") echo '{"err":"bad"}';exit;; esac; [ ${#M} = 17 ] || { echo '{"err":"bad"}';exit; }
   v=$(q v|tr -d '\001-\037'|sed 's/["\\]//g;s/^ *//;s/ *$//'); [ ${#v} -le 120 ] || { echo '{"err":"bad"}';exit; }
   NF_=/etc/passwallpro-names; touch $NF_; grep -vi "^$M " $NF_ >$NF_.n 2>/dev/null; [ -n "$v" ] && echo "$M $v" >>$NF_.n; mv $NF_.n $NF_; ok;;
+devlimit)
+  # v1.8: speed limit of one device (kbit/s, 0 = no limit in that direction). Needs tc (installed on first use); the cron line exists only while a limit exists.
+  M=$(q mac|tr A-F a-f); dn=$(q d); up=$(q u)
+  case "$M" in *[!0-9a-f:]*|"") echo '{"err":"bad"}';exit;; esac; [ ${#M} = 17 ] || { echo '{"err":"bad"}';exit; }
+  case "$dn$up" in *[!0-9]*) echo '{"err":"bad"}';exit;; esac; dn=${dn:-0}; up=${up:-0}
+  [ "$dn" -le 1000000 ] && [ "$up" -le 1000000 ] || { echo '{"err":"bad"}';exit; }
+  LMF=/etc/passwallpro-limits; touch $LMF; grep -vi "^$M " $LMF >$LMF.n 2>/dev/null
+  if [ "$dn" -gt 0 ] || [ "$up" -gt 0 ]; then [ "$(wc -l <$LMF.n)" -lt 30 ] || { rm -f $LMF.n; echo '{"err":"many"}';exit; }; echo "$M $dn $up" >>$LMF.n; fi
+  mv $LMF.n $LMF
+  if [ -s $LMF ]; then grep -q wp-qos /etc/crontabs/root 2>/dev/null || { echo "* * * * * /usr/bin/wp-qos tick" >>/etc/crontabs/root; /etc/init.d/cron restart >/dev/null 2>&1; }
+  else sed -i '/wp-qos/d' /etc/crontabs/root 2>/dev/null; /etc/init.d/cron restart >/dev/null 2>&1; fi
+  rm -f $D/qos.pmtry; bgs '/usr/bin/wp-qos apply'; ok;;
+qos)
+  # result of the last speed-limit apply: "" = fine, pkg = tc could not be installed (no internet?), space = not enough storage, tc = a rule was refused
+  printf '{"err":"%s"}\n' "$(cat $D/qos.err 2>/dev/null|tr -dc 'a-z')";;
 traffic)
   # v1.62: result reused for 4 s (several open panels = one scan), and each conntrack line is read only up to its second "bytes="
   tn=$(date +%s); tt=$(cat $D/traffic.t 2>/dev/null); case "$tt" in ""|*[!0-9]*) tt=0;; esac
@@ -623,14 +639,21 @@ dev)
   fi; ok;;
 wifi)
   W=$(wmain); R0=$(uci -q get wireless.$W.device)
-  printf '{"ssid":"%s","key":"%s","hide":%s,"on":%s}\n' \
+  case "$(uci -q get wireless.$W.encryption)" in sae-mixed*) sc=sae-mixed;; sae*) sc=sae;; *) sc=psk2;; esac
+  printf '{"ssid":"%s","key":"%s","hide":%s,"on":%s,"sec":"%s"}\n' \
    "$(uci -q get wireless.$W.ssid|esc)" "$(uci -q get wireless.$W.key|esc)" $(bit "$(uci -q get wireless.$W.hidden)") \
-   $([ "$(uci -q get wireless.$R0.disabled)" = 1 ] && echo 0 || echo 1);;
+   $([ "$(uci -q get wireless.$R0.disabled)" = 1 ] && echo 0 || echo 1) "$sc";;
 wifiset)
   k=$(q key); s=$(q ssid); W=$(wmain)
   [ ${#k} -ge 8 ] && [ ${#k} -le 63 ] || { echo '{"err":"short"}';exit; }
   [ ${#s} -ge 1 ] && [ ${#s} -le 32 ] || { echo '{"err":"ssid"}';exit; }
-  uci set wireless.$W.ssid="$s"; uci set wireless.$W.key="$k"; uci set wireless.$W.encryption=psk2; uci set wireless.$W.hidden=$(bit "$(q hide)")
+  # v1.9: security type of the router WiFi: WPA2 (default) / WPA2+WPA3 mixed / WPA3 only. WPA3 (SAE) needs a wpad build with SAE support (not wpad-basic / wpad-mini without an SSL library)
+  case "$(q sec)" in sae) enc=sae; pmf=2;; sae-mixed) enc=sae-mixed; pmf=1;; *) enc=psk2; pmf=;; esac
+  if [ -n "$pmf" ]; then
+    { opkg list-installed 2>/dev/null; apk list -I 2>/dev/null; } | grep -Eq '^(wpad|hostapd)-(basic|mini)([ -][0-9]|$| )' && { echo '{"err":"nosae"}';exit; }
+  fi
+  uci set wireless.$W.ssid="$s"; uci set wireless.$W.key="$k"; uci set wireless.$W.encryption=$enc; uci set wireless.$W.hidden=$(bit "$(q hide)")
+  if [ -n "$pmf" ]; then uci set wireless.$W.ieee80211w=$pmf; else uci -q delete wireless.$W.ieee80211w; fi
   uci set wireless.$(uci -q get wireless.$W.device).disabled=$([ "$(q on)" = 0 ] && echo 1 || echo 0)
   uci commit wireless; bgs 'sleep 1; wifi reload'; ok;;
 wscan)
@@ -771,9 +794,9 @@ diag)
   echo ']';;
 dnsget)
   # Passwall: "Filter Mode" (dns_mode) = udp / tcp (Requery DNS By UDP/TCP), or xray / sing-box with the remote protocol in v2ray_dns_mode
-  dm=$(uci -q get $G.dns_mode); case "$dm" in tcp|udp) pr=$dm;; xray|sing-box) pr=$(uci -q get $G.v2ray_dns_mode); case "$pr" in tcp|udp) ;; *) pr=udp;; esac;; *) pr=udp;; esac
+  dm=$(uci -q get $G.dns_mode); case "$dm" in tcp|udp) pr=$dm;; xray|sing-box) pr=$(uci -q get $G.v2ray_dns_mode); case "$pr" in tcp|udp|doh) ;; *) pr=udp;; esac;; *) pr=udp;; esac
   dd=; [ -n "$(uci -q get $G.direct_dns_mode)" ] && dd=$(uci -q get $G.direct_dns)
-  printf '{"remote":"%s","proto":"%s","dd":"%s","gw":"%s"}\n' "$(uci -q get $G.remote_dns|esc)" $pr "$(echo "$dd"|esc)" "$(gwip|tr -cd '0-9.')";;
+  printf '{"remote":"%s","proto":"%s","dd":"%s","gw":"%s"}\n' "$(if [ $pr = doh ]; then uci -q get $G.remote_dns_doh; else uci -q get $G.remote_dns; fi|esc)" $pr "$(echo "$dd"|esc)" "$(gwip|tr -cd '0-9.')";;
 ddset)
   # v2.19: Passwall "Direct DNS" = the DNS used for the Iranian / direct sites. Auto = the first DNS of the modem, which often cannot resolve .ir domains
   v=$(q v)
@@ -785,10 +808,17 @@ ddset)
   uci commit passwall; logger -t passwallpro "direct dns: ${v:-auto}"; rst; ok;;
 dnsset)
   p=$(q p); v=$(q v)
-  case "$p" in tcp|udp) ;; *) echo '{"err":"bad"}';exit;; esac
-  case "$v" in *[!0-9a-zA-Z.:_-]*) echo '{"err":"bad"}';exit;; esac
+  case "$p" in tcp|udp|doh) ;; *) echo '{"err":"bad"}';exit;; esac
   [ -z "$v" ] && { echo '{"err":"bad"}';exit; }
-  [ -n "$v" ] && uci set $G.remote_dns="$v"
+  if [ "$p" = doh ]; then
+    # v2.59: DoH = Passwall "Filter Mode" Xray / Sing-box + "Remote DNS Request protocol" DoH + "Remote DNS DoH" (same values as the LuCI list: https://host/path or https://host/path,bootstrap-ip)
+    echo "$v"|grep -qE '^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/[A-Za-z0-9._/~-]*(,[0-9A-Fa-f.:]+)?$' || { echo '{"err":"bad"}';exit; }
+    dm=$(uci -q get $G.dns_mode); case "$dm" in xray|sing-box) ;; *) dm=xray;; esac
+    uci set $G.remote_dns_doh="$v"; uci set $G.dns_mode=$dm; uci set $G.v2ray_dns_mode=doh
+    uci commit passwall; logger -t passwallpro "dns: protocol=doh"; rst; ok; exit
+  fi
+  case "$v" in *[!0-9a-zA-Z.:_-]*) echo '{"err":"bad"}';exit;; esac
+  uci set $G.remote_dns="$v"
   # same values the Passwall DNS tab writes: TCP / UDP = Filter Mode "Requery DNS By TCP / UDP"
   uci -q delete $G.remote_dns_protocol
   uci set $G.dns_mode=$p; uci -q delete $G.v2ray_dns_mode
@@ -807,6 +837,18 @@ dnsping)
   # one server, one protocol (the tab the panel is on): prints the response time in ms
   p=$(q p); sv=$(q s)
   bad(){ echo '{"ms":0,"ok":0}'; exit; }
+  if [ "$p" = doh ]; then
+    # v2.59: one real DoH request (GET, RFC 8484: example.com A); with ",ip" the host is pinned to that address like Passwall does
+    echo "$sv"|grep -qE '^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/[A-Za-z0-9._/~-]*(,[0-9A-Fa-f.:]+)?$' || bad
+    command -v curl >/dev/null 2>&1 || bad
+    u=${sv%%,*}; rs=; case "$sv" in *,*) h=${u#https://}; h=${h%%/*}; h=${h%%:*}; rs="--resolve $h:443:${sv#*,}";; esac
+    f=$D/dohp.$$; a=$(cut -d' ' -f1 /proc/uptime)
+    if curl -sf -m 6 $rs -H 'accept: application/dns-message' -o $f "$u?dns=AAABAAABAAAAAAAAB2V4YW1wbGUDY29tAAABAAE" 2>/dev/null && [ "$(wc -c <$f 2>/dev/null)" -ge 20 ]; then
+      b=$(cut -d' ' -f1 /proc/uptime); rm -f $f
+      echo "{\"ms\":$(awk -v a=$a -v b=$b 'BEGIN{m=(b-a)*1000;if(m<1)m=1;printf "%d",m}'),\"ok\":1}"
+    else rm -f $f; echo '{"ms":0,"ok":0}'; fi
+    exit
+  fi
   case "$p" in udp|tcp) case "$sv" in ""|*[!0-9a-zA-Z.:_-]*) bad;; esac;; *) bad;; esac
   a=$(cut -d' ' -f1 /proc/uptime); r=0; sl=0
   case "$p" in
@@ -1103,7 +1145,7 @@ myip)
   if [ -n "$ip" ]; then echo "$key $ct ${cc:--} $ip" >$D/ipc; echo "{\"cc\":\"$cc\",\"ip\":\"$ip\"}"; else echo '{"cc":"","ip":""}'; fi;;
 backup)
   # settings backup: one .tar.gz (base64 inside JSON) with the Passwall config (nodes, subscriptions, options), the panel settings and its helper lists
-  BKF="etc/config/passwall etc/config/passwallpro etc/passwallpro-blocked etc/passwallpro-names etc/passwallpro-custom.ip etc/passwallpro-custom.host etc/passwallpro-jcfg etc/passwallpro-links"
+  BKF="etc/config/passwall etc/config/passwallpro etc/passwallpro-blocked etc/passwallpro-names etc/passwallpro-limits etc/passwallpro-custom.ip etc/passwallpro-custom.host etc/passwallpro-jcfg etc/passwallpro-links"
   T=$D/bk; rm -rf $T $D/bk.tgz; mkdir -p $T
   for f in $BKF; do [ -s /$f ] || continue; mkdir -p $T/$(dirname $f); cp /$f $T/$f; done
   echo "passwallpro-backup 1 $(cat /etc/passwallpro-version 2>/dev/null)" >$T/BACKUP
@@ -1113,7 +1155,7 @@ backup)
   rm -rf $T $D/bk.tgz;;
 restore)
   # restore a backup made by "backup": the file is checked first (only known file names, regular files, valid config), then copied over
-  BKF="etc/config/passwall etc/config/passwallpro etc/passwallpro-blocked etc/passwallpro-names etc/passwallpro-custom.ip etc/passwallpro-custom.host etc/passwallpro-jcfg etc/passwallpro-links"
+  BKF="etc/config/passwall etc/config/passwallpro etc/passwallpro-blocked etc/passwallpro-names etc/passwallpro-limits etc/passwallpro-custom.ip etc/passwallpro-custom.host etc/passwallpro-jcfg etc/passwallpro-links"
   T=$D/rs; rm -rf $T $D/rs.tgz; mkdir -p $T
   [ -f /etc/init.d/passwall ] && [ -f /etc/config/passwall ] || { echo '{"err":"nopw"}';exit; }
   [ "${CONTENT_LENGTH:-0}" -gt 0 ] && [ "${CONTENT_LENGTH:-0}" -le 4000000 ] || { echo '{"err":"bad"}';exit; }
@@ -1164,7 +1206,7 @@ factoryreset)
   uci commit passwall
   # 3) the panel's own settings (kill switch on, watchdog on, auto switch / ping hosts / Iran bypass / tab names all default) and its helper files
   : >/etc/config/passwallpro; uci set $P=main; uci set $P.wd=1; uci set $P.ks=1; uci set $P.ksv=2; uci commit passwallpro
-  rm -f /etc/passwallpro-links /etc/passwallpro-links.n /etc/passwallpro-jcfg /etc/passwallpro-blocked /etc/passwallpro-names /etc/passwallpro-custom.ip /etc/passwallpro-custom.host /www/passwallpro/links.txt /www/passwallpro/l-*.txt
+  /usr/bin/wp-qos clear 2>/dev/null; sed -i '/wp-qos/d' /etc/crontabs/root 2>/dev/null; rm -f /etc/passwallpro-limits /etc/passwallpro-links /etc/passwallpro-links.n /etc/passwallpro-jcfg /etc/passwallpro-blocked /etc/passwallpro-names /etc/passwallpro-custom.ip /etc/passwallpro-custom.host /www/passwallpro/links.txt /www/passwallpro/l-*.txt
   rm -rf $D/si-* $D/nodes.json $D/hist $D/last $D/hunt $D/swn $D/hstop $D/aslast $D/tfail $D/rn $D/tun_since $D/tun_ok $D/traffic* $D/qchk $D/speed* $D/dtab $D/ptab $D/links $D/sub.txt $D/pw_pause $D/pw_rs $D/pw_next $D/xdown $D/ipc
   ircompose
   # 4) the two router switches that live in the panel: IPv6 (default on) and UPnP (default off), only if the panel had changed them

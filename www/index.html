@@ -20,7 +20,7 @@ svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 #login{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:16px;overflow:auto;z-index:50;background:var(--bg,inherit)}#login>.card{width:100%;max-width:340px;margin:auto}#login .brand{display:flex}
 #app{display:flex;min-height:100vh}
 aside{width:236px;background:var(--c);border-left:1px solid var(--ln);padding:14px 10px;position:sticky;top:0;height:100vh;display:flex;flex-direction:column;gap:4px;flex:none}
-.brand{display:flex;gap:10px;align-items:center;padding:6px 8px 14px}.brand b{font-size:16px;display:block}.brand span{color:var(--m);font-size:12px}
+.brand{display:flex;gap:10px;align-items:center;padding:6px 8px 14px}.brand b{font-size:16px;display:block;line-height:1.2}.brand span{color:var(--m);font-size:12px;display:block;line-height:1.2;margin-top:4px}
 .logo{width:38px;height:38px;border-radius:11px;background:var(--a);color:#fff;display:grid;place-items:center}
 .nv{display:flex;gap:10px;align-items:center;text-align:right;background:none;padding:9px 10px;width:100%;border-radius:12px}
 .nv small{display:block;color:var(--m);font-size:11px;line-height:1.3}.nv.on{background:var(--as);color:var(--a)}.nv.on small{color:var(--a);opacity:.8}
@@ -167,7 +167,7 @@ function theme(){const d=document.documentElement.dataset.t=='dark'?'light':'dar
 if(MQ){const f=()=>applyT();MQ.addEventListener?MQ.addEventListener('change',f):MQ.addListener&&MQ.addListener(f)}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)applyT()});
 applyT();
-const PV='1.7';
+const PV='1.0';
 /* v2.15: Gregorian YYYY-MM-DD -> Jalali (Shamsi) YYYY/MM/DD with Persian digits */
 const jal=d=>{const m=/^(\d{4})-(\d{2})-(\d{2})(?: (\d{2}):(\d{2}))?$/.exec(d||'');if(!m)return d||'';let gy=+m[1],gm=+m[2],gd=+m[3];const g=[0,31,59,90,120,151,181,212,243,273,304,334];let gy2=gm>2?gy+1:gy,days=355666+365*gy+Math.floor((gy2+3)/4)-Math.floor((gy2+99)/100)+Math.floor((gy2+399)/400)+gd+g[gm-1],jy=-1595+33*Math.floor(days/12053);days%=12053;jy+=4*Math.floor(days/1461);days%=1461;if(days>365){jy+=Math.floor((days-1)/365);days=(days-1)%365}const jm=days<186?1+Math.floor(days/31):7+Math.floor((days-186)/30),jd=1+(days<186?days%31:(days-186)%30);return fa(jy+'/'+String(jm).padStart(2,'0')+'/'+String(jd).padStart(2,'0'))+(m[4]?' - '+fa(m[4]+':'+m[5]):'')};
 /* v1.83: the "powered on since" time on the System page counts every second */setInterval(()=>{const e=document.getElementById('upt');if(PG=='sys'&&e&&window.UPB&&!document.hidden)e.innerHTML=dur(window.UPB.v+(Date.now()-window.UPB.t)/1000)},1000);
@@ -346,12 +346,70 @@ const SPH={list:'دریافت فهرست سرورها…',server:'انتخاب �
 function speedShow(r){const f=(k,v)=>{const e=$('#sp_'+k);if(e)e.textContent=v>0?fa(v):'—'};f('dl',r.dl);f('ul',r.ul);f('ping',r.ping);f('jit',r.jit)}
 async function speedGo(){$('#sb').disabled=true;['dl','ul','ping','jit'].forEach(k=>{$('#sp_'+k).textContent='—'});$('#sps').textContent='در حال شروع…';await api('speedstart');const t=setInterval(async()=>{if(NT!='speed'||!$('#sb')){clearInterval(t);return}const r=await api('speed');speedShow(r);if(r.st=='run'){$('#sps').innerHTML=H(SPH[r.phase]||'در حال تست…')+(r.srv?'<div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px;margin-top:4px">سرور: '+H(r.srv)+'</div>':'')}else{clearInterval(t);$('#sb').disabled=false;$('#sps').innerHTML=r.st=='done'?'تست کامل شد'+(r.srv?'<div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px;margin-top:4px">سرور: '+H(r.srv)+'</div>':''):'<span class=bad>تست ناموفق بود'+({server:' — به هیچ سرور تست (Speedtest.net یا Cloudflare) وصل نشد؛ اینترنت و فیلترشکن را بررسی کنید',ping:' — سرور جواب پینگ نداد',list:' — لیست سرورها دریافت نشد',xfer:' — دانلود هیچ داده‌ای نگرفت',lowmem:' — حافظه (رم) روتر کم است؛ برای محافظت از روتر تست انجام نشد'}[r.phase]||' (اینترنت را بررسی کنید)')+'</span>'}},1500)}
 // ---------- WiFi
+/* offline QR encoder (byte mode, ECC M, v1-10) */
+const qrMat=txt=>{
+ const d=[...new TextEncoder().encode(txt)],EC=[-1,10,16,26,18,24,16,18,22,22,26],NB=[-1,1,1,1,2,2,4,4,4,5,5];
+ const raw=v=>{let r=(16*v+128)*v+64;if(v>1){const a=(v/7|0)+2;r-=(25*a-10)*a-55;if(v>6)r-=36}return r};
+ let V=1;for(;V<=10;V++)if(((raw(V)/8|0)-EC[V]*NB[V])*8>=4+(V<10?8:16)+d.length*8)break;
+ if(V>10)return null;
+ const S=V*4+17,cap=(raw(V)/8|0)-EC[V]*NB[V];
+ let b=[];const put=(x,n)=>{for(let i=n-1;i>=0;i--)b.push(x>>i&1)};
+ put(4,4);put(d.length,V<10?8:16);d.forEach(x=>put(x,8));
+ put(0,Math.min(4,cap*8-b.length));while(b.length%8)b.push(0);
+ const cw=[];for(let i=0;i<b.length;i+=8)cw.push(parseInt(b.slice(i,i+8).join(''),2));
+ for(let p=236;cw.length<cap;p^=236^17)cw.push(p);
+ /* Reed-Solomon */
+ const ex=[],lg=[];for(let i=0,x=1;i<255;i++){ex[i]=x;lg[x]=i;x<<=1;if(x>255)x^=285}
+ const mul=(a,c)=>a&&c?ex[(lg[a]+lg[c])%255]:0;
+ const gen=n=>{let g=[1];for(let i=0;i<n;i++){const h=g.concat(0);for(let j=0;j<g.length;j++){h[j+1]^=mul(g[j],ex[i])}g=h}return g};
+ const rs=(dt,n)=>{const g=gen(n),r=Array(n).fill(0);for(const x of dt){const f=x^r.shift();r.push(0);for(let i=0;i<n;i++)r[i]^=mul(g[i+1],f)}return r};
+ const nb=NB[V],ne=EC[V],tot=raw(V)/8|0,sh=nb-tot%nb,bl=tot/nb|0,blk=[];
+ for(let i=0,k=0;i<nb;i++){const l=bl-ne+(i<sh?0:1),dt=cw.slice(k,k+l);k+=l;blk.push([dt,rs(dt,ne)])}
+ const fin=[];for(let i=0;i<bl-ne+1;i++)blk.forEach((x,j)=>{if(i<x[0].length&&!(i==bl-ne&&j<sh))fin.push(x[0][i])});
+ for(let i=0;i<ne;i++)blk.forEach(x=>fin.push(x[1][i]));
+ /* matrix */
+ const M=[],F=[];for(let i=0;i<S;i++){M.push(Array(S).fill(0));F.push(Array(S).fill(0))}
+ const set=(x,y,v)=>{if(x>=0&&y>=0&&x<S&&y<S){M[y][x]=v?1:0;F[y][x]=1}};
+ const fnd=(cx,cy)=>{for(let dy=-4;dy<=4;dy++)for(let dx=-4;dx<=4;dx++){const m=Math.max(Math.abs(dx),Math.abs(dy));set(cx+dx,cy+dy,m!=2&&m!=4)}};
+ fnd(3,3);fnd(S-4,3);fnd(3,S-4);
+ for(let i=0;i<S;i++){set(6,i,i%2==0);set(i,6,i%2==0)}
+ fnd(3,3);fnd(S-4,3);fnd(3,S-4);
+ const ap=[];if(V>1){const n=(V/7|0)+2,st=Math.ceil((V*4+4)/(n*2-2))*2,a=[6];for(let p=S-7;a.length<n;p-=st)a.splice(1,0,p);a.forEach((x,i)=>a.forEach((y,j)=>{if(!(i==0&&j==0||i==0&&j==n-1||i==n-1&&j==0))for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++)set(x+dx,y+dy,Math.max(Math.abs(dx),Math.abs(dy))!=1)}))}
+ const fmt=m=>{const dt=0<<3|m;let r=dt;for(let i=0;i<10;i++)r=r<<1^(r>>9)*0x537;const bt=(dt<<10|r)^0x5412,g=i=>bt>>i&1;
+  for(let i=0;i<=5;i++)set(8,i,g(i));set(8,7,g(6));set(8,8,g(7));set(7,8,g(8));for(let i=9;i<15;i++)set(14-i,8,g(i));
+  for(let i=0;i<8;i++)set(S-1-i,8,g(i));for(let i=8;i<15;i++)set(8,S-15+i,g(i));set(8,S-8,1)};
+ fmt(0);
+ if(V>=7){let r=V;for(let i=0;i<12;i++)r=r<<1^(r>>11)*0x1F25;const bt=V<<12|r;for(let i=0;i<18;i++){const v=bt>>i&1,a=S-11+i%3,c=i/3|0;set(a,c,v);set(c,a,v)}}
+ /* data placement */
+ const bits=[];fin.forEach(x=>put2(x));function put2(x){for(let i=7;i>=0;i--)bits.push(x>>i&1)}
+ let k=0;for(let x=S-1;x>=1;x-=2){if(x==6)x=5;for(let v=0;v<S;v++)for(let j=0;j<2;j++){const xx=x-j,up=((x+1)&2)==0,yy=up?S-1-v:v;if(!F[yy][xx]){M[yy][xx]=k<bits.length?bits[k]:0;k++}}}
+ const mk=[(x,y)=>(x+y)%2==0,(x,y)=>y%2==0,(x,y)=>x%3==0,(x,y)=>(x+y)%3==0,(x,y)=>((x/3|0)+(y/2|0))%2==0,(x,y)=>x*y%2+x*y%3==0,(x,y)=>(x*y%2+x*y%3)%2==0,(x,y)=>((x+y)%2+x*y%3)%2==0];
+ const pen=A=>{let p=0;for(let t=0;t<2;t++){for(let i=0;i<S;i++){let run=1,h=0;for(let j=0;j<S;j++){const c=t?A[j][i]:A[i][j],pv=j?(t?A[j-1][i]:A[i][j-1]):-1;if(j&&c==pv){run++;if(run==5)p+=3;else if(run>5)p++}else run=1;h=(h<<1|c)&2047;if(j>=10&&(h==93||h==1488))p+=40}}}
+  for(let y=0;y<S-1;y++)for(let x=0;x<S-1;x++){const c=A[y][x];if(c==A[y][x+1]&&c==A[y+1][x]&&c==A[y+1][x+1])p+=3}
+  let dk=0;A.forEach(r=>r.forEach(c=>dk+=c));p+=(Math.abs(dk*20-S*S*10)/(S*S)|0)*10;return p};
+ let best=0,bp=1e9,bm=null;
+ for(let m=0;m<8;m++){const A=M.map((r,y)=>r.map((c,x)=>F[y][x]?c:c^(mk[m](x,y)?1:0)));
+  const sv=M.map(r=>r.slice());for(let y=0;y<S;y++)for(let x=0;x<S;x++)M[y][x]=A[y][x];fmt(m);const A2=M.map(r=>r.slice());
+  for(let y=0;y<S;y++)for(let x=0;x<S;x++)M[y][x]=sv[y][x];
+  const p=pen(A2);if(p<bp){bp=p;bm=A2}}
+ return bm};
+const qrSvg=(txt,px)=>{const m=qrMat(txt);if(!m)return'';const n=m.length+8;let p='';m.forEach((r,y)=>r.forEach((c,x)=>{if(c)p+=`M${x+4} ${y+4}h1v1h-1z`}));return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n} ${n}" width="${px}" height="${px}" shape-rendering="crispEdges"><rect width="${n}" height="${n}" fill="#fff"/><path d="${p}" fill="#000"/></svg>`};
+/* WiFi QR code: built only inside this page (nothing is sent to the router or the internet) */
+let WQ=0;
+window.wifiQR=t=>{if(t)WQ=!WQ;const e=$('#wq');if(!e)return;if(!WQ){e.innerHTML='';return}
+ const sd=$('#ws').value,k=$('#wk').value,x=v=>v.replace(/([\\;,:"])/g,'\\$1');
+ if(!sd||k.length<8){e.innerHTML='<p class=m style="text-align:center;margin:12px 0">برای ساخت QR نام شبکه و رمز (حداقل ۸ نویسه) را وارد کنید</p>';return}
+ const svg=qrSvg('WIFI:T:WPA;S:'+x(sd)+';P:'+x(k)+';'+($('#wh').checked?'H:true;':'')+';',230);
+ e.innerHTML=svg?`<div style="text-align:center;margin:14px 0 4px"><div style="display:inline-block;background:#fff;border-radius:14px;padding:8px;line-height:0">${svg}</div><p class=m style="margin:10px 0 0">با دوربین گوشی اسکن کنید تا به <b>${H(sd)}</b> وصل شود<br><small>QR فقط در مرورگر شما ساخته می‌شود و جایی ارسال نمی‌شود</small></p></div>`:'<p class=m style="text-align:center">نام یا رمز آن‌قدر طولانی است که QR ساخته نمی‌شود</p>'};
 let WT='main',WD;
 R.wifi=async()=>{const w=await api('wifi');if(PG!='wifi')return;WD=w;wifiTab('main')};   /* v2.13: an answer that arrives after another tab was opened must not paint over that tab */
-window.wifiTab=t=>{if(PG!='wifi')return;WT=t;const w=WD;$('#pg').innerHTML=tabs([['main','وای‌فای روتر'],['modem','وای‌فای مودم']],t,'wifiTab')+(t=='main'?card('wifi','وای‌فای روتر','نقطه دسترسی (Access Point)',`<div class="cb wfm">
- <div class=wgrid><div class=fld><label>نام شبکه (SSID)</label><input id=ws class=l value="${H(w.ssid)}" maxlength=32></div><div class=fld><label>رمز عبور (حداقل ۸ نویسه)</label><input id=wk type=password class=l value="${H(w.key)}"></div></div>
+window.wifiTab=t=>{if(PG!='wifi')return;WT=t;WQ=0;const w=WD;$('#pg').innerHTML=tabs([['main','وای‌فای روتر'],['modem','وای‌فای مودم']],t,'wifiTab')+(t=='main'?card('wifi','وای‌فای روتر','نقطه دسترسی (Access Point)',`<div class="cb wfm">
+ <div class=wgrid><div class=fld><label>نام شبکه (SSID)</label><input id=ws class=l value="${H(w.ssid)}" maxlength=32 oninput=wifiQR()></div><div class=fld><label>رمز عبور (حداقل ۸ نویسه)</label><input id=wk type=password class=l value="${H(w.key)}" oninput=wifiQR()></div></div>
  <div class=wgrid><div class="row wopt"><span>نمایش رمز<small>فقط در همین صفحه</small></span>${sw('wsh',0,"$('#wk').type=this.checked?'text':'password'")}</div>
- <div class="row wopt"><span>پنهان کردن نام شبکه<small>دستگاه‌ها باید نام را دستی وارد کنند</small></span>${sw('wh',w.hide,'')}</div></div>
+ <div class="row wopt"><span>پنهان کردن نام شبکه<small>دستگاه‌ها باید نام را دستی وارد کنند</small></span>${sw('wh',w.hide,'wifiQR()')}</div></div>
+ <div class=wgrid><div class=fld><label>نوع امنیت</label><select id=wsec class=l onchange=wifiQR()><option value=psk2 ${w.sec=='psk2'||!w.sec?'selected':''}>WPA2 (سازگارترین)</option><option value=sae-mixed ${w.sec=='sae-mixed'?'selected':''}>WPA2 / WPA3 (ترکیبی)</option><option value=sae ${w.sec=='sae'?'selected':''}>WPA3 (فقط دستگاه‌های جدید)</option></select></div>
+ <div class=fld style="display:flex;align-items:flex-end"><button style="width:100%" onclick=wifiQR(1)>${ic('wifi')} QR اتصال به وای‌فای</button></div></div>
+ <div id=wq></div>
  <button class=p style="width:100%;margin-top:14px" onclick=wifiSave()>ذخیره تغییرات</button></div>`,sw('wo',w.on,'')):
  card('wifi','وای‌فای مودم','اتصال به وای‌فای مودم برای دریافت اینترنت',`<div class=cb id=wm><p class=m>در حال بارگذاری…</p></div>`));if(t=='modem')modemLoad()};
 
@@ -371,17 +429,25 @@ async function modemScan(){$('#wscb').disabled=true;$('#wscb').textContent='در
 function modemPick(s){MSEL=s;modemDraw(MS.list||[])}
 async function modemConnect(sec){const man=MM&&$('#mn'),ssid=man?$('#mn').value.trim():MSEL,k=$('#mk').value,n=(MS.list||[]).find(x=>x.ssid==MSEL)||{},sc=man?$('#msec').value:(n.sec||'');if(!ssid)return toast('نام شبکه را وارد کنید');if(sc&&k.length<8)return toast('رمز باید حداقل ۸ نویسه باشد');toast('در حال اتصال…');const lst=MS.list||[];const r=await api('wconnect',{ssid,key:sc?k:'',sec:sc});toast(r.err=='dhcp'?'به وای‌فای وصل شد ولی IP نگرفت؛ DHCP مودم را بررسی کنید':r.err?'اتصال ناموفق بود؛ رمز و فاصله از مودم را بررسی کنید':'متصل شد');MSEL='';MM=0;MS=await api('wstatus');modemDraw(lst);modemWatch()}
 async function modemOff(){await api('wdisc');toast('اتصال قطع شد');const l=MS.list||[];MS=await api('wstatus');modemDraw(l)}
-async function wifiSave(){if(!$('#wo').checked&&!confirm('وای‌فای خاموش می‌شود. ادامه می‌دهید؟'))return;const r=await api('wifiset',{ssid:$('#ws').value,key:$('#wk').value,hide:$('#wh').checked?1:0,on:$('#wo').checked?1:0});toast(r.err=='short'?'رمز باید ۸ تا ۶۳ نویسه باشد':r.err?'نام شبکه نامعتبر است':'ذخیره شد؛ وای‌فای چند ثانیه قطع می‌شود');if(!r.err)WD=await api('wifi')}
+async function wifiSave(){if(!$('#wo').checked&&!confirm('وای‌فای خاموش می‌شود. ادامه می‌دهید؟'))return;const r=await api('wifiset',{ssid:$('#ws').value,key:$('#wk').value,hide:$('#wh').checked?1:0,on:$('#wo').checked?1:0,sec:$('#wsec').value});toast(r.err=='short'?'رمز باید ۸ تا ۶۳ نویسه باشد':r.err=='nosae'?'این روتر از WPA3 پشتیبانی نمی‌کند (بسته‌ی wpad کامل لازم است)':r.err?'نام شبکه نامعتبر است':'ذخیره شد؛ وای‌فای چند ثانیه قطع می‌شود');if(!r.err)WD=await api('wifi')}
 // ---------- Devices
 let DF='all',DL=[],TR={},TP,DQ='';
-R.dev=async()=>{$('#pg').innerHTML=`<div class=tabs id=dt></div><input id=dq placeholder="جستجوی نام یا IP…" oninput="DQ=this.value;dr()"><div class=card id=dl></div><p class=m>سرعت لحظه‌ای هر دستگاه از روی جدول اتصال‌های روتر برآورد می‌شود (تقریبی) و فقط وقتی همین صفحه باز است محاسبه می‌شود.</p>`;DQ='';TP=null;await dget();await dtr();poll(async()=>{await dget(1);await dtr()},8000)};
+R.dev=async()=>{$('#pg').innerHTML=`<div class=tabs id=dt></div><input id=dq placeholder="جستجوی نام یا IP…" oninput="DQ=this.value;dr()"><div class=card id=dl></div><p class=m>سرعت لحظه‌ای هر دستگاه از روی جدول اتصال‌های روتر برآورد می‌شود (تقریبی) و فقط وقتی همین صفحه باز است محاسبه می‌شود. دکمه‌ی «سرعت» سقف دانلود و آپلود همان دستگاه را تعیین می‌کند؛ اولین بار ابزار tc (حدود ۲۰۰ کیلوبایت) خودکار نصب می‌شود.</p>`;DQ='';TP=null;await dget();await dtr();poll(async()=>{await dget(1);await dtr()},8000)};
 async function dget(q){DL=await api('devices');dr()}
 async function dtr(){const t=await api('traffic'),now=Date.now();if(TP){const dt=(now-TP.t)/1000;TR={};for(const ip in t){const p=TP.d[ip]||[0,0];TR[ip]=[Math.max(0,(t[ip][0]-p[0])/dt),Math.max(0,(t[ip][1]-p[1])/dt)]}}TP={d:t,t:now};dr()}
 function dr(){if(PG!='dev')return;const f=DL.filter(d=>(DF=='all'||(DF=='on'&&d.o)||(DF=='blk'&&d.b))&&(!DQ||(d.n+d.ip+d.mac).toLowerCase().includes(DQ.toLowerCase())));
  $('#dt').innerHTML=[['all','همه'],['on','آنلاین'],['blk','مسدود']].map(([k,l])=>`<button class="${k==DF?'on':''}" onclick="DF='${k}';dr()">${l}</button>`).join('');
- $('#dl').innerHTML=f.length?f.map(d=>{const t=TR[d.ip]||[0,0];return `<div class=dv><span class=ic>${ic('dev')}<span class="dot ${d.o?'g':''}"></span></span><div class=nm><b onclick="devName('${d.mac}')" style="cursor:pointer" title="تغییر نام">${H(d.n)||'بدون نام'} <span style="color:var(--m);font-size:12px">✎</span></b><span class="tag ltr">${H(d.ip)}</span><span class=tag>${d.w?'وای‌فای':'کابل/نامشخص'}</span>${d.b?'<span class="tag r">مسدود</span>':''}${d.d?'<span class="tag g">مستقیم</span>':''}</div>
- <div class=sp2>↓ ${spd(t[1])}<br>↑ ${spd(t[0])}</div><div class=ab><button class="${d.d?'p':''}" onclick="dv('${d.mac}','direct',${d.d?0:1})">مستقیم</button><button class="${d.b?'d':''}" onclick="dv('${d.mac}','block',${d.b?0:1})">${d.b?'رفع انسداد':'قطع'}</button></div></div>`}).join(''):'<div class="cb m">دستگاهی یافت نشد.</div>'}
+ $('#dl').innerHTML=f.length?f.map(d=>{const t=TR[d.ip]||[0,0];return `<div class=dv><span class=ic>${ic('dev')}<span class="dot ${d.o?'g':''}"></span></span><div class=nm><b onclick="devName('${d.mac}')" style="cursor:pointer" title="تغییر نام">${H(d.n)||'بدون نام'} <span style="color:var(--m);font-size:12px">✎</span></b><span class="tag ltr">${H(d.ip)}</span><span class=tag>${d.w?'وای‌فای':'کابل/نامشخص'}</span>${d.b?'<span class="tag r">مسدود</span>':''}${d.d?'<span class="tag g">مستقیم</span>':''}${d.ld||d.lu?`<span class="tag o ltr">↓${d.ld?fa(+(d.ld/1000).toFixed(2)):'∞'} ↑${d.lu?fa(+(d.lu/1000).toFixed(2)):'∞'} Mbps</span>`:''}</div>
+ <div class=sp2>↓ ${spd(t[1])}<br>↑ ${spd(t[0])}</div><div class=ab><button class="${d.d?'p':''}" onclick="dv('${d.mac}','direct',${d.d?0:1})">مستقیم</button><button class="${d.ld||d.lu?'p':''}" onclick="devLim('${d.mac}')">سرعت</button><button class="${d.b?'d':''}" onclick="dv('${d.mac}','block',${d.b?0:1})">${d.b?'رفع انسداد':'قطع'}</button></div></div>`}).join(''):'<div class="cb m">دستگاهی یافت نشد.</div>'}
 async function dv(mac,t,v){await api('dev',{mac,t,v});toast('انجام شد');dget()}
+const pnum=s=>parseFloat(String(s).replace(/[۰-۹]/g,c=>c.charCodeAt(0)-1776).replace(/[٠-٩]/g,c=>c.charCodeAt(0)-1632).replace(/[٫,،]/g,'.'))||0;
+async function devLim(mac){const d=DL.find(x=>x.mac==mac);if(!d)return;const cur=x=>x?+(x/1000).toFixed(2):'';
+ const a=prompt('سقف دانلود این دستگاه (مگابیت بر ثانیه). خالی یا ۰ = بدون محدودیت',cur(d.ld));if(a===null)return;
+ const b=prompt('سقف آپلود این دستگاه (مگابیت بر ثانیه). خالی یا ۰ = بدون محدودیت',cur(d.lu));if(b===null)return;
+ const k=v=>{v=pnum(v);return v>0?Math.min(1000000,Math.max(64,Math.round(v*1000))):0};
+ const r=await api('devlimit',{mac,d:k(a),u:k(b)});if(r.err)return toast(r.err=='many'?'حداکثر ۳۰ دستگاه را می‌شود محدود کرد':'مقدار نامعتبر است');
+ toast(k(a)||k(b)?'ذخیره شد؛ در حال اعمال…':'محدودیت برداشته شد');dget();
+ setTimeout(async()=>{try{const q=await api('qos');if(q.err)toast(q.err=='pkg'?'ابزار محدودکننده نصب نشد (اینترنت روتر را بررسی کنید)':q.err=='space'?'حافظه‌ی روتر برای نصب ابزار کافی نیست':'روتر قانون سرعت را نپذیرفت')}catch(e){}},9000)}
 async function devName(mac){const d=DL.find(x=>x.mac==mac);if(!d)return;const v=prompt('نام این دستگاه (خالی = نام خودکار)',d.n||'');if(v===null)return;const r=await api('devname',{mac,v:v.trim().slice(0,40)});if(r.err)return toast('نام نامعتبر است');toast('نام تغییر کرد');dget()}
 // ---------- Filter
 let VT='node',ND,NQ='',NLD=0;
@@ -540,14 +606,15 @@ async function upnp(v){const r=await api('upnpset',{v:v?1:0});toast(r.err?'miniu
 // ---------- DNS
 const DP=[['8.8.8.8','Google (8.8.8.8)'],['8.8.4.4','Google (8.8.4.4)'],['1.1.1.1','Cloudflare (1.1.1.1)'],['1.0.0.1','Cloudflare (1.0.0.1)'],['9.9.9.9','Quad9 (9.9.9.9)'],['149.112.112.112','Quad9 (149.112.112.112)'],['208.67.222.222','OpenDNS (208.67.222.222)'],['208.67.220.220','OpenDNS (208.67.220.220)'],['209.244.0.3','Level3 (209.244.0.3)'],['209.244.0.4','Level3 (209.244.0.4)'],['195.46.39.39','SafeDNS (195.46.39.39)'],['195.46.39.2','SafeDNS (195.46.39.2)'],['77.88.8.8','Yandex (77.88.8.8)'],['77.88.8.1','Yandex (77.88.8.1)']];
 const DS=[['1.1.1.1','Cloudflare (1.1.1.1)'],['8.8.8.8','Google (8.8.8.8)'],['208.67.222.222','OpenDNS (208.67.222.222)'],['9.9.9.9','Quad9 (9.9.9.9)']];
-const DTN={tcp:'TCP',udp:'UDP',dnssec:'DNSSEC'},AP=t=>t=='dnssec'?'udp':t,LS=t=>t=='dnssec'?DS:DP;
-let DN,DPG={tcp:{},udp:{},dnssec:{}};
+const DH=[['https://1.1.1.1/dns-query','Cloudflare (1.1.1.1)'],['https://1.1.1.2/dns-query','Cloudflare-Security (1.1.1.2)'],['https://8.8.4.4/dns-query','Google (8.8.4.4)'],['https://8.8.8.8/dns-query','Google (8.8.8.8)'],['https://9.9.9.9/dns-query','Quad9 (9.9.9.9)'],['https://149.112.112.112/dns-query','Quad9 (149.112.112.112)'],['https://208.67.222.222/dns-query','OpenDNS (208.67.222.222)'],['https://dns.adguard.com/dns-query,94.140.14.14','AdGuard (94.140.14.14)'],['https://doh.libredns.gr/dns-query,116.202.176.26','LibreDNS (116.202.176.26)'],['https://doh.libredns.gr/ads,116.202.176.26','LibreDNS-NoAds (116.202.176.26)']];
+const DTN={tcp:'TCP',udp:'UDP',dnssec:'DNSSEC',doh:'DoH'},AP=t=>t=='dnssec'?'udp':t,LS=t=>t=='dnssec'?DS:t=='doh'?DH:DP;
+let DN,DPG={tcp:{},udp:{},dnssec:{},doh:{}};
 const dpCell=(p,v)=>{const x=DPG[p][v];if(x===undefined)return '';if(x==='…')return '<span class=m>…</span>';return x.ok?`<span style="color:${pcol(x.ms,1)}">${fa(x.ms)} ms</span>`:'<span class=bad>پاسخ نداد</span>'};
 const dnsPaint=()=>{const p=DN.tab;LS(p).forEach((x,i)=>{const e=$('#dp_'+i);if(e)e.innerHTML=dpCell(p,x[0])})};
 async function dnsTab(){DN=await api('dnsget');DN.tab=DN.proto=='udp'?'tcp':DN.proto;if(PG=='vpn'&&VT=='dns')dnsView()}
 function dnsView(){const d=DN,t=d.tab,list=LS(t),cur=d.remote,known=list.some(x=>x[0]==cur),act=d.proto==AP(t),pd=d.pend&&d.pend.t==t?d.pend.v:null;
- if(PG!='vpn'||VT!='dns'||!$('#vb'))return;const sec=d.sec||'tun';$('#vb').innerHTML=tabs([['tun','تونل'],['dir','مستقیم']],sec,'dnsSec')+(sec=='dir'?'':tabs([['tcp','TCP'],['dnssec','DNSSEC']],t,'dnsProto')+
- card('lock',t=='dnssec'?'سرور DNSSEC':'سرور دی‌ان‌اس','از مسیر فیلترشکن؛ سرور را انتخاب کنید و «اعمال» را بزنید. تا آن موقع چیزی ذخیره نمی‌شود'+(t=='dnssec'?'. سرورهای این تب از UDP استفاده می‌کنند':'')+'. «تست سریع» همه‌ی سرورهای همین تب را یکی‌یکی امتحان می‌کند و پینگ را کنار هرکدام می‌نویسد (بدون تغییر تنظیمات)',`<div class=cb>${list.map(([v,l],i)=>`<div class=row><label style="flex:1;cursor:pointer" for=r${i}>${l}</label><span class=dpm id=dp_${i}>${dpCell(t,v)}</span><input type=radio name=rd id=r${i} ${pd!=null?(pd==v?'checked':''):(act&&cur==v?'checked':'')} style="width:auto" onchange="dnsPick(${i})"></div>`).join('')}<button class=p id=dap style="width:100%;margin-top:10px" ${d.pend?'':'disabled'} onclick="dnsApply()">اعمال</button><button style="width:100%;margin-top:8px" id=dab onclick=dnsAll()>تست سریع ${DTN[t]}</button><p class=m>سرور فعلی: <span class=ltr>${H(d.remote)}</span><br>حالت فعال: ${DTN[d.proto]}</p><div class=fld style="margin-top:10px"><label>آدرس دلخواه</label><input class=l id=dc placeholder="1.1.1.1" value="${known||!act?'':H(cur)}"><br><br><button onclick="dnsCustom()">اعمال آدرس دلخواه</button></div></div>`))+(sec!='dir'?'':
+ if(PG!='vpn'||VT!='dns'||!$('#vb'))return;const sec=d.sec||'tun';$('#vb').innerHTML=tabs([['tun','تونل'],['dir','مستقیم']],sec,'dnsSec')+(sec=='dir'?'':tabs([['tcp','TCP'],['dnssec','DNSSEC'],['doh','DoH']],t,'dnsProto')+
+ card('lock',t=='dnssec'?'سرور DNSSEC':t=='doh'?'سرور DoH':'سرور دی‌ان‌اس','از مسیر فیلترشکن؛ سرور را انتخاب کنید و «اعمال» را بزنید. تا آن موقع چیزی ذخیره نمی‌شود'+(t=='dnssec'?'. سرورهای این تب از UDP استفاده می‌کنند':t=='doh'?'. درخواست‌های دی‌ان‌اس به‌صورت رمزنگاری‌شده (HTTPS) فرستاده می‌شوند':'')+'. «تست سریع» همه‌ی سرورهای همین تب را یکی‌یکی امتحان می‌کند و پینگ را کنار هرکدام می‌نویسد (بدون تغییر تنظیمات)',`<div class=cb>${list.map(([v,l],i)=>`<div class=row><label style="flex:1;cursor:pointer" for=r${i}>${l}</label><span class=dpm id=dp_${i}>${dpCell(t,v)}</span><input type=radio name=rd id=r${i} ${pd!=null?(pd==v?'checked':''):(act&&cur==v?'checked':'')} style="width:auto" onchange="dnsPick(${i})"></div>`).join('')}<button class=p id=dap style="width:100%;margin-top:10px" ${d.pend?'':'disabled'} onclick="dnsApply()">اعمال</button><button style="width:100%;margin-top:8px" id=dab onclick=dnsAll()>تست سریع ${DTN[t]}</button><p class=m>سرور فعلی: <span class=ltr>${H(d.remote)}</span><br>حالت فعال: ${DTN[d.proto]}</p><div class=fld style="margin-top:10px"><label>آدرس دلخواه</label><input class=l id=dc placeholder="${t=='doh'?'https://1.1.1.1/dns-query':'1.1.1.1'}" value="${known||!act?'':H(cur)}"><br><br><button onclick="dnsCustom()">اعمال آدرس دلخواه</button></div></div>`))+(sec!='dir'?'':
  card('globe','دی‌ان‌اس مستقیم (سایت‌های ایرانی)','برای دامنه‌های لیست بایپس ایران. اگر سایت‌های ایرانی باز نمی‌شوند یک دی‌ان‌اس ایرانی بگذارید',`<div class=cb><div class=fld><label>آدرس (حالت فعلی: ${d.dd?'<span class=ltr>'+H(d.dd)+'</span>':'خودکار'})</label><input class=l id=ddv placeholder="${H(d.gw||'192.168.1.1')}" value="${H(d.dd||'')}"></div><br><div style="display:flex;gap:8px"><button class=p style="flex:1" onclick="ddApply($('#ddv').value.trim())">اعمال</button><button style="flex:1" onclick="ddApply('')">خودکار</button></div><p class=m>بعد از اعمال، فیلترشکن دوباره راه می‌افتد.</p></div>`))}
 async function ddApply(v){const r=await api('ddset',{v});if(r.err)return toast('آدرس نامعتبر');DN.dd=v;toast(v?'دی‌ان‌اس مستقیم تنظیم شد؛ فیلترشکن دوباره راه می‌افتد':'دی‌ان‌اس مستقیم روی خودکار برگشت');dnsView()}
 async function dnsApply(){const pe=DN.pend;if(!pe)return;const p=AP(pe.t),v=pe.v;const r=await api('dnsset',{p,v});if(r.err)return toast('مقدار نامعتبر');DN.proto=p;DN.remote=pe.v;DN.pend=null;toast('ذخیره شد؛ فیلترشکن دوباره راه می‌افتد');dnsView()}
@@ -577,7 +644,7 @@ function okFade(){clearTimeout(window.OKT);window.OKT=setTimeout(()=>{const m=$(
 async function verInit(chk){const cb=$('#pcb');if(chk&&cb){if(cb.disabled)return;cb.disabled=true;$('#pl').textContent='…';$('#pm').textContent='در حال بررسی آخرین نسخه…'}let r;try{r=await api('ver',chk?{chk:1}:{})}catch(e){if(chk){const c=$('#pcb');if(c)c.disabled=false;const l=$('#pl');if(l)l.textContent='—';const m=$('#pm');if(m)m.textContent='بررسی انجام نشد؛ اینترنت روتر را بررسی کنید'}return}const cb2=$('#pcb');if(cb2)cb2.disabled=false;const v=$('#pv');if(!v)return;v.textContent=r.v?'v'+r.v:'v'+PV;if(!chk){if(wpFlag()){wpFlag(0);const m=$('#pm');if(m){m.innerHTML='<span class=ok data-o=1>پنل با موفقیت آپدیت شد.</span>';okFade()}}return}if(r.l){$('#pl').textContent='v'+r.l;const vc=(a,b)=>{a=String(a).split('.');b=String(b).split('.');for(let i=0;i<Math.max(a.length,b.length);i++){const x=+a[i]||0,y=+b[i]||0;if(x!=y)return x>y?1:-1}return 0};const nw=vc(r.l,r.v)!=0;const ok=wpFlag();if(nw)$('#pm').innerHTML='<span class=bad><b>نسخه‌ی جدید موجود است!</b></span>';else if(ok){wpFlag(0);$('#pm').innerHTML='<span class=ok data-o=1>پنل با موفقیت آپدیت شد.</span>';okFade()}else upShow()}else{$('#pl').textContent='نامشخص (اینترنت؟)';$('#pm').textContent='بررسی انجام نشد؛ اینترنت روتر را بررسی کنید'}}
 async function selfUpd(){if(!confirm('پنل به آخرین نسخه به‌روز شود؟ چند لحظه صفحه قطع می‌شود و Passwall و تنظیمات شما دست نمی‌خورد.'))return;const b=$('#pub');b.disabled=true;let r;try{r=await api('selfupd')}catch(e){b.disabled=false;return toast('درخواست ارسال نشد')}if(r.err){b.disabled=false;return toast('به‌روزرسانی از قبل در حال انجام است')}toast('در حال به‌روزرسانی… لطفاً صبر کنید');$('#pm').innerHTML='<span style="display:flex;justify-content:space-between;gap:12px"><span>در حال دانلود و نصب…</span><b id=pp>'+fa(0)+'٪</b></span>';let n=0;const t=setInterval(async()=>{n++;let x;try{x=await api('updstat')}catch(e){if(n>60){clearInterval(t);b.disabled=false;$('#pm').textContent='پاسخی نیامد؛ صفحه را تازه کنید و نسخه را ببینید'}return}if(x.s=='run'&&n<90){const e=$('#pp');if(e&&x.p!=null)e.textContent=fa(x.p)+'٪';return}clearInterval(t);if(x.s=='ok'){toast('به‌روزرسانی انجام شد (v'+x.v+')؛ صفحه دوباره بارگذاری می‌شود');wpFlag(1);setTimeout(()=>location.replace(location.pathname+'?v='+x.v+'&t='+Date.now()),2000)}else{b.disabled=false;$('#pm').innerHTML='<span class=bad>به‌روزرسانی ناموفق بود؛ اینترنت روتر را بررسی کنید</span>'}},3000)}
 async function pwlogClr(){if(!confirm('لاگ Passwall پاک شود؟'))return;try{await api('pwlogclear')}catch(e){return toast('پاسخی نیامد')}toast('لاگ پاک شد');pwlog()}
-let PWON=0;function lgBtn(id,on){const b=$(id);if(b)b.querySelector('span').textContent=on?'پنهان کردن':'نمایش'}
+let PWON=0;function lgBtn(id,on){const b=$(id);if(b)b.querySelector('span').textContent=on?'پنهان':'نمایش'}
 /* v1.2: "show" is a toggle: pressed again it hides the log (and the live refresh stops); "copy" copies the complete log, shown or not */
 function pwlogShow(){if(PWON){PWON=0;const e=$('#lg4');if(e)e.textContent='';lgBtn('#lgb4',0);return}PWON=1;lgBtn('#lgb4',1);pwlog()}
 async function logCopy(a){let r;try{r=await api(a)}catch(e){return toast('پاسخی نیامد')}const u=(r||[]).join('\n');if(!u)return toast('لاگی برای کپی نیست');let ok=0;try{await navigator.clipboard.writeText(u);ok=1}catch(e){}if(!ok){const t=document.createElement('textarea');t.value=u;t.style.cssText='position:fixed;opacity:0';document.body.appendChild(t);t.select();try{ok=document.execCommand('copy')}catch(e){}t.remove()}toast(ok?'لاگ کپی شد':'کپی نشد')}
