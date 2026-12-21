@@ -616,8 +616,8 @@ qos)
   printf '{"err":"%s"}\n' "$(cat $D/qos.err 2>/dev/null|tr -dc 'a-z')";;
 traffic)
   # v1.62: result reused for 4 s (several open panels = one scan), and each conntrack line is read only up to its second "bytes="
-  tn=$(date +%s); tt=$(cat $D/traffic.t 2>/dev/null); case "$tt" in ""|*[!0-9]*) tt=0;; esac
-  if [ -s $D/traffic.json ] && [ $((tn-tt)) -lt 4 ]; then cat $D/traffic.json; exit; fi
+  read -r tn x </proc/uptime; tn=${tn%.*}; tt=$(cat $D/traffic.t 2>/dev/null); case "$tt" in ""|*[!0-9]*) tt=0;; esac
+  if [ -s $D/traffic.json ] && [ $tn -ge $tt ] && [ $((tn-tt)) -lt 2 ]; then cat $D/traffic.json; exit; fi
   [ "$(cat /proc/sys/net/netfilter/nf_conntrack_acct 2>/dev/null)" = 1 ] || echo 1 >/proc/sys/net/netfilter/nf_conntrack_acct 2>/dev/null
   F=/proc/net/nf_conntrack; [ -r $F ] || F=/proc/net/ip_conntrack
   # Live speed: cable devices = per-connection deltas added to a per-IP total (a closed connection can no longer lower the total and show 0);
