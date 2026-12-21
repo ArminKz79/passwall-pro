@@ -16,6 +16,34 @@
 
 مدیریت Passwall از طریق LuCI سنگین و شلوغ است. Passwall Pro یک پنل سبک و فارسی است که همه‌ی کارهای روزمره را در چند کلیک انجام می‌دهد، آن هم روی روترهای کم‌رم مثل **GL-AR300M16** 📡
 
+## 🚀 نصب
+
+روی روتر (با SSH) این دستور را اجرا کنید:
+
+```sh
+wget -O install.sh https://raw.githubusercontent.com/ArminKz79/passwall-pro/main/install.sh && sh install.sh
+```
+
+منوی نصب‌کننده: **1** نصب، **2** آپدیت سریع (فقط وقتی برنامه نصب است نمایش داده می‌شود)، **3** حذف. برای آپدیت همین دستور را دوباره اجرا کنید و **2** را بزنید؛ فقط فایل‌های پنل جایگزین می‌شوند و Passwall، Xray و تنظیمات شما دست‌نخورده می‌مانند (یا مستقیم `sh install.sh 2`).
+
+بعد یک منو می‌بینید:
+
+<div dir="ltr">
+
+```
+1) Install Passwall Pro
+2) Update (quick, keeps your settings)   <- only when installed
+3) Remove it completely
+```
+
+</div>
+
+برای نصب اولیه عدد **1** را بزنید. بعد از پایان نصب، آدرس `http://<router-ip>/passwallpro/` را باز کنید و با کاربر `root` و رمز روتر وارد شوید 🔑
+
+در LuCI هم زیر **Services ← Passwall Pro** می‌توانید پنل را باز کنید (با همان نشست LuCI، بدون ورود دوباره). اگر منو ظاهر نشد، یک بار از LuCI خارج و دوباره وارد شوید.
+
+📦 همراه نصب (اگر حافظه‌ی روتر کافی باشد) بسته‌ی `luci-proto-relay` (پروتکل Relay برای حالت ریپیتر) هم نصب می‌شود.
+
 ## 🪶 سبک بودن (مهم‌ترین ویژگی)
 
 - 🚫 هیچ daemon یا سرویس دائمی اضافه نمی‌شود؛ فقط `uhttpd` خودِ OpenWrt (همان که LuCI را سرو می‌کند، بدون پردازش اضافه) + اسکریپت shell + یک فایل HTML
@@ -103,34 +131,6 @@
 
 - هسته‌ی اجرای Hysteria2 و TUIC (Sing-Box یا Hysteria) نصب نمی‌شود، پس این دو با تنظیمات پیش‌فرض اجرا نمی‌شوند
 - WireGuard، SOCKS و HTTP را باید دستی از LuCI در Passwall اضافه کنید
-
-## 🚀 نصب
-
-روی روتر (با SSH) این دستور را اجرا کنید:
-
-```sh
-wget -O install.sh https://raw.githubusercontent.com/ArminKz79/passwall-pro/main/install.sh && sh install.sh
-```
-
-منوی نصب‌کننده: **1** نصب، **2** آپدیت سریع (فقط وقتی برنامه نصب است نمایش داده می‌شود)، **3** حذف. برای آپدیت همین دستور را دوباره اجرا کنید و **2** را بزنید؛ فقط فایل‌های پنل جایگزین می‌شوند و Passwall، Xray و تنظیمات شما دست‌نخورده می‌مانند (یا مستقیم `sh install.sh 2`).
-
-بعد یک منو می‌بینید:
-
-<div dir="ltr">
-
-```
-1) Install Passwall Pro
-2) Update (quick, keeps your settings)   <- only when installed
-3) Remove it completely
-```
-
-</div>
-
-برای نصب اولیه عدد **1** را بزنید. بعد از پایان نصب، آدرس `http://<router-ip>/passwallpro/` را باز کنید و با کاربر `root` و رمز روتر وارد شوید 🔑
-
-در LuCI هم زیر **Services ← Passwall Pro** می‌توانید پنل را باز کنید (با همان نشست LuCI، بدون ورود دوباره). اگر منو ظاهر نشد، یک بار از LuCI خارج و دوباره وارد شوید.
-
-📦 همراه نصب (اگر حافظه‌ی روتر کافی باشد) بسته‌ی `luci-proto-relay` (پروتکل Relay برای حالت ریپیتر) هم نصب می‌شود.
 
 ## 🗑️ حذف کامل
 
