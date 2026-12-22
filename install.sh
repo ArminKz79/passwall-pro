@@ -1,11 +1,11 @@
 #!/bin/sh
-# Passwall Pro v1.4 installer / uninstaller (OpenWrt 24.10 = opkg, OpenWrt 25.12+ = apk).
+# Passwall Pro v1.0 installer / uninstaller (OpenWrt 24.10 = opkg, OpenWrt 25.12+ = apk).
 # Usage: sh install.sh        -> asks what to do
 #        sh install.sh 1      -> install      |  sh install.sh 2 -> quick update (panel files only)
 #        sh install.sh 3      -> remove completely
 REPO="https://raw.githubusercontent.com/ArminKz79/passwall-pro/main"
 IRD=/usr/share/passwallpro
-VER=1.4
+VER=1.0
 VF=/etc/passwallpro-version
 clr(){ [ -t 1 ] && { clear 2>/dev/null || printf '\033[2J\033[H'; }; }
 is_inst(){ [ -f /www/passwallpro/index.html ] && [ -f /www/cgi-bin/passwallpro-api ]; }
@@ -400,7 +400,17 @@ uci -q delete uhttpd.wrt; rm -rf /www/wrtpanel
 [ "$(uci -q get uhttpd.main.max_requests)" -ge 6 ] 2>/dev/null || uci set uhttpd.main.max_requests=6
 uci commit uhttpd
 /etc/init.d/uhttpd restart
-IP=$(uci get network.lan.ipaddr); IP=${IP%%/*}
+# router address: read the current one, then move to 192.168.2.1 (skipped if another network already uses 192.168.2.x)
+OLDIP=$(uci -q get network.lan.ipaddr); OLDIP=${OLDIP%% *}; IP=${OLDIP%%/*}; NEWIP=
+if [ -n "$IP" ] && [ "$IP" != 192.168.2.1 ]; then
+  if ip -4 -o addr 2>/dev/null | grep -v ' br-lan ' | grep -q ' 192\.168\.2\.'; then
+    warn "the modem network already uses 192.168.2.x, router address stays $IP"
+  else
+    NEWIP=192.168.2.1
+    case "$OLDIP" in */*) uci set network.lan.ipaddr=$NEWIP/${OLDIP#*/};; *) uci set network.lan.ipaddr=$NEWIP;; esac
+    uci commit network; IP=$NEWIP
+  fi
+fi
 put_luci
 rm -rf $W
 echo
@@ -422,6 +432,13 @@ echo "Panel : http://$IP/passwallpro/  (login: root + router password)"
 echo "Storage free: $(free_kb /overlay) KB | RAM available: $(mem_kb) KB"
 echo "Passwall is OFF now. Add your link in the panel (Filter -> Import), choose a node, then turn it on."
 echo "If you are ever locked out by the kill switch, run over SSH: /usr/bin/wp-ks off   (turns the kill switch off; turn it on again from the panel)"
+if [ -n "$NEWIP" ]; then
+  echo "=============================================="
+  echo " Router address changed: ${OLDIP%%/*} -> $NEWIP"
+  echo " The router restarts in 10 seconds. Wait 2 minutes, then open: http://$NEWIP/passwallpro/"
+  echo "=============================================="
+  ( sleep 10; reboot ) >/dev/null 2>&1 </dev/null &
+fi
 }
 
 do_uninstall() {

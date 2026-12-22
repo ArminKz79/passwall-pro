@@ -65,7 +65,6 @@ wpdl(){ _p=${2%%\\?*}; cp "$OFF/repo/${_p#$REPO/}" "$1"; }
 pm_add(){ opkg -f $OFF/opkg.conf install "$@"; }
 
 '''
-    sh = sh.replace('IP=$(uci get network.lan.ipaddr); IP=${IP%%/*}', 'IP=192.168.2.1')
     c = sh.index('CH="$1"')
     return sh[:c] + over + sh[c:]
 
@@ -90,7 +89,7 @@ SPACE = "$(df -k /overlay | awk 'END{print $4}')"
 MODEL = "grep -q 24.10.8 /etc/openwrt_release && grep -qi ar300m /tmp/sysinfo/model || { echo WRONG ROUTER OR VERSION; exit 1; }; "
 CHECK = MODEL + "[ -x /usr/bin/xray ] && exit 0; [ " + SPACE + " -ge 50000 ] && exit 0; exit 10"
 UP = "rm -rf $D; mkdir $D && tar xzf - -C $D || exit 1; "
-INSTALL = MODEL + "D=/tmp/wpoff; [ " + SPACE + " -ge 50000 ] && D=/root/wpoff; " + UP + "WPOFF=$D sh $D/install.sh 1; r=$?; rm -rf $D /var/opkg-lists/local; [ $r = 0 ] && { uci set network.lan.ipaddr=192.168.2.1; uci commit network; (sleep 5; reboot) >/dev/null 2>&1 & }; exit $r"
+INSTALL = MODEL + "D=/tmp/wpoff; [ " + SPACE + " -ge 50000 ] && D=/root/wpoff; " + UP + "WPOFF=$D sh $D/install.sh 1; r=$?; rm -rf $D /var/opkg-lists/local; exit $r"
 EXTROOT = MODEL + "D=/tmp/wpoff; " + UP + "sh $D/extroot.sh || exit 1; (sleep 3; reboot) >/dev/null 2>&1 &"
 
 def unix():
