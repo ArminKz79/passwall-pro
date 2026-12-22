@@ -59,13 +59,16 @@ swnode(){
   fi
   nxt=; f=0; for i in "$@"; do [ $f = 1 ] && { nxt=$i; break; }; [ "$i" = "$cur" ] && f=1; done; [ -n "$nxt" ] || nxt=$1
   setn $nxt; uci commit passwall
-  echo $((tried+1)) >$D/swn; touch $D/hunt; echo 0 >$D/tfail; echo 0 >$D/rn; rm -f $D/tun_since
+  echo $((tried+1)) >$D/swn; touch $D/hunt; echo 0 >$D/tfail; echo 0 >$D/rn; echo 0 >$D/xdown; rm -f $D/tun_since
   nn=$(uci -q get passwall.$nxt.remarks); echo "$(date +%H:%M) $nn" >$D/aslast
   logger -t passwallpro "autoswitch: node down, switching to $nn"
   /usr/bin/wp-pw restart   # node hunting has its own limit (5 nodes, then a 10 min pause)
 }
 # tunnel health
 bad=0
+# auto switch allowed? (switched on, and not in the 10 min pause after no node worked)
+AS=0; [ "$(uci -q get $P.as)" = 1 ] && AS=1
+hs=$(cat $D/hstop 2>/dev/null || echo 0); [ $(( $(date +%s) - hs )) -lt 600 ] && AS=0
 if [ "$(uci -q get $G.enabled)" = 1 ] && busy; then :   # restart / speed test / saturated CPU: leave the state as it is this minute
 elif [ "$(uci -q get $G.enabled)" = 1 ]; then
   if pidof xray >/dev/null; then
@@ -73,12 +76,10 @@ elif [ "$(uci -q get $G.enabled)" = 1 ]; then
     # v1.35: two tries (the tunnel sometimes stalls 3-8 s and then recovers by itself); one failed minute no longer drops the "connected" state, two failed minutes in a row do
     if nft list tables 2>/dev/null|grep -qx 'table inet passwall' && { wget -q -T6 -O /dev/null http://connectivitycheck.gstatic.com/generate_204 2>/dev/null || { sleep 2; wget -q -T6 -O /dev/null http://connectivitycheck.gstatic.com/generate_204 2>/dev/null; }; }; then echo 0 >$D/tfail; echo 0 >$D/rn; echo 0 >$D/swn; rm -f $D/hunt; [ -f $D/tun_since ] || date +%s >$D/tun_since; touch $D/tun_ok
     else n=$(( $(cat $D/tfail 2>/dev/null || echo 0) + 1 )); echo $n >$D/tfail; [ $n -ge 2 ] && { bad=1; rm -f $D/tun_ok $D/tun_since; }
-      AS=0; [ "$(uci -q get $P.as)" = 1 ] && AS=1
-      hs=$(cat $D/hstop 2>/dev/null || echo 0); [ $(( $(date +%s) - hs )) -lt 600 ] && AS=0
       if [ $nl -lt 100 ]; then
         # tunnel failing while the domestic network works
         if [ $AS = 1 ] && [ -f $D/hunt ]; then swnode      # already hunting: test next node right away
-        elif [ $n -ge 3 ]; then
+        elif [ $n -ge 3 ] || { [ $AS = 1 ] && [ $n -ge 2 ] && [ "$(cat $D/rn 2>/dev/null || echo 0)" -ge 1 ]; }; then
           rn=$(cat $D/rn 2>/dev/null || echo 0)
           if [ $AS = 1 ] && { [ $rn -ge 1 ] || [ "$(uci -q get $P.wd)" != 1 ]; }; then swnode   # restart did not help: switch node
           elif [ "$(uci -q get $P.wd)" = 1 ]; then logger -t passwallpro "watchdog: restarting passwall"; /usr/bin/wp-pw restart auto && { echo 0 >$D/tfail; echo $((rn+1)) >$D/rn; }; fi
@@ -87,7 +88,10 @@ elif [ "$(uci -q get $G.enabled)" = 1 ]; then
     fi
   else
     rm -f $D/tun_ok $D/tun_since; bad=1; n=$(( $(cat $D/xdown 2>/dev/null || echo 0) + 1 )); echo $n >$D/xdown
-    [ $n -ge 2 ] && [ "$(uci -q get $P.wd)" = 1 ] && { logger -t passwallpro "watchdog: xray down, restarting"; /usr/bin/wp-pw restart auto && echo 0 >$D/xdown; }
+    # a broken node can keep Xray from starting at all: then switch node too (after one restart, if the watchdog is on)
+    rn=$(cat $D/rn 2>/dev/null || echo 0); wd=$(uci -q get $P.wd)
+    if [ $AS = 1 ] && [ $nl -lt 100 ] && { [ -f $D/hunt ] || { [ $n -ge 2 ] && { [ $rn -ge 1 ] || [ "$wd" != 1 ]; }; }; }; then swnode
+    elif [ $n -ge 2 ] && [ "$wd" = 1 ]; then logger -t passwallpro "watchdog: xray down, restarting"; /usr/bin/wp-pw restart auto && { echo 0 >$D/xdown; echo $((rn+1)) >$D/rn; }; fi
   fi
 else rm -f $D/tun_ok $D/tun_since; fi
 # kill switch (default ON): armed at boot and whenever the tunnel is down, released only once the tunnel is verified

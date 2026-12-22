@@ -1020,7 +1020,10 @@ fragset)
   pk=$(q pk); ln=$(q len); iv=$(q iv); sp=$(q ms); mc=$(q mc); f=$(bit "$(q f)"); m=$(bit "$(q m)")
   case "$pk" in ""|*[!0-9a-z-]*) echo '{"err":"bad"}';exit;; esac
   for x in "$ln" "$iv" "$sp"; do case "$x" in ""|*[!0-9-]*) echo '{"err":"bad"}';exit;; esac; done
-  case "$mc" in ""|*[!0-9-]*) echo '{"err":"bad"}';exit;; esac; { [ "$mc" -ge -1 ] && [ "$mc" -le 1024 ]; } 2>/dev/null || { echo '{"err":"bad"}';exit; }
+  case "$mc" in ""|*[!0-9-]*) echo '{"err":"bad"}';exit;; esac; { [ "$mc" -ge -1024 ] && [ "$mc" -le 1024 ]; } 2>/dev/null || { echo '{"err":"bad"}';exit; }
+  # typed by hand (not a JSON config import): a number or a range inside the limits, start <= end
+  vr(){ echo "$1" | grep -qE '^[0-9]{1,5}(-[0-9]{1,5})?$' && [ "${1%-*}" -ge "$2" ] && [ "${1#*-}" -le "$3" ] && [ "${1%-*}" -le "${1#*-}" ]; }
+  [ "$(q src)" = cfg ] || { vr "$ln" 1 65535 && vr "$iv" 0 10000 && vr "$sp" 0 65535; } || { echo '{"err":"bad"}';exit; }
   # xudp + noise: when a value is not sent (subscription import) the stored one is kept
   xc=$(q xc); ne=$(q ne)
   [ -n "$xc" ] || xc=$(uci -q get $P.xc); xc=${xc:-16}; case "$xc" in *[!0-9]*) echo '{"err":"bad"}';exit;; esac; [ "$xc" -le 1024 ] || { echo '{"err":"bad"}';exit; }
