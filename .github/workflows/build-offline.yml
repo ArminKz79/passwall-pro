@@ -8,6 +8,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python3 prepare.py .
-      - run: gh release create "offline-${{ github.run_number }}" PasswallPro-Offline-AR300M16.zip --title "Offline installer (AR300M16)" --notes "OpenWrt 24.10.8"
+      - run: gh release create "offline-${{ github.run_number }}" PasswallPro-Offline-AR300M16.zip --title "Offline installer (OpenWRT 24)" --notes "GL-AR300M16 - OpenWrt 24.10.8"
         env:
           GH_TOKEN: ${{ github.token }}
