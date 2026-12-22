@@ -132,6 +132,15 @@ bit(){ [ "$1" = 1 ] && echo 1 || echo 0; }
 hx(){ if command -v od >/dev/null 2>&1; then od -An -tx1|tr -d ' \n'; else LC_ALL=C awk 'BEGIN{for(i=1;i<256;i++)o[sprintf("%c",i)]=sprintf("%02x",i)}{n=length($0);for(i=1;i<=n;i++)printf "%s",o[substr($0,i,1)]}'; fi; }
 # client (modem WiFi) helpers: any 'sta' interface counts, not only ours (a client set up in LuCI is shown too)
 wsta(){ if [ "$(uci -q get wireless.wp_sta.mode)" = sta ]; then echo wp_sta; return; fi; for x in $(uci -q show wireless|sed -n 's/^wireless\.\([^.=]*\)=wifi-iface$/\1/p'); do [ "$(uci -q get wireless.$x.mode)" = sta ] && { echo $x; return; }; done; }
+# Relay bridge between lan and wwan: devices get their address from the modem, so the router's own DHCP is off meanwhile
+relay_on(){
+  [ -f /lib/netifd/proto/relay.sh ] || return
+  uci set network.stabridge=interface; uci set network.stabridge.proto=relay; uci set network.stabridge.ipaddr="$1"
+  uci -q delete network.stabridge.network; uci add_list network.stabridge.network=lan; uci add_list network.stabridge.network=wwan
+  uci set dhcp.lan.ignore=1; uci commit network; uci commit dhcp
+  /etc/init.d/relayd enable; /etc/init.d/network reload; /etc/init.d/dnsmasq restart; /etc/init.d/firewall reload
+}
+relay_off(){ uci -q get network.stabridge >/dev/null || return 0; uci delete network.stabridge; uci -q delete dhcp.lan.ignore; }
 wip(){ ifstatus "${1:-wwan}" 2>/dev/null|jsonfilter -e '@["ipv4-address"][0].address' 2>/dev/null; }
 # v1.39: MACs of the devices really connected right now: WiFi clients of the router's own access point(s) (never the "Client" interface that talks to the modem / upstream router),
 # plus cable devices when the bridge tool can tell which port a MAC was learned on. Leases, old ARP entries and upstream hosts are NOT devices.
@@ -706,26 +715,26 @@ wconnect)
   # only one client at a time: switch off other client interfaces
   for x in $(uci -q show wireless|sed -n 's/^wireless\.\([^.=]*\)=wifi-iface$/\1/p'); do [ "$x" != wp_sta ] && [ "$(uci -q get wireless.$x.mode)" = sta ] && uci set wireless.$x.disabled=1; done
   uci set network.wwan=interface; uci set network.wwan.proto=dhcp
-  Z=$(uci show firewall|sed -n "s/^\(firewall\.@zone\[[0-9]*\]\)\.name='wan'$/\1/p"|head -n1)
-  if [ -n "$Z" ]; then uci get $Z.network 2>/dev/null|grep -qw wwan || uci add_list $Z.network=wwan
-  else   # no WAN zone yet: create one so LAN devices are NATed out through the modem WiFi
-    uci set firewall.wp_wan=zone; uci set firewall.wp_wan.name=wan; uci set firewall.wp_wan.network=wwan; uci set firewall.wp_wan.masq=1; uci set firewall.wp_wan.mtu_fix=1
-    uci set firewall.wp_wan.input=REJECT; uci set firewall.wp_wan.output=ACCEPT; uci set firewall.wp_wan.forward=REJECT
-    uci set firewall.wp_wanfwd=forwarding; uci set firewall.wp_wanfwd.src=lan; uci set firewall.wp_wanfwd.dest=wan
-  fi
+  relay_off
+  Z=$(uci show firewall|sed -n "s/^\(firewall\.@zone\[[0-9]*\]\)\.name='lan'$/\1/p"|head -n1)
+  [ -n "$Z" ] && { uci get $Z.network 2>/dev/null|grep -qw wwan || uci add_list $Z.network=wwan; }
   uci set wireless.wp_sta=wifi-iface; uci set wireless.wp_sta.device=$R0; uci set wireless.wp_sta.mode=sta; uci set wireless.wp_sta.network=wwan
   uci set wireless.wp_sta.ssid="$s"; uci set wireless.wp_sta.encryption=$enc; uci set wireless.wp_sta.disabled=0
   [ $enc = none ] && uci -q delete wireless.wp_sta.key || uci set wireless.wp_sta.key="$k"
-  uci commit network; uci commit firewall; uci commit wireless
+  uci commit network; uci commit firewall; uci commit wireless; uci commit dhcp; /etc/init.d/dnsmasq restart >/dev/null 2>&1
   /etc/init.d/network reload >/dev/null 2>&1; wifi reload >/dev/null 2>&1; /etc/init.d/firewall reload >/dev/null 2>&1
   # wait up to 30 s: first for the WiFi association, then for an IP address
   i=0; as=0; ip=
   while [ $i -lt 30 ]; do sleep 1; i=$((i+1))
     [ "$(wlive|cut -d'|' -f3)" = 1 ] && as=1; ip=$(wip wwan); [ "$as" = 1 ] && [ -n "$ip" ] && break
   done
-  if [ -n "$ip" ]; then ok
+  lan=$(uci -q get network.lan.ipaddr); lan=${lan%%/*}
+  if [ -n "$ip" ] && [ "${ip%.*}" = "${lan%.*}" ]; then   # modem uses the router's own subnet: a relay cannot work
+    uci set wireless.wp_sta.disabled=1; uci commit wireless; bgs 'wifi reload'; echo '{"err":"dhcp"}'
+  elif [ -n "$ip" ]; then ok; ( sleep 3; relay_on "$ip" ) >/dev/null 2>&1 </dev/null &
   else uci set wireless.wp_sta.disabled=1; uci commit wireless; bgs 'wifi reload'; [ $as = 1 ] && echo '{"err":"dhcp"}' || echo '{"err":"fail"}'; fi;;
 wdisc)
+  relay_off; uci commit network; uci commit dhcp; ( sleep 3; /etc/init.d/network reload; /etc/init.d/dnsmasq restart ) >/dev/null 2>&1 </dev/null &
   S=$(wsta); [ -n "$S" ] && { uci set wireless.$S.disabled=1; uci commit wireless; bgs 'wifi reload'; }; ok;;
 speedstart)
   # a run that is still going is left alone; a stuck one (killed, router restarted, no update for 3 min) is started again

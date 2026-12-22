@@ -54,7 +54,8 @@ def patch(sh):
     local = '''prog 8 "[1/6] Local packages (offline)"
 grep -Ev '^(src|option check_signature)' /etc/opkg.conf > $OFF/opkg.conf
 echo "src/gz local file://$OFF/pkgs" >> $OFF/opkg.conf
-opkg -f $OFF/opkg.conf update || die "local package list could not be read"
+for f in /etc/opkg/*feeds.conf; do [ -f "$f" ] && mv "$f" "$f.wpoff"; done; rm -rf /var/opkg-lists/*
+quiet opkg -f $OFF/opkg.conf update || die "local package list could not be read"
 '''
     sh = sh[:a] + local + sh[b:]
     over = '''# ---- offline overrides ----
@@ -62,7 +63,8 @@ OFF=${WPOFF:-/root/wpoff}
 wpget(){ return 0; }
 gh_repo(){ :; }
 wpdl(){ _p=${2%%\\?*}; cp "$OFF/repo/${_p#$REPO/}" "$1"; }
-pm_add(){ opkg -f $OFF/opkg.conf install "$@"; }
+quiet(){ { "$@"; echo $? >$OFF/rc; } 2>&1 | sed "/^Downloading /d"; return $(cat $OFF/rc); }
+pm_add(){ quiet opkg -f $OFF/opkg.conf install "$@"; }
 
 '''
     c = sh.index('CH="$1"')
@@ -77,8 +79,10 @@ def patch_extroot(sh):
     body = """    OFF=$(dirname "$0")
     grep -Ev '^(src|option check_signature)' /etc/opkg.conf > $OFF/opkg.conf
     echo "src/gz local file://$OFF/pkgs" >> $OFF/opkg.conf
-    opkg -f $OFF/opkg.conf update || die "local package list could not be read"
-    opkg -f $OFF/opkg.conf install $PACKAGES || die "Package installation failed."
+    for f in /etc/opkg/*feeds.conf; do [ -f "$f" ] && mv "$f" "$f.wpoff"; done; rm -rf /var/opkg-lists/*
+    { opkg -f $OFF/opkg.conf update && opkg -f $OFF/opkg.conf install $PACKAGES; echo $? >$OFF/rc; } 2>&1 | sed "/^Downloading /d"; rc=$(cat $OFF/rc)
+    for f in /etc/opkg/*.wpoff; do [ -f "$f" ] && mv "$f" "${f%.wpoff}"; done
+    [ $rc = 0 ] || die "Package installation failed."
 }
 
 """
@@ -89,12 +93,12 @@ SPACE = "$(df -k /overlay | awk 'END{print $4}')"
 MODEL = "grep -q 24.10.8 /etc/openwrt_release && grep -qi ar300m /tmp/sysinfo/model || { echo WRONG ROUTER OR VERSION; exit 1; }; "
 CHECK = MODEL + "[ -x /usr/bin/xray ] && exit 0; [ " + SPACE + " -ge 50000 ] && exit 0; exit 10"
 UP = "rm -rf $D; mkdir $D && tar xzf - -C $D || exit 1; "
-INSTALL = MODEL + "D=/tmp/wpoff; [ " + SPACE + " -ge 50000 ] && D=/root/wpoff; " + UP + "WPOFF=$D sh $D/install.sh 1; r=$?; rm -rf $D /var/opkg-lists/local; exit $r"
+INSTALL = MODEL + "D=/tmp/wpoff; [ " + SPACE + " -ge 50000 ] && D=/root/wpoff; " + UP + "WPOFF=$D sh $D/install.sh 1; r=$?; for f in /etc/opkg/*.wpoff; do [ -f $f ] && mv $f /etc/opkg/$(basename $f .wpoff); done; rm -rf $D /var/opkg-lists/local; exit $r"
 EXTROOT = MODEL + "D=/tmp/wpoff; " + UP + "sh $D/extroot.sh || exit 1; (sleep 3; reboot) >/dev/null 2>&1 &"
 
 def unix():
     q = lambda c: '"' + c.replace("$", "\\$") + '"'
-    ssh = "ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=8 root@$IP"
+    ssh = "ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=8 root@$IP"
     return f"""#!/bin/sh
 cd "$(dirname "$0")" || exit 1
 end(){{ echo "$1"; printf "Press Enter to close"; read x; exit; }}
@@ -114,7 +118,7 @@ if [ $R = 10 ]; then
   [ "$A" = YES ] || end "Cancelled."
   {ssh} {q(EXTROOT)} < bundle.tar.gz || end "USB setup FAILED (see messages above)"
   echo "Router is restarting, please wait..."; sleep 60
-  n=0; until {ssh} true; do n=$((n+1)); [ $n -lt 20 ] || end "Router did not come back. Run this again."; sleep 10; done
+  n=0; until {ssh} true 2>/dev/null; do n=$((n+1)); echo "  Still starting, please wait..."; [ $n -lt 20 ] || end "Router did not come back. Run this again."; sleep 10; done
   {ssh} {q(CHECK)} || end "USB memory is not active. Run this again or ask for help."
 elif [ $R != 0 ]; then end "FAILED"; fi
 {ssh} {q(INSTALL)} < bundle.tar.gz || end "FAILED (see messages above)"
@@ -126,7 +130,7 @@ end SUCCESS
 """
 
 def win():
-    ssh = "ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL -o ConnectTimeout=8 root@%IP%"
+    ssh = "ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL -o LogLevel=ERROR -o ConnectTimeout=8 root@%IP%"
     return f"""@echo off
 cd /d "%~dp0"
 set IP=
@@ -156,8 +160,9 @@ echo Router is restarting, please wait...
 timeout /t 60 /nobreak >nul
 set N=0
 :wait
-{ssh} true
+{ssh} true 2>nul
 if not errorlevel 1 goto back
+echo   Still starting, please wait...
 set /a N+=1
 if %N% geq 20 goto fail
 timeout /t 10 /nobreak >nul

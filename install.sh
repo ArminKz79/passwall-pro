@@ -74,7 +74,7 @@ fetch $REPO/www/wp-qos $W/wp-qos 500 '^#!/bin/sh' || die "could not download www
 fetch $REPO/luci/menu.json $W/menu.json 20 || die "could not download luci/menu.json"
 fetch $REPO/luci/main.js $W/main.js 20 || die "could not download luci/main.js"
 for f in cgi-bin/api wp-collect wp-ks wp-speed wp-pw wp-mem wp-qos; do sh -n $W/$f || die "downloaded $f is damaged"; done
-echo "Panel files downloaded and verified."
+echo "Panel files installed and verified."
 }
 put_panel() {
 mkdir -p /www/passwallpro /www/cgi-bin
@@ -174,7 +174,7 @@ echo "Quick update: panel files only (Passwall, Xray and your settings are not t
 [ "$(id -u)" = 0 ] || die "run as root"
 is_inst || die "Passwall Pro is not installed. Choose 1 (Install) first."
 OLD=$(cat $VF 2>/dev/null); [ -n "$OLD" ] || OLD="older version"
-prog 10 "[1/3] Downloading the latest panel files"
+prog 10 "[1/3] Installing the latest panel files"
 dl_panel
 prog 50 "[2/3] Replacing panel files"
 put_panel
@@ -314,26 +314,25 @@ if ! command -v tcpdump >/dev/null 2>&1 && [ "$(free_kb /overlay)" -ge 6000 ] 2>
   pm_add tcpdump >/dev/null 2>&1 || true
   command -v tcpdump >/dev/null 2>&1 && echo "tcpdump installed (diagnostics tool, not running)." || warn "tcpdump could not be installed (optional)."
 fi
-# Firewall for relay / repeater setups (no WAN zone): same as LuCI "Firewall - Zone Settings" -> Input/Output/Forward = accept, lan zone accept/accept/accept.
-# Routers that have a WAN zone (or masquerading) are NOT touched, opening them would expose the LAN to the internet.
+# Firewall (always): Input/Output/Forward = accept, only the lan zone, no wan zone. Applied by the reboot at the end.
 if [ -f /etc/config/firewall ] && command -v uci >/dev/null 2>&1; then
-  HASWAN=0; LANI=; i=0
-  while uci -q get firewall.@zone[$i] >/dev/null 2>&1; do
-    zn=$(uci -q get firewall.@zone[$i].name); zm=$(uci -q get firewall.@zone[$i].masq)
-    case "$zn" in wan*) HASWAN=1;; esac; [ "$zm" = 1 ] && HASWAN=1; [ "$zn" = lan ] && LANI=$i
-    i=$((i+1))
+  cp /etc/config/firewall /root/firewall.before-passwallpro 2>/dev/null
+  for k in input output forward; do uci set firewall.@defaults[0].$k=ACCEPT; done
+  uci set firewall.@defaults[0].syn_flood=1
+  uci -q delete firewall.@defaults[0].flow_offloading; uci -q delete firewall.@defaults[0].flow_offloading_hw
+  for t in forwarding zone; do
+    i=0
+    while uci -q get firewall.@$t[$i] >/dev/null 2>&1; do
+      case "$t:$(uci -q get firewall.@$t[$i].name):$(uci -q get firewall.@$t[$i].src):$(uci -q get firewall.@$t[$i].dest)" in
+        zone:wan*|forwarding:*:wan*|forwarding:*:*:wan*) uci delete firewall.@$t[$i] ;;
+        zone:lan:*) for k in input output forward; do uci set firewall.@zone[$i].$k=ACCEPT; done; uci -q delete firewall.@zone[$i].masq; i=$((i+1)) ;;
+        *) i=$((i+1)) ;;
+      esac
+    done
   done
-  if [ $HASWAN = 1 ]; then echo "Firewall: a WAN zone exists, defaults left unchanged."
-  elif [ -z "$LANI" ]; then warn "firewall has no 'lan' zone, defaults left unchanged."
-  else
-    cp /etc/config/firewall /root/firewall.before-passwallpro 2>/dev/null
-    uci set firewall.@defaults[0].input=ACCEPT; uci set firewall.@defaults[0].output=ACCEPT; uci set firewall.@defaults[0].forward=ACCEPT
-    uci set firewall.@zone[$LANI].input=ACCEPT; uci set firewall.@zone[$LANI].output=ACCEPT; uci set firewall.@zone[$LANI].forward=ACCEPT
-    uci commit firewall && /etc/init.d/firewall reload >/dev/null 2>&1
-    echo "Firewall: no WAN zone, so Input/Output/Forward and the lan zone were set to accept (old file: /root/firewall.before-passwallpro)."
-  fi
+  uci commit firewall && echo "Firewall: accept all, lan zone only (backup: /root/firewall.before-passwallpro)."
 fi
-prog 60 "[3/6] Xray core (largest download, please wait)"
+prog 60 "[3/6] Xray core (largest package, please wait)"
 # Xray: installed on the normal storage only (your USB extroot counts). Never in RAM.
 if [ -x /usr/bin/xray ]; then echo "Xray already installed."
 else
@@ -432,13 +431,13 @@ echo "Panel : http://$IP/passwallpro/  (login: root + router password)"
 echo "Storage free: $(free_kb /overlay) KB | RAM available: $(mem_kb) KB"
 echo "Passwall is OFF now. Add your link in the panel (Filter -> Import), choose a node, then turn it on."
 echo "If you are ever locked out by the kill switch, run over SSH: /usr/bin/wp-ks off   (turns the kill switch off; turn it on again from the panel)"
-if [ -n "$NEWIP" ]; then
-  echo "=============================================="
-  echo " Router address changed: ${OLDIP%%/*} -> $NEWIP"
-  echo " The router restarts in 10 seconds. Wait 2 minutes, then open: http://$NEWIP/passwallpro/"
-  echo "=============================================="
-  ( sleep 10; reboot ) >/dev/null 2>&1 </dev/null &
-fi
+echo "=============================================="
+[ -n "$NEWIP" ] && echo " Router address changed: ${OLDIP%%/*} -> $NEWIP"
+echo " The router restarts in 10 seconds. Wait 2 minutes, then open: http://$IP/passwallpro/"
+echo "=============================================="
+# always: flush to disk, free the RAM cache, then reboot
+sync; echo 3 > /proc/sys/vm/drop_caches 2>/dev/null
+( sleep 10; reboot ) >/dev/null 2>&1 </dev/null &
 }
 
 do_uninstall() {
