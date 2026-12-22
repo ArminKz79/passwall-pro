@@ -851,11 +851,22 @@ dnsping)
   # one server, one protocol (the tab the panel is on): prints the response time in ms
   p=$(q p); sv=$(q s)
   bad(){ echo '{"ms":0,"ok":0}'; exit; }
+  # the test always goes direct, never through the tunnel: a temporary "return" rule for exactly this address + port
+  # sits on top of Passwall's output chains while the test runs (no table = filter off = nothing to do)
+  bpch(){ nft list table inet passwall 2>/dev/null|awk '/^[ \t]*chain /{c=$2} /hook output/{if(c!="")print c; c=""} /^[ \t]*}/{c=""}'; }
+  bpdel(){ for c in $(bpch); do for h in $(nft -a list chain inet passwall $c 2>/dev/null|grep "wpdns$$\"" |sed -n 's/.*# handle \([0-9]*\).*/\1/p'); do nft delete rule inet passwall $c handle $h 2>/dev/null; done; done; }
+  bpadd(){ fam=ip; case "$1" in *:*) fam=ip6;; esac
+    for c in $(bpch); do nft insert rule inet passwall $c $fam daddr $1 $2 dport $3 counter return comment "wpdns$$" >/dev/null 2>&1 || bad; done; }
+  trap bpdel EXIT; trap 'exit 1' INT TERM HUP PIPE
   if [ "$p" = doh ]; then
     # v2.59: one real DoH request (GET, RFC 8484: example.com A); with ",ip" the host is pinned to that address like Passwall does
     echo "$sv"|grep -qE '^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/[A-Za-z0-9._/~-]*(,[0-9A-Fa-f.:]+)?$' || bad
     command -v curl >/dev/null 2>&1 || bad
-    u=${sv%%,*}; rs=; case "$sv" in *,*) h=${u#https://}; h=${h%%/*}; h=${h%%:*}; rs="--resolve $h:443:${sv#*,}";; esac
+    u=${sv%%,*}
+    h=${u#https://}; h=${h%%/*}; pt=443; case "$h" in *:*) pt=${h##*:}; h=${h%:*};; esac
+    case "$sv" in *,*) ip=${sv#*,};; *) case "$h" in *[!0-9.]*) ip=$(nslookup "$h" 2>/dev/null|awk '/^Name:/{f=1}f&&/^Address/&&$NF~/^[0-9]+\./{print $NF;exit}');; *) ip=$h;; esac;; esac
+    [ -n "$ip" ] || bad
+    rs="--resolve $h:$pt:$ip"; bpadd "$ip" tcp $pt
     f=$D/dohp.$$; a=$(cut -d' ' -f1 /proc/uptime)
     if curl -sf -m 6 $rs -H 'accept: application/dns-message' -o $f "$u?dns=AAABAAABAAAAAAAAB2V4YW1wbGUDY29tAAABAAE" 2>/dev/null && [ "$(wc -c <$f 2>/dev/null)" -ge 20 ]; then
       b=$(cut -d' ' -f1 /proc/uptime); rm -f $f
@@ -864,13 +875,17 @@ dnsping)
     exit
   fi
   case "$p" in udp|tcp) case "$sv" in ""|*[!0-9a-zA-Z.:_-]*) bad;; esac;; *) bad;; esac
-  a=$(cut -d' ' -f1 /proc/uptime); r=0; sl=0
+  bpadd "$sv" $p 53
+  a=$(cut -d' ' -f1 /proc/uptime); b=; r=0
   case "$p" in
     udp) timeout 6 nslookup example.com "$sv" 2>/dev/null|awk '/^Name:/{f=1}f&&/^Address/&&$NF!~/^10\.10\./{o=1}END{exit !o}' && r=1;;
-    tcp) sl=1; n=$( (printf '\000\035\022\064\001\000\000\001\000\000\000\000\000\000\007example\003com\000\000\001\000\001'; sleep 1) | timeout 6 nc "$sv" 53 2>/dev/null | wc -c); [ "${n:-0}" -ge 20 ] && r=1;;
+    tcp) f=$D/dtcp.$$
+      # the time is taken when the answer arrives, not when the connection closes
+      (printf '\000\035\022\064\001\000\000\001\000\000\000\000\000\000\007example\003com\000\000\001\000\001'; sleep 3) | timeout 6 nc "$sv" 53 2>/dev/null | { n=$(head -c 20|wc -c); [ "$n" -ge 20 ] && cut -d' ' -f1 /proc/uptime >$f; }
+      [ -s $f ] && { r=1; b=$(cat $f); }; rm -f $f;;
   esac
-  b=$(cut -d' ' -f1 /proc/uptime)
-  [ $r = 1 ] && echo "{\"ms\":$(awk -v a=$a -v b=$b -v s=$sl 'BEGIN{m=(b-a-s)*1000;if(m<1)m=1;printf "%d",m}'),\"ok\":1}" || echo '{"ms":0,"ok":0}';;
+  [ -n "$b" ] || b=$(cut -d' ' -f1 /proc/uptime)
+  [ $r = 1 ] && echo "{\"ms\":$(awk -v a=$a -v b=$b 'BEGIN{m=(b-a)*1000;if(m<1)m=1;printf "%d",m}'),\"ok\":1}" || echo '{"ms":0,"ok":0}';;
 opt)
   k=$(q k); v=$(bit "$(q v)")
   [ "$k" = ks ] && [ $v = 1 ] && [ "$(uci -q get $G.udp_proxy_mode)" != proxy ] && { echo '{"err":"udp"}';exit; }   # v1.83: kill switch and direct UDP exclude each other
@@ -920,6 +935,8 @@ pwlog)
    -e 's~删除 *\([A-Za-z0-9_]*\) *规则完成。~\1 rules deleted successfully.~' \
    -e 's~全局节点：\[\(.*\)\]，监听端口：\([0-9]*\)~Global node: [\1], Listening port: \2~' \
    -e 's~DNS域名解析：~DNS domain resolution:~' \
+   -e 's~请确认上游 DNS 支持 UDP 查询.*正确转发.\{1,3\}~Please ensure that the upstream DNS supports UDP queries and that a UDP node is being used. If the upstream DNS is not a direct connection address, make sure UDP proxy is enabled and traffic is correctly forwarded!~' \
+   -e 's~\[\([0-9]*\)\]将上游 DNS 服务器 \(.*\) 加入到路由器自身代理的 UDP 转发链~[\1] Added upstream DNS server \2 to the router'\''s own proxy UDP forwarding chain.~' \
    -e 's~请确认上游 DNS 支持 TCP 查询，如非直连地址，确保 TCP 代理打开，并且已经正确转发！~Make sure that the upstream DNS servers support TCP queries. If they are not direct connections, ensure that TCP proxying is enabled and correctly configured!~' \
    -e 's~ChinaDNS-NG(\(.*\))：直连DNS：\(.*\)，可信DNS：\(.*\)~ChinaDNS-NG (\1): Direct DNS: \2, Trusted DNS: \3~' \
    -e 's~节点列表中的域名(vpslist)：~Domains in the node list (vpslist): ~' \
