@@ -157,3 +157,15 @@ wget -O install.sh https://raw.githubusercontent.com/ArminKz79/passwall-pro/main
 ⭐ اگر به کارتان آمد، به ریپو ستاره بدهید: [github.com/ArminKz79/passwall-pro](https://github.com/ArminKz79/passwall-pro)
 
 </div>
+
+<div dir="rtl">
+
+## 📦 نصب آفلاین (GL-AR300M16 ، OpenWrt 24.10.8)
+
+**ساخت بسته:** تب Actions ← Build offline installer ← Run workflow. فایل zip در Releases قرار می‌گیرد.
+
+**نصب:** zip را Extract کنید، با کابل به روتر وصل شوید و فایل نصب سیستم خود (Windows / Mac / Linux) را اجرا کنید.
+
+⚠️ اگر حافظه‌ی روتر کم باشد، فلش USB برای extroot آماده می‌شود و **همه‌ی اطلاعات آن پاک می‌شود**.
+
+</div>
