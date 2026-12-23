@@ -111,6 +111,9 @@ echo "$old" >/etc/wp-onereboot
 uci set network.lan.ipaddr="$new"; uci commit network
 """
 
+# last step, on a terminal: new password (router + panel), then apply / restart
+FINISH = "echo Set a password for the Router and Passwall Pro, type it twice; for i in 1 2 3; do passwd root && break; done; sh /tmp/wp-apply.sh"
+
 def unix():
     q = lambda c: '"' + c.replace("$", "\\$") + '"'
     ssh = "ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=8 root@$IP"
@@ -146,6 +149,7 @@ if [ $R = 10 ]; then
   {ssh} {q(CHECK)} || end "USB memory is not active. Run this again or ask for help."
 elif [ $R != 0 ]; then end "FAILED"; fi
 {ssh} {q(INSTALL)} < bundle.tar.gz || end "FAILED (see messages above)"
+{ssh.replace("ssh ", "ssh -t ", 1)} {q(FINISH)} || end "Installed, but the last step failed. Restart the router."
 echo "=============================================="
 echo " Router address is now: 192.168.2.1"
 echo " Wait 2 minutes, then open: http://192.168.2.1/passwallpro/"
@@ -204,6 +208,8 @@ goto wait
 if errorlevel 1 goto fail
 :install
 {ssh} "{INSTALL}" < bundle.tar.gz
+if errorlevel 1 goto fail
+{ssh.replace("ssh ", "ssh -t ", 1)} "{FINISH}"
 if errorlevel 1 goto fail
 echo ==============================================
 echo  Router address is now: 192.168.2.1

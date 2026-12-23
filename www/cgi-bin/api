@@ -134,14 +134,18 @@ hx(){ if command -v od >/dev/null 2>&1; then od -An -tx1|tr -d ' \n'; else LC_AL
 wsta(){ if [ "$(uci -q get wireless.wp_sta.mode)" = sta ]; then echo wp_sta; return; fi; for x in $(uci -q show wireless|sed -n 's/^wireless\.\([^.=]*\)=wifi-iface$/\1/p'); do [ "$(uci -q get wireless.$x.mode)" = sta ] && { echo $x; return; }; done; }
 # Relay bridge between lan and wwan: devices get their address from the modem, so the router's own DHCP is off meanwhile
 relay_on(){
-  [ -f /lib/netifd/proto/relay.sh ] || { logger -t passwallpro "relay bridge skipped: relayd is not installed"; return; }
+  [ -x /usr/sbin/relayd ] || { logger -t passwallpro "relay bridge skipped: relayd is not installed"; return; }
   uci -q delete network.stabridge
-  uci set network.Bridge=interface; uci set network.Bridge.proto=relay; uci set network.Bridge.ipaddr="${1%.*}.120"
+  uci set network.Bridge=interface; uci set network.Bridge.proto=relay; _l=$(uci -q get network.lan.ipaddr); uci set network.Bridge.ipaddr="${_l%%/*}"
   uci -q delete network.Bridge.network; uci add_list network.Bridge.network=lan; uci add_list network.Bridge.network=wwan
   uci set dhcp.lan.ignore=1; uci commit network; uci commit dhcp
   /etc/init.d/relayd enable; /etc/init.d/network reload; /etc/init.d/dnsmasq restart; /etc/init.d/firewall reload
+  sleep 5; /etc/init.d/relayd restart
 }
-relay_off(){ _f=; for _n in Bridge stabridge; do uci -q get network.$_n >/dev/null && { uci delete network.$_n; _f=1; }; done; [ -z "$_f" ] || uci -q delete dhcp.lan.ignore; }
+# older builds pinned wwan to a static address: put it back on DHCP
+wwan_dhcp(){ [ "$(uci -q get network.wwan.wp_static)" = 1 ] || return 0
+  uci set network.wwan.proto=dhcp; for _o in ipaddr gateway dns wp_static; do uci -q delete network.wwan.$_o; done; }
+relay_off(){ wwan_dhcp; _f=; for _n in Bridge stabridge; do uci -q get network.$_n >/dev/null && { uci delete network.$_n; _f=1; }; done; [ -z "$_f" ] || uci -q delete dhcp.lan.ignore; }
 wip(){ ifstatus "${1:-wwan}" 2>/dev/null|jsonfilter -e '@["ipv4-address"][0].address' 2>/dev/null; }
 # v1.1: detached from the web request: the browser often loses the router while WiFi restarts, and the request is killed with it
 relay_wait(){
@@ -159,11 +163,12 @@ relay_run(){
   done
   _lan=$(uci -q get network.lan.ipaddr); _lan=${_lan%%/*}
   [ -n "$_ip" ] && [ "${_ip%.*}" != "${_lan%.*}" ] || return
-  if [ ! -f /lib/netifd/proto/relay.sh ]; then
+  # the relayd package has no netifd proto script: the daemon itself is what must exist
+  if [ ! -x /usr/sbin/relayd ]; then
     # internet is up now: install the missing package; netifd must restart to learn the new protocol
     logger -t passwallpro "installing relayd"
     { opkg update; opkg install relayd luci-proto-relay || { apk update; apk add relayd luci-proto-relay; }; } >/tmp/wp-relay.log 2>&1
-    [ -f /lib/netifd/proto/relay.sh ] || { logger -t passwallpro "relayd could not be installed, see /tmp/wp-relay.log"; return; }
+    [ -x /usr/sbin/relayd ] || { logger -t passwallpro "relayd could not be installed, see /tmp/wp-relay.log"; return; }
     relay_on "$_ip"; /etc/init.d/network restart; return
   fi
   relay_on "$_ip"

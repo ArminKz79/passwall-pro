@@ -1,12 +1,12 @@
 #!/bin/sh
-# Passwall Pro v1.1 installer / uninstaller (OpenWrt 24.10 = opkg, OpenWrt 25.12+ = apk).
+# Passwall Pro v1.2 installer / uninstaller (OpenWrt 24.10 = opkg, OpenWrt 25.12+ = apk).
 # Usage: sh install.sh        -> asks what to do
 #        sh install.sh 1      -> install      |  sh install.sh 2 -> quick update (panel files only)
 #        sh install.sh 3      -> USB extra memory (extroot)
 #        sh install.sh 4      -> remove completely
 REPO="https://raw.githubusercontent.com/ArminKz79/passwall-pro/main"
 IRD=/usr/share/passwallpro
-VER=1.1
+VER=1.2
 VF=/etc/passwallpro-version
 clr(){ [ -t 1 ] && { clear 2>/dev/null || printf '\033[2J\033[H'; }; }
 is_inst(){ [ -f /www/passwallpro/index.html ] && [ -f /www/cgi-bin/passwallpro-api ]; }
@@ -182,7 +182,7 @@ dl_panel
 prog 50 "[2/3] Replacing panel files"
 put_panel
 fix_delay
-[ -f /lib/netifd/proto/relay.sh ] || { echo "Installing the relay bridge package..."; { pm_add relayd && pm_add luci-proto-relay; } >/dev/null 2>&1 || { [ $PM = opkg ] && opkg update >/dev/null 2>&1 && pm_add relayd luci-proto-relay >/dev/null 2>&1; } || warn "relayd not installed; the panel retries after connecting to WiFi"; }
+[ -x /usr/sbin/relayd ] || { echo "Installing the relay bridge package..."; { pm_add relayd && pm_add luci-proto-relay; } >/dev/null 2>&1 || { [ $PM = opkg ] && opkg update >/dev/null 2>&1 && pm_add relayd luci-proto-relay >/dev/null 2>&1; } || warn "relayd not installed; the panel retries after connecting to WiFi"; }
 prog 70 "[2/3] Iran direct lists (Passwall)"
 iran_apply
 # v1.60+: default DNS is TCP (UDP DNS through the tunnel gives empty/poisoned answers for some sites); migrate once from older versions
@@ -500,6 +500,12 @@ echo "Passwall is OFF now. Add your link in the panel (Filter -> Import), choose
 echo "If you are ever locked out by the kill switch, run over SSH: /usr/bin/wp-ks off   (turns the kill switch off; turn it on again from the panel)"
 echo "=============================================="
 [ -n "$NEWIP" ] && echo " Router address changed: ${OLDIP%%/*} -> $NEWIP"
+# online: ask for the new password here (it is both the router password and the panel password)
+if [ -z "$WPOFF" ] && ( : </dev/tty ) 2>/dev/null; then
+  echo; echo "Set a password (used for the Router AND for Passwall Pro). Type it twice; nothing is shown while typing."
+  _ok=; for _i in 1 2 3; do passwd root </dev/tty && { _ok=1; break; }; done
+  [ -n "$_ok" ] || warn "password NOT changed. Set it later with: passwd"
+fi
 if [ -n "$WPOFF" ] && [ -f /etc/wp-onereboot ]; then echo " Applying settings, no second restart. Wait 1 minute, then open: http://$IP/passwallpro/"; else echo " The router restarts in 10 seconds. Wait 2 minutes, then open: http://$IP/passwallpro/"; fi
 echo "=============================================="
 # remove the wan / wan6 interfaces if they exist (at the very end: the online install needs internet until now; applied by the reboot)
@@ -507,12 +513,14 @@ for i in wan wan6; do uci -q get network.$i >/dev/null && uci -q delete network.
 uci commit network
 # always: flush to disk, free the RAM cache, then reboot
 sync; echo 3 > /proc/sys/vm/drop_caches 2>/dev/null
-if [ -n "$WPOFF" ] && [ -f /etc/wp-onereboot ]; then
+# the restart / apply step. Offline: the computer script runs it after it has asked for the password
+if [ -f /etc/wp-onereboot ]; then
   rm -f /etc/wp-onereboot
-  ( sleep 5; /etc/init.d/network restart; for s in firewall dnsmasq uhttpd cron passwall; do /etc/init.d/$s restart; done; wifi reload ) >/dev/null 2>&1 </dev/null &
+  APPLY='( sleep 5; /etc/init.d/network restart; for s in firewall dnsmasq uhttpd cron passwall; do /etc/init.d/$s restart; done; wifi reload ) >/dev/null 2>&1 </dev/null &'
 else
-  ( sleep 10; reboot ) >/dev/null 2>&1 </dev/null &
+  APPLY='( sleep 10; reboot ) >/dev/null 2>&1 </dev/null &'
 fi
+if [ -n "$WPOFF" ]; then echo "$APPLY" >/tmp/wp-apply.sh; else eval "$APPLY"; fi
 }
 
 do_uninstall() {
