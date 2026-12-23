@@ -17,7 +17,7 @@ die(){ report "$*"; echo; echo "ERROR: $*"; echo "Installation stopped."; exit 1
 warn(){ echo "WARNING: $*"; }
 # progress: prog <percent> <text>  ->  [######----------------]  30%  text
 prog(){ _n=$(( $1 / 5 )); _b=; _i=0; while [ $_i -lt 20 ]; do if [ $_i -lt $_n ]; then _b="$_b#"; else _b="$_b-"; fi; _i=$((_i+1)); done
-  echo; echo "[$_b] $1%  $2"; }
+  echo; echo; echo "----------------------------------------------"; echo "[$_b] $1%  $2"; echo "----------------------------------------------"; echo; }
 free_kb(){ df -k "$1" 2>/dev/null | awk 'END{print $4+0}'; }
 mem_kb(){ awk '/^MemAvailable/{a=$2}/^MemFree/{f=$2}/^Buffers/{b=$2}/^Cached/{c=$2}END{print (a?a:f+b+c)+0}' /proc/meminfo; }
 mkdir -p /tmp/wp
@@ -493,12 +493,14 @@ if [ "$FIRST_INSTALL" = 1 ]; then
 fi
 prog 100 "Done"
 echo "================ Done ================"
+echo
 echo "Panel : http://$IP/passwallpro/  (login: root + router password)"
 [ "$FIRST_INSTALL" = 1 ] && echo "WiFi  : Passwall-Pro  /  Admin1234  (default, change it in the panel)"
 echo "Storage free: $(free_kb /overlay) KB | RAM available: $(mem_kb) KB"
-echo "Passwall is OFF now. Add your link in the panel (Filter -> Import), choose a node, then turn it on."
+echo; echo "Passwall is OFF now. Add your link in the panel (Filter -> Import), choose a node, then turn it on."
 echo "If you are ever locked out by the kill switch, run over SSH: /usr/bin/wp-ks off   (turns the kill switch off; turn it on again from the panel)"
 echo "=============================================="
+echo
 [ -n "$NEWIP" ] && echo " Router address changed: ${OLDIP%%/*} -> $NEWIP"
 # online: ask for the new password here (it is both the router password and the panel password)
 if [ -z "$WPOFF" ] && ( : </dev/tty ) 2>/dev/null; then
@@ -508,6 +510,7 @@ if [ -z "$WPOFF" ] && ( : </dev/tty ) 2>/dev/null; then
 fi
 if [ -n "$WPOFF" ] && [ -f /etc/wp-onereboot ]; then echo " Applying settings, no second restart. Wait 1 minute, then open: http://$IP/passwallpro/"; else echo " The router restarts in 10 seconds. Wait 2 minutes, then open: http://$IP/passwallpro/"; fi
 echo "=============================================="
+echo
 # remove the wan / wan6 interfaces if they exist (at the very end: the online install needs internet until now; applied by the reboot)
 for i in wan wan6; do uci -q get network.$i >/dev/null && uci -q delete network.$i && echo "Interface removed: $i"; done
 uci commit network
@@ -526,14 +529,14 @@ if [ -n "$WPOFF" ]; then echo "$APPLY" >/tmp/wp-apply.sh; else eval "$APPLY"; fi
 do_uninstall() {
 echo "[1/4] Stopping collector and web panel"
 [ -x /usr/sbin/wp-ramxray ] && { sed -i '/wp-ramxray/d' /etc/crontabs/root; /etc/init.d/wp-ramxray disable 2>/dev/null; rm -rf /usr/sbin/wp-ramxray /etc/init.d/wp-ramxray /tmp/wp-xray; rm -f /usr/bin/xray; }
-/usr/bin/wp-ks unpatch 2>/dev/null; /usr/bin/wp-ks disarm force 2>/dev/null; nft delete table inet wpks6 >/dev/null 2>&1; rm -f /etc/hotplug.d/iface/01-passwallpro-ks; /usr/bin/wp-ks unblk 2>/dev/null; /etc/init.d/wp-ks disable 2>/dev/null; /etc/init.d/wp-ks-late disable 2>/dev/null; rm -f /etc/init.d/wp-ks /etc/init.d/wp-ks-late /usr/bin/wp-ks
+/usr/bin/wp-ks unpatch 2>/dev/null; /usr/bin/wp-ks disarm force 2>/dev/null; nft delete table inet wpks6 >/dev/null 2>&1; rm -f /etc/hotplug.d/iface/01-passwallpro-ks; rm -f /etc/hotplug.d/iface/90-passwallpro-relay; /usr/bin/wp-ks unblk 2>/dev/null; /etc/init.d/wp-ks disable 2>/dev/null; /etc/init.d/wp-ks-late disable 2>/dev/null; rm -f /etc/init.d/wp-ks /etc/init.d/wp-ks-late /usr/bin/wp-ks
 /usr/bin/wp-qos clear 2>/dev/null; sed -i '/wp-collect/d;/wp-mem/d;/wp-qos/d;/drop_caches/d' /etc/crontabs/root 2>/dev/null; /etc/init.d/cron restart >/dev/null 2>&1
 uci -q delete uhttpd.wrt; uci commit uhttpd; /etc/init.d/uhttpd restart >/dev/null 2>&1
 echo "[2/4] Removing settings created by the panel (guest WiFi, blocks, kill switch, subscriptions)"
 for s in $(uci -q show firewall | sed -n 's/^firewall\.\(wb_[0-9a-f]*\|wp_ks\|wpg_[a-z]*\|wp_wan[a-z]*\)=.*/\1/p'); do uci -q delete firewall.$s; done
 for s in $(uci -q show passwall | sed -n "s/^passwall\.\(wd_[0-9a-f]*\|wp_guest\)=acl_rule$/\1/p; s/^passwall\.\([^.=]*\)\.remark='\(WRTPanel\|Passwall Pro\).*/\1/p"); do uci -q delete passwall.$s; done
 HAD_GUEST=$(uci -q get wireless.wp_guest)$(uci -q get wireless.wp_sta)
-uci -q delete wireless.wp_guest; uci -q delete wireless.wp_sta; uci -q delete network.wwan; uci -q delete network.wpguest; uci -q delete dhcp.wpguest
+uci -q delete wireless.wp_guest; uci -q delete wireless.wp_sta; uci -q delete network.wwan; uci -q delete network.Bridge; uci -q delete dhcp.lan.ignore; uci -q delete network.wpguest; uci -q delete dhcp.wpguest
 uci commit firewall; uci commit passwall; uci commit wireless; uci commit network; uci commit dhcp
 echo "[3/4] Removing files"
 rm -f /usr/share/luci/menu.d/luci-app-passwallpro.json; rm -rf /www/luci-static/resources/view/passwallpro; rm -f /tmp/luci-indexcache*; rm -rf /tmp/luci-modulecache

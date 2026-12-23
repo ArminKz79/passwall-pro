@@ -125,11 +125,13 @@ IP=$(ip route 2>/dev/null | awk '/^default/{{print $3; exit}}')
 [ -n "$IP" ] || IP=192.168.1.1
 while :; do
   echo "Router: $IP  (enter the router password if asked)"
+  echo
   {ssh} {q(CHECK)}; R=$?
   [ $R = 255 ] || break
   printf "Could not connect. Type router IP (empty = quit): "; read IP; [ -n "$IP" ] || exit 1
 done
 if [ $R = 10 ]; then
+  echo
   echo "Router memory is too small. A USB flash drive can be used as extra memory."
   echo "Y = use a USB drive (EVERYTHING on it will be ERASED, keep only one plugged in)"
   echo "N = do not use USB. Nothing will be installed, because router memory is not enough."
@@ -139,7 +141,7 @@ if [ $R = 10 ]; then
 fi
 if [ $R = 10 ]; then
   {ssh} {q(EXTROOT)} < bundle.tar.gz || end "USB setup FAILED (see messages above)"
-  echo "Router is restarting, please wait..."; sleep 60
+  echo; echo "Router is restarting, please wait..."; echo; sleep 60
   OLD=$IP; n=0
   while :; do
     IP=192.168.2.1; {ssh} true 2>/dev/null && break
@@ -150,10 +152,12 @@ if [ $R = 10 ]; then
 elif [ $R != 0 ]; then end "FAILED"; fi
 {ssh} {q(INSTALL)} < bundle.tar.gz || end "FAILED (see messages above)"
 {ssh.replace("ssh ", "ssh -t ", 1)} {q(FINISH)} || end "Installed, but the last step failed. Restart the router."
+echo
 echo "=============================================="
 echo " Router address is now: 192.168.2.1"
 echo " Wait 2 minutes, then open: http://192.168.2.1/passwallpro/"
 echo "=============================================="
+echo
 end SUCCESS
 """
 
@@ -166,6 +170,7 @@ for /f "tokens=3" %%a in ('route print -4 0.0.0.0 ^| findstr /r /c:"^ *0\\.0\\.0
 if not defined IP set IP=192.168.1.1
 :check
 echo Router: %IP%  (enter the router password if asked)
+echo.
 {ssh} "{CHECK}"
 if %errorlevel%==255 goto ask
 if %errorlevel%==10 goto usb
@@ -177,6 +182,7 @@ set /p IP=Could not connect. Type router IP (empty = quit):
 if defined IP goto check
 exit /b
 :usb
+echo.
 echo Router memory is too small. A USB flash drive can be used as extra memory.
 echo Y = use a USB drive (EVERYTHING on it will be ERASED, keep only one plugged in)
 echo N = do not use USB. Nothing will be installed, because router memory is not enough.
@@ -187,7 +193,9 @@ if /i "%A%"=="N" goto install
 if /i not "%A%"=="Y" goto askusb
 {ssh} "{EXTROOT}" < bundle.tar.gz
 if errorlevel 1 goto fail
+echo.
 echo Router is restarting, please wait...
+echo.
 timeout /t 60 /nobreak >nul
 set N=0
 set OLD=%IP%
@@ -211,14 +219,17 @@ if errorlevel 1 goto fail
 if errorlevel 1 goto fail
 {ssh.replace("ssh ", "ssh -t ", 1)} "{FINISH}"
 if errorlevel 1 goto fail
+echo.
 echo ==============================================
 echo  Router address is now: 192.168.2.1
 echo  Wait 2 minutes, then open: http://192.168.2.1/passwallpro/
 echo ==============================================
+echo.
 echo SUCCESS
 pause
 exit /b
 :fail
+echo.
 echo FAILED or cancelled - see messages above
 pause
 """

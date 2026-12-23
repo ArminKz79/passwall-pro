@@ -15,7 +15,7 @@ STAGING="/tmp/extroot_stage"
 PACKAGES="block-mount kmod-fs-ext4 e2fsprogs parted \
 kmod-usb-storage kmod-usb-storage-uas usbutils"
 
-info() { printf '[*] %s\n' "$*"; }
+info() { printf '\n[*] %s\n\n' "$*"; }
 die()  { printf '[!] %s\n' "$*" >&2; exit 1; }
 
 cleanup() {
