@@ -134,14 +134,26 @@ hx(){ if command -v od >/dev/null 2>&1; then od -An -tx1|tr -d ' \n'; else LC_AL
 wsta(){ if [ "$(uci -q get wireless.wp_sta.mode)" = sta ]; then echo wp_sta; return; fi; for x in $(uci -q show wireless|sed -n 's/^wireless\.\([^.=]*\)=wifi-iface$/\1/p'); do [ "$(uci -q get wireless.$x.mode)" = sta ] && { echo $x; return; }; done; }
 # Relay bridge between lan and wwan: devices get their address from the modem, so the router's own DHCP is off meanwhile
 relay_on(){
-  [ -f /lib/netifd/proto/relay.sh ] || return
-  uci set network.stabridge=interface; uci set network.stabridge.proto=relay; uci set network.stabridge.ipaddr="$1"
-  uci -q delete network.stabridge.network; uci add_list network.stabridge.network=lan; uci add_list network.stabridge.network=wwan
+  [ -f /lib/netifd/proto/relay.sh ] || { logger -t passwallpro "relay bridge skipped: relayd is not installed"; return; }
+  uci -q delete network.stabridge
+  uci set network.Bridge=interface; uci set network.Bridge.proto=relay; uci set network.Bridge.ipaddr="$1"
+  uci -q delete network.Bridge.network; uci add_list network.Bridge.network=lan; uci add_list network.Bridge.network=wwan
   uci set dhcp.lan.ignore=1; uci commit network; uci commit dhcp
   /etc/init.d/relayd enable; /etc/init.d/network reload; /etc/init.d/dnsmasq restart; /etc/init.d/firewall reload
 }
-relay_off(){ uci -q get network.stabridge >/dev/null || return 0; uci delete network.stabridge; uci -q delete dhcp.lan.ignore; }
+relay_off(){ _f=; for _n in Bridge stabridge; do uci -q get network.$_n >/dev/null && { uci delete network.$_n; _f=1; }; done; [ -z "$_f" ] || uci -q delete dhcp.lan.ignore; }
 wip(){ ifstatus "${1:-wwan}" 2>/dev/null|jsonfilter -e '@["ipv4-address"][0].address' 2>/dev/null; }
+# v1.1: detached from the web request: the browser often loses the router while WiFi restarts, and the request is killed with it
+relay_wait(){
+  sleep 8; _i=0
+  while [ $_i -lt 60 ]; do
+    [ "$(uci -q get wireless.wp_sta.disabled)" = 1 ] && return
+    _ip=$(wip wwan); [ -n "$_ip" ] && break
+    _i=$((_i+1)); sleep 2
+  done
+  _lan=$(uci -q get network.lan.ipaddr); _lan=${_lan%%/*}
+  [ -n "$_ip" ] && [ "${_ip%.*}" != "${_lan%.*}" ] && relay_on "$_ip"
+}
 # v1.39: MACs of the devices really connected right now: WiFi clients of the router's own access point(s) (never the "Client" interface that talks to the modem / upstream router),
 # plus cable devices when the bridge tool can tell which port a MAC was learned on. Leases, old ARP entries and upstream hosts are NOT devices.
 livemacs(){
@@ -722,6 +734,7 @@ wconnect)
   uci set wireless.wp_sta.ssid="$s"; uci set wireless.wp_sta.encryption=$enc; uci set wireless.wp_sta.disabled=0
   [ $enc = none ] && uci -q delete wireless.wp_sta.key || uci set wireless.wp_sta.key="$k"
   uci commit network; uci commit firewall; uci commit wireless; uci commit dhcp; /etc/init.d/dnsmasq restart >/dev/null 2>&1
+  ( relay_wait >/dev/null 2>&1 </dev/null & )
   /etc/init.d/network reload >/dev/null 2>&1; wifi reload >/dev/null 2>&1; /etc/init.d/firewall reload >/dev/null 2>&1
   # wait up to 30 s: first for the WiFi association, then for an IP address
   i=0; as=0; ip=
@@ -731,7 +744,7 @@ wconnect)
   lan=$(uci -q get network.lan.ipaddr); lan=${lan%%/*}
   if [ -n "$ip" ] && [ "${ip%.*}" = "${lan%.*}" ]; then   # modem uses the router's own subnet: a relay cannot work
     uci set wireless.wp_sta.disabled=1; uci commit wireless; bgs 'wifi reload'; echo '{"err":"dhcp"}'
-  elif [ -n "$ip" ]; then ok; ( sleep 3; relay_on "$ip" ) >/dev/null 2>&1 </dev/null &
+  elif [ -n "$ip" ]; then ok
   else uci set wireless.wp_sta.disabled=1; uci commit wireless; bgs 'wifi reload'; [ $as = 1 ] && echo '{"err":"dhcp"}' || echo '{"err":"fail"}'; fi;;
 wdisc)
   relay_off; uci commit network; uci commit dhcp; ( sleep 3; /etc/init.d/network reload; /etc/init.d/dnsmasq restart ) >/dev/null 2>&1 </dev/null &

@@ -5,7 +5,7 @@ import sys, re, io, gzip, json, hashlib, tarfile, zipfile, urllib.request, pathl
 REL, TARGET, ARCH, KERNEL = "24.10.8", "ath79/generic", "mips_24kc", "6.6.144"
 OW = f"https://downloads.openwrt.org/releases/{REL}"
 PW = f"https://master.dl.sourceforge.net/project/openwrt-passwall-build/releases/packages-24.10/{ARCH}"
-WANT = "dnsmasq-full dnsmasq luci-app-passwall xray-core kmod-nft-socket kmod-nft-tproxy iw luci-proto-relay miniupnpd-nftables tcpdump block-mount kmod-fs-ext4 e2fsprogs parted kmod-usb-storage kmod-usb-storage-uas usbutils".split()
+WANT = "dnsmasq-full dnsmasq luci-app-passwall xray-core kmod-nft-socket kmod-nft-tproxy iw relayd luci-proto-relay miniupnpd-nftables tcpdump block-mount kmod-fs-ext4 e2fsprogs parted kmod-usb-storage kmod-usb-storage-uas usbutils".split()
 
 def get(url):
     for i in range(3):
@@ -91,9 +91,9 @@ def patch_extroot(sh):
 
 SPACE = "$(df -k /overlay | awk 'END{print $4}')"
 MODEL = "grep -q 24.10.8 /etc/openwrt_release && grep -qi ar300m /tmp/sysinfo/model || { echo WRONG ROUTER OR VERSION; exit 1; }; "
-CHECK = MODEL + "[ -x /usr/bin/xray ] && exit 0; [ " + SPACE + " -ge 50000 ] && exit 0; exit 10"
+CHECK = MODEL + "[ -x /usr/bin/xray ] && exit 0; [ " + SPACE + " -ge 60000 ] && exit 0; exit 10"
 UP = "rm -rf $D; mkdir $D && tar xzf - -C $D || exit 1; "
-INSTALL = MODEL + "D=/tmp/wpoff; [ " + SPACE + " -ge 50000 ] && D=/root/wpoff; " + UP + "WPOFF=$D sh $D/install.sh 1; r=$?; for f in /etc/opkg/*.wpoff; do [ -f $f ] && mv $f /etc/opkg/$(basename $f .wpoff); done; rm -rf $D /var/opkg-lists/local; exit $r"
+INSTALL = MODEL + "D=/tmp/wpoff; [ " + SPACE + " -ge 90000 ] && D=/root/wpoff; " + UP + "WPOFF=$D sh $D/install.sh 1; r=$?; for f in /etc/opkg/*.wpoff; do [ -f $f ] && mv $f /etc/opkg/$(basename $f .wpoff); done; rm -rf $D /var/opkg-lists/local; exit $r"
 EXTROOT = MODEL + "D=/tmp/wpoff; " + UP + "sh $D/extroot.sh || exit 1; (sleep 3; reboot) >/dev/null 2>&1 &"
 
 def unix():
@@ -113,9 +113,13 @@ while :; do
 done
 if [ $R = 10 ]; then
   echo "Router memory is too small. A USB flash drive can be used as extra memory."
-  echo "WARNING: EVERYTHING on the USB drive will be ERASED. Keep only one drive plugged in."
-  printf "Plug it in, then type YES to continue: "; read A
-  [ "$A" = YES ] || end "Cancelled."
+  echo "Y = use a USB drive (EVERYTHING on it will be ERASED, keep only one plugged in)"
+  echo "N = do not use USB. Nothing will be installed, because router memory is not enough."
+  while :; do printf "Use USB? [Y/N]: "; read A || A=n
+    case "$A" in y|Y) break;; n|N) R=0; break;; esac
+  done
+fi
+if [ $R = 10 ]; then
   {ssh} {q(EXTROOT)} < bundle.tar.gz || end "USB setup FAILED (see messages above)"
   echo "Router is restarting, please wait..."; sleep 60
   n=0; until {ssh} true 2>/dev/null; do n=$((n+1)); echo "  Still starting, please wait..."; [ $n -lt 20 ] || end "Router did not come back. Run this again."; sleep 10; done
@@ -150,10 +154,13 @@ if defined IP goto check
 exit /b
 :usb
 echo Router memory is too small. A USB flash drive can be used as extra memory.
-echo WARNING: EVERYTHING on the USB drive will be ERASED. Keep only one drive plugged in.
+echo Y = use a USB drive (EVERYTHING on it will be ERASED, keep only one plugged in)
+echo N = do not use USB. Nothing will be installed, because router memory is not enough.
+:askusb
 set A=
-set /p A=Plug it in, then type YES to continue: 
-if not "%A%"=="YES" goto fail
+set /p A=Use USB? [Y/N]: 
+if /i "%A%"=="N" goto install
+if /i not "%A%"=="Y" goto askusb
 {ssh} "{EXTROOT}" < bundle.tar.gz
 if errorlevel 1 goto fail
 echo Router is restarting, please wait...

@@ -1,16 +1,19 @@
 #!/bin/sh
-# Passwall Pro v1.0 installer / uninstaller (OpenWrt 24.10 = opkg, OpenWrt 25.12+ = apk).
+# Passwall Pro v1.1 installer / uninstaller (OpenWrt 24.10 = opkg, OpenWrt 25.12+ = apk).
 # Usage: sh install.sh        -> asks what to do
 #        sh install.sh 1      -> install      |  sh install.sh 2 -> quick update (panel files only)
-#        sh install.sh 3      -> remove completely
+#        sh install.sh 3      -> USB extra memory (extroot)
+#        sh install.sh 4      -> remove completely
 REPO="https://raw.githubusercontent.com/ArminKz79/passwall-pro/main"
 IRD=/usr/share/passwallpro
-VER=1.0
+VER=1.1
 VF=/etc/passwallpro-version
 clr(){ [ -t 1 ] && { clear 2>/dev/null || printf '\033[2J\033[H'; }; }
 is_inst(){ [ -f /www/passwallpro/index.html ] && [ -f /www/cgi-bin/passwallpro-api ]; }
 
-die(){ echo; echo "ERROR: $*"; echo "Installation stopped."; exit 1; }
+# v1.1: on any failure, save a report the user can send back
+report(){ { echo "error: $*"; cat /tmp/sysinfo/model; grep -E "RELEASE|ARCH|TARGET" /etc/openwrt_release; uname -r; df -k /overlay /tmp; free; logread | tail -30; } >/root/wp-report.txt 2>&1; echo "Error report saved: /root/wp-report.txt  (show it with: cat /root/wp-report.txt)"; }
+die(){ report "$*"; echo; echo "ERROR: $*"; echo "Installation stopped."; exit 1; }
 warn(){ echo "WARNING: $*"; }
 # progress: prog <percent> <text>  ->  [######----------------]  30%  text
 prog(){ _n=$(( $1 / 5 )); _b=; _i=0; while [ $_i -lt 20 ]; do if [ $_i -lt $_n ]; then _b="$_b#"; else _b="$_b-"; fi; _i=$((_i+1)); done
@@ -199,6 +202,23 @@ echo "Updated: $OLD -> v$VER"
 echo "Panel : http://$IP/passwallpro/  (refresh the page with Ctrl+F5)"
 }
 
+# v1.1: separate menu option: prepare a USB drive as extra memory (extroot)
+do_extroot() {
+[ "$(id -u)" = 0 ] || die "run as root"
+[ $PM = opkg ] || die "automatic USB setup supports OpenWrt 24.10 only. Set up extroot manually."
+grep -q '^/dev/sd[a-z0-9]* /overlay ' /proc/mounts && { echo "USB memory is already active. Run the installer and choose 1."; return 0; }
+echo "EVERYTHING on the USB drive will be ERASED. Keep only one drive plugged in."
+printf "Continue? [Y/N]: "
+{ read A </dev/tty; } 2>/dev/null || read A || A=n
+case "$A" in y|Y) ;; *) echo "Cancelled."; return 0;; esac
+gh_repo
+fetch $REPO/usb-extroot.sh /tmp/wp/extroot.sh 1000 'extroot' || die "could not download usb-extroot.sh"
+echo "The router will restart at the end. After 2 minutes run the installer again and choose 1."
+# installed BEFORE the overlay is copied to USB, so the single reboot at the end activates both
+{ opkg update && opkg install relayd luci-proto-relay && /etc/init.d/relayd enable; } || warn "relayd was not installed now; option 1 will try again"
+sh /tmp/wp/extroot.sh || die "USB setup failed (see messages above)."
+}
+
 do_install() {
 prog 0 "[0/6] Checks"
 [ "$(id -u)" = 0 ] || die "run as root"
@@ -209,6 +229,21 @@ command -v nft >/dev/null 2>&1 || warn "nft not found: the kill switch will not 
 RELEASE=${DISTRIB_RELEASE%.*}; ARCH=$DISTRIB_ARCH
 echo "OpenWrt $DISTRIB_RELEASE / $ARCH / package manager: $PM   storage free: $(free_kb /overlay) KB   RAM available: $(mem_kb) KB"
 [ "$(free_kb /overlay)" -ge 3000 ] || die "less than 3 MB free flash. Free some space first (df -h /overlay)."
+# v1.1: a new install (packages + Passwall + Xray + panel) is refused up front when memory is too small
+MIN_KB=60000
+RAMX=
+if [ ! -x /usr/bin/xray ] && [ "$(free_kb /overlay)" -lt $MIN_KB ]; then
+  _no="not enough memory to install: need $((MIN_KB/1000)) MB free, only $(($(free_kb /overlay)/1000)) MB available. Nothing was installed. Set up a USB drive first (online installer: option 3)."
+  # RAM mode (online, OpenWrt 24.10 only): Xray lives in RAM, the other packages still need flash
+  { [ -z "$WPOFF" ] && [ $PM = opkg ] && [ "$(free_kb /overlay)" -ge 8000 ] && [ "$(mem_kb)" -ge 60000 ]; } || die "$_no"
+  echo; echo "Not enough memory. RAM mode can be used instead of a USB drive:"
+  echo "Xray is kept in RAM, is DOWNLOADED AGAIN after every reboot (needs direct internet), and the router may freeze if RAM runs out."
+  while :; do
+    printf "Use RAM mode? [Y/N]: "
+    { read _a </dev/tty; } 2>/dev/null || read _a || _a=n
+    case "$_a" in y|Y) RAMX=1; break;; n|N) die "$_no";; esac
+  done
+fi
 dl_panel
 
 prog 8 "[1/6] Passwall feeds"
@@ -269,11 +304,11 @@ rm -f /tmp/wp.adb
 fi
 [ $FEEDOK = 1 ] || die "Passwall feeds could not be loaded with a valid signature (check internet, DNS and the date: $(date)). If the clock is wrong, run: ntpd -q -p pool.ntp.org"
 # check space NOW (before touching dnsmasq or installing anything): Xray + LuCI app + dnsmasq-full + spare
-if [ ! -x /usr/bin/xray ]; then
+if [ ! -x /usr/bin/xray ] && [ -z "$RAMX" ]; then
   NEED=$(pkg_kb xray-core); [ -n "$NEED" ] || NEED=40000
   FREE=$(free_kb /overlay)
   echo "Space check: xray-core ~$NEED KB + ~7000 KB for the other packages; storage free: $FREE KB"
-  [ "$FREE" -ge $((NEED + 7000)) ] || die "not enough storage (need about $(((NEED+7000)/1024)) MB, free: $((FREE/1024)) MB). Nothing was installed. Mount your USB/SD extroot first, then run the installer again."
+  [ "$FREE" -ge $((NEED + 7000)) ] || die "not enough storage (need about $(((NEED+7000)/1024)) MB, free: $((FREE/1024)) MB). Nothing was installed. Run the installer again, choose 3 (USB memory), then 1."
 fi
 
 prog 22 "[2/6] dnsmasq-full"
@@ -297,6 +332,7 @@ for p in luci-app-passwall kmod-nft-socket kmod-nft-tproxy iw; do
   pm_add $p || die "package $p could not be installed (probably no space left or no internet)."
 done
 [ -f /etc/init.d/passwall ] || die "Passwall install failed."
+pm_add relayd >/dev/null 2>&1 || warn "relayd could not be installed: the relay bridge will not be created"
 pm_add luci-proto-relay >/dev/null 2>&1 || true   # optional; iptables packages are NOT installed (nftables mode, saves RAM and space)
 # v1.83: miniupnpd (automatic port opening for consoles/games, Game tab). Optional and OFF: the package is tiny (~100 KB on storage) and does nothing and uses no RAM/CPU
 # until it is switched on from the panel. It is only installed when there is plenty of free storage, and a failure never stops the install.
@@ -333,13 +369,43 @@ if [ -f /etc/config/firewall ] && command -v uci >/dev/null 2>&1; then
   uci commit firewall && echo "Firewall: accept all, lan zone only (backup: /root/firewall.before-passwallpro)."
 fi
 prog 60 "[3/6] Xray core (largest package, please wait)"
-# Xray: installed on the normal storage only (your USB extroot counts). Never in RAM.
+if [ -n "$RAMX" ]; then
+  cat >/usr/sbin/wp-ramxray <<'EOT'
+#!/bin/sh
+# download xray-core into RAM (/tmp); the signed package list is verified by opkg
+D=/tmp/wp-xray
+[ -x $D/xray ] && exit 0
+mkdir -p $D
+mkdir $D/lock 2>/dev/null || exit 1   # another download is running
+trap 'cd /tmp; rm -rf $D/x $D/lock' EXIT INT TERM
+mkdir -p $D/x && cd $D/x || exit 1
+opkg update >/dev/null 2>&1
+opkg download xray-core >/dev/null 2>&1 && tar -xzOf xray-core_*.ipk ./data.tar.gz | tar -xzf - ./usr/bin/xray && mv usr/bin/xray $D/xray && chmod 755 $D/xray
+r=$?
+[ $r = 0 ] && [ "$1" = cron ] && /etc/init.d/passwall restart >/dev/null 2>&1
+exit $r
+EOT
+  cat >/etc/init.d/wp-ramxray <<'EOT'
+#!/bin/sh /etc/rc.common
+START=99
+boot(){ ( n=0; until /usr/sbin/wp-ramxray; do n=$((n+1)); [ $n -lt 120 ] || exit 1; sleep 15; done; /etc/init.d/passwall restart ) >/dev/null 2>&1 </dev/null & }
+start(){ /usr/sbin/wp-ramxray; }
+EOT
+  chmod 755 /usr/sbin/wp-ramxray /etc/init.d/wp-ramxray; /etc/init.d/wp-ramxray enable
+  # check every 5 minutes: download again if Xray is missing
+  touch /etc/crontabs/root; sed -i '/wp-ramxray/d' /etc/crontabs/root
+  echo '*/5 * * * * /usr/sbin/wp-ramxray cron >/dev/null 2>&1' >>/etc/crontabs/root
+  /etc/init.d/cron enable; /etc/init.d/cron restart
+  /usr/sbin/wp-ramxray || die "Xray could not be downloaded into RAM (check internet and free RAM)."
+  ln -sf /tmp/wp-xray/xray /usr/bin/xray
+fi
+# Xray: installed on the normal storage only (your USB extroot counts), except in RAM mode above.
 if [ -x /usr/bin/xray ]; then echo "Xray already installed."
 else
   NEED=$(pkg_kb xray-core); [ -n "$NEED" ] || NEED=40000
   FREE=$(free_kb /overlay)
   echo "xray-core needs about $NEED KB; storage free: $FREE KB"
-  [ "$FREE" -ge $((NEED + 2500)) ] || die "not enough storage for Xray (needs about $((NEED/1024)) MB + 3 MB spare, free: $((FREE/1024)) MB). Mount your USB extroot first, then run the installer again."
+  [ "$FREE" -ge $((NEED + 2500)) ] || die "not enough storage for Xray (needs about $((NEED/1024)) MB + 3 MB spare, free: $((FREE/1024)) MB). Run the installer again, choose 3 (USB memory), then 1."
   pm_add xray-core
   [ -x /usr/bin/xray ] || { pm_del xray-core >/dev/null 2>&1; die "xray-core install failed (storage full or download error)."; }
 fi
@@ -435,6 +501,9 @@ echo "=============================================="
 [ -n "$NEWIP" ] && echo " Router address changed: ${OLDIP%%/*} -> $NEWIP"
 echo " The router restarts in 10 seconds. Wait 2 minutes, then open: http://$IP/passwallpro/"
 echo "=============================================="
+# remove the wan / wan6 interfaces if they exist (at the very end: the online install needs internet until now; applied by the reboot)
+for i in wan wan6; do uci -q get network.$i >/dev/null && uci -q delete network.$i && echo "Interface removed: $i"; done
+uci commit network
 # always: flush to disk, free the RAM cache, then reboot
 sync; echo 3 > /proc/sys/vm/drop_caches 2>/dev/null
 ( sleep 10; reboot ) >/dev/null 2>&1 </dev/null &
@@ -442,6 +511,7 @@ sync; echo 3 > /proc/sys/vm/drop_caches 2>/dev/null
 
 do_uninstall() {
 echo "[1/4] Stopping collector and web panel"
+[ -x /usr/sbin/wp-ramxray ] && { sed -i '/wp-ramxray/d' /etc/crontabs/root; /etc/init.d/wp-ramxray disable 2>/dev/null; rm -rf /usr/sbin/wp-ramxray /etc/init.d/wp-ramxray /tmp/wp-xray; rm -f /usr/bin/xray; }
 /usr/bin/wp-ks unpatch 2>/dev/null; /usr/bin/wp-ks disarm force 2>/dev/null; nft delete table inet wpks6 >/dev/null 2>&1; rm -f /etc/hotplug.d/iface/01-passwallpro-ks; /usr/bin/wp-ks unblk 2>/dev/null; /etc/init.d/wp-ks disable 2>/dev/null; /etc/init.d/wp-ks-late disable 2>/dev/null; rm -f /etc/init.d/wp-ks /etc/init.d/wp-ks-late /usr/bin/wp-ks
 /usr/bin/wp-qos clear 2>/dev/null; sed -i '/wp-collect/d;/wp-mem/d;/wp-qos/d;/drop_caches/d' /etc/crontabs/root 2>/dev/null; /etc/init.d/cron restart >/dev/null 2>&1
 uci -q delete uhttpd.wrt; uci commit uhttpd; /etc/init.d/uhttpd restart >/dev/null 2>&1
@@ -474,8 +544,9 @@ while :; do
     if is_inst; then echo "  Installed: v$(cat $VF 2>/dev/null || echo '?')"; echo; fi
     echo "1) Install Passwall Pro"
     is_inst && echo "2) Update (quick, keeps your settings)"
-    echo "3) Remove it completely"
-    if is_inst; then printf "Choose 1, 2 or 3: "; else printf "Choose 1 or 3: "; fi
+    echo "3) Use a USB drive as extra memory (extroot)"
+    echo "4) Remove it completely"
+    if is_inst; then printf "Choose 1, 2, 3 or 4: "; else printf "Choose 1, 3 or 4: "; fi
     { read CH </dev/tty; } 2>/dev/null || read CH || exit 1
     ASKED=1
   fi
@@ -483,13 +554,14 @@ while :; do
     1) clr; do_install; break;;
     2) is_inst || { echo "Passwall Pro is not installed yet. Choose 1."; CH=; sleep 2; continue; }
        clr; do_update; break;;
-    3)
+    4)
       if [ -n "$ASKED" ]; then
         printf "Everything will be removed. Type y to confirm: "
         { read A </dev/tty; } 2>/dev/null || read A
         case "$A" in y|Y) ;; *) echo "Cancelled."; exit 0;; esac
       fi
       clr; do_uninstall; break;;
+    3) clr; do_extroot; break;;
     *) echo "Invalid choice."; CH=; sleep 1;;
   esac
 done
