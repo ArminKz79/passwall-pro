@@ -172,7 +172,7 @@ function theme(){const d=document.documentElement.dataset.t=='dark'?'light':'dar
 if(MQ){const f=()=>applyT();MQ.addEventListener?MQ.addEventListener('change',f):MQ.addListener&&MQ.addListener(f)}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)applyT()});
 applyT();
-const PV='1.2';
+const PV='1.1';
 /* v2.15: Gregorian YYYY-MM-DD -> Jalali (Shamsi) YYYY/MM/DD with Persian digits */
 const jal=d=>{const m=/^(\d{4})-(\d{2})-(\d{2})(?: (\d{2}):(\d{2}))?$/.exec(d||'');if(!m)return d||'';let gy=+m[1],gm=+m[2],gd=+m[3];const g=[0,31,59,90,120,151,181,212,243,273,304,334];let gy2=gm>2?gy+1:gy,days=355666+365*gy+Math.floor((gy2+3)/4)-Math.floor((gy2+99)/100)+Math.floor((gy2+399)/400)+gd+g[gm-1],jy=-1595+33*Math.floor(days/12053);days%=12053;jy+=4*Math.floor(days/1461);days%=1461;if(days>365){jy+=Math.floor((days-1)/365);days=(days-1)%365}const jm=days<186?1+Math.floor(days/31):7+Math.floor((days-186)/30),jd=1+(days<186?days%31:(days-186)%30);return fa(jy+'/'+String(jm).padStart(2,'0')+'/'+String(jd).padStart(2,'0'))+(m[4]?' - '+fa(m[4]+':'+m[5]):'')};
 /* v1.83: the "powered on since" time on the System page counts every second */setInterval(()=>{const e=document.getElementById('upt');if(PG=='sys'&&e&&window.UPB&&!document.hidden)e.innerHTML=dur(window.UPB.v+(Date.now()-window.UPB.t)/1000)},1000);
@@ -242,7 +242,12 @@ VN:'bda251d|<path d="M15.0 4.4L16.3 8.5L20.7 8.5L17.2 11.1L18.5 15.3L15.0 12.7L1
 MA:'bc1272d|<path d="M15.0 5.6L16.1 9.1L19.8 9.1L16.8 11.2L17.9 14.6L15.0 12.5L12.1 14.6L13.2 11.2L10.2 9.1L13.9 9.1z" fill=none stroke=#006233 stroke-width=.9 />'};
 const flag=cc=>{cc=(cc||'').toUpperCase();const d=FL[cc];if(!d)return cc?`<svg class=fl viewBox="0 0 30 20"><rect width=30 height=20 fill=#9aa0a6 /><text x=15 y=14.2 font-size=11 font-weight=700 text-anchor=middle fill=#fff font-family=sans-serif>${cc}</text></svg>`:'';let s=d,o='';const i=s.indexOf('|');if(i>=0){o=s.slice(i+1);s=s.slice(0,i)}const t=s[0],c=s.slice(1).split(','),n=c.length;let b='';if(t=='b')b=`<rect width=30 height=20 fill=#${c[0]} />`;else for(let k=0;k<n;k++)b+=t=='h'?`<rect y=${(20*k/n).toFixed(2)} width=30 height=${(20/n+.1).toFixed(2)} fill=#${c[k]} />`:`<rect x=${(30*k/n).toFixed(2)} width=${(30/n+.1).toFixed(2)} height=20 fill=#${c[k]} />`;return `<svg class=fl viewBox="0 0 30 20">${b}${o}</svg>`};
 
-async function vchk(){let r;try{r=await api('ver')}catch(e){return}if(r&&r.v&&r.v!==PV&&location.search!=='?v='+r.v){wpFlag(1);location.replace(location.pathname+'?v='+r.v)}}
+async function vchk(){let r;try{r=await api('ver')}catch(e){return}if(!(r&&r.v&&r.v!==PV))return;
+// new version on the router: refresh the cached page once, keeping the address clean
+try{if(sessionStorage.wpv===r.v)return;sessionStorage.wpv=r.v;await fetch(location.pathname,{cache:'reload'})}catch(e){return}
+wpFlag(1);location.reload()}
+// drop an old ?v=... left in the address
+if(location.search)history.replaceState(null,'',location.pathname+location.hash);
 function start(){$('#login').hidden=true;$('#app').hidden=false;let sp='home';try{sp=sessionStorage.pg||'home'}catch(e){}go(NAV.some(n=>n[0]==sp)?sp:'home');vchk()}
 function go(p){if(p!=PG)DGH='';PG=p;document.documentElement.dataset.pg=p;document.querySelectorAll('.nv').forEach(b=>b.classList.toggle('on',b.dataset.p==p));clearInterval(T);navCancel();const m=NAV.find(n=>n[0]==p);$('#v').innerHTML=`<h1>${m[1]}</h1><div id=pg><div class=card><div class=cb><p class=m style="text-align:center;margin:18px 0">در حال بارگذاری…</p></div></div></div>`;scrollTo(0,0);try{sessionStorage.pg=p}catch(e){}const nv=NAVT;Promise.resolve().then(()=>R[p]()).catch(e=>{if(e===0||nv!=NAVT)return;throw e})}
 // polling only while this tab is visible and only for the open page: keeps router work minimal
@@ -432,7 +437,12 @@ function modemDraw(list){const s=MS||{};let h=mrow(s);
  $('#wm').innerHTML=h;MS.list=list}
 async function modemScan(){$('#wscb').disabled=true;$('#wscb').textContent='در حال اسکن…';const r=await api('wscan');MSEL='';modemDraw(r.list||[])}
 function modemPick(s){MSEL=s;modemDraw(MS.list||[])}
-async function modemConnect(sec){const man=MM&&$('#mn'),ssid=man?$('#mn').value.trim():MSEL,k=$('#mk').value,n=(MS.list||[]).find(x=>x.ssid==MSEL)||{},sc=man?$('#msec').value:(n.sec||'');if(!ssid)return toast('نام شبکه را وارد کنید');if(sc&&k.length<8)return toast('رمز باید حداقل ۸ نویسه باشد');toast('در حال اتصال…');const lst=MS.list||[];const r=await api('wconnect',{ssid,key:sc?k:'',sec:sc});toast(r.err=='dhcp'?'به وای‌فای وصل شد ولی IP نگرفت؛ DHCP مودم را بررسی کنید':r.err?'اتصال ناموفق بود؛ رمز و فاصله از مودم را بررسی کنید':'متصل شد');MSEL='';MM=0;MS=await api('wstatus');modemDraw(lst);modemWatch()}
+async function modemConnect(sec){const man=MM&&$('#mn'),ssid=man?$('#mn').value.trim():MSEL,k=$('#mk').value,n=(MS.list||[]).find(x=>x.ssid==MSEL)||{},sc=man?$('#msec').value:(n.sec||'');if(!ssid)return toast('نام شبکه را وارد کنید');if(sc&&k.length<8)return toast('رمز باید حداقل ۸ نویسه باشد');toast('در حال اتصال…');const lst=MS.list||[];// WiFi restarts while connecting, so the answer may never arrive: watch the status until the router is connected
+let r=null;api1('wconnect',{ssid,key:sc?k:'',sec:sc},null,45000).then(x=>r=x,()=>{});
+let st=null;for(let i=0;i<30;i++){await new Promise(z=>setTimeout(z,3000));if(r&&r.err)break;try{st=await api('wstatus')}catch(e){st=null;continue}if(i>0&&st.st=='connected'&&st.ssid==ssid)break}
+const ok=st&&st.st=='connected'&&st.ssid==ssid&&!(r&&r.err),err=r&&r.err;
+toast(ok?'متصل شد':err=='dhcp'?'به وای‌فای وصل شد ولی IP نگرفت؛ DHCP مودم را بررسی کنید':err?'اتصال ناموفق بود؛ رمز و فاصله از مودم را بررسی کنید':'پاسخی از روتر نیامد؛ صفحه را دوباره باز کنید');
+MSEL='';MM=0;if(st)MS=st;if($('#wm')&&WT=='modem'){modemDraw(lst);modemWatch()}}
 async function modemOff(){await api('wdisc');toast('اتصال قطع شد');const l=MS.list||[];MS=await api('wstatus');modemDraw(l)}
 async function wifiSave(){if(!$('#wo').checked&&!confirm('وای‌فای خاموش می‌شود. ادامه می‌دهید؟'))return;const r=await api('wifiset',{ssid:$('#ws').value,key:$('#wk').value,hide:$('#wh').checked?1:0,on:$('#wo').checked?1:0,sec:$('#wsec').value});toast(r.err=='short'?'رمز باید ۸ تا ۶۳ نویسه باشد':r.err=='nosae'?'این روتر از WPA3 پشتیبانی نمی‌کند (بسته‌ی wpad کامل لازم است)':r.err?'نام شبکه نامعتبر است':'ذخیره شد؛ وای‌فای چند ثانیه قطع می‌شود');if(!r.err)WD=await api('wifi')}
 // ---------- Devices

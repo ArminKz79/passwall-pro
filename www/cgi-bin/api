@@ -136,7 +136,7 @@ wsta(){ if [ "$(uci -q get wireless.wp_sta.mode)" = sta ]; then echo wp_sta; ret
 relay_on(){
   [ -f /lib/netifd/proto/relay.sh ] || { logger -t passwallpro "relay bridge skipped: relayd is not installed"; return; }
   uci -q delete network.stabridge
-  uci set network.Bridge=interface; uci set network.Bridge.proto=relay; uci set network.Bridge.ipaddr="$1"
+  uci set network.Bridge=interface; uci set network.Bridge.proto=relay; uci set network.Bridge.ipaddr="${1%.*}.120"
   uci -q delete network.Bridge.network; uci add_list network.Bridge.network=lan; uci add_list network.Bridge.network=wwan
   uci set dhcp.lan.ignore=1; uci commit network; uci commit dhcp
   /etc/init.d/relayd enable; /etc/init.d/network reload; /etc/init.d/dnsmasq restart; /etc/init.d/firewall reload
@@ -145,6 +145,12 @@ relay_off(){ _f=; for _n in Bridge stabridge; do uci -q get network.$_n >/dev/nu
 wip(){ ifstatus "${1:-wwan}" 2>/dev/null|jsonfilter -e '@["ipv4-address"][0].address' 2>/dev/null; }
 # v1.1: detached from the web request: the browser often loses the router while WiFi restarts, and the request is killed with it
 relay_wait(){
+  # one worker at a time (a lock older than 5 minutes is stale)
+  [ -n "$(find /tmp/wp-relay.lock -maxdepth 0 -mmin +5 2>/dev/null)" ] && rmdir /tmp/wp-relay.lock
+  mkdir /tmp/wp-relay.lock 2>/dev/null || return
+  relay_run; rmdir /tmp/wp-relay.lock 2>/dev/null
+}
+relay_run(){
   sleep 8; _i=0
   while [ $_i -lt 60 ]; do
     [ "$(uci -q get wireless.wp_sta.disabled)" = 1 ] && return
@@ -152,7 +158,15 @@ relay_wait(){
     _i=$((_i+1)); sleep 2
   done
   _lan=$(uci -q get network.lan.ipaddr); _lan=${_lan%%/*}
-  [ -n "$_ip" ] && [ "${_ip%.*}" != "${_lan%.*}" ] && relay_on "$_ip"
+  [ -n "$_ip" ] && [ "${_ip%.*}" != "${_lan%.*}" ] || return
+  if [ ! -f /lib/netifd/proto/relay.sh ]; then
+    # internet is up now: install the missing package; netifd must restart to learn the new protocol
+    logger -t passwallpro "installing relayd"
+    { opkg update; opkg install relayd luci-proto-relay || { apk update; apk add relayd luci-proto-relay; }; } >/tmp/wp-relay.log 2>&1
+    [ -f /lib/netifd/proto/relay.sh ] || { logger -t passwallpro "relayd could not be installed, see /tmp/wp-relay.log"; return; }
+    relay_on "$_ip"; /etc/init.d/network restart; return
+  fi
+  relay_on "$_ip"
 }
 # v1.39: MACs of the devices really connected right now: WiFi clients of the router's own access point(s) (never the "Client" interface that talks to the modem / upstream router),
 # plus cable devices when the bridge tool can tell which port a MAC was learned on. Leases, old ARP entries and upstream hosts are NOT devices.
@@ -715,6 +729,8 @@ wstatus)
   elif [ "$la" = 1 ] && [ -n "$ip" ]; then st=connected
   elif [ "$la" = 1 ]; then st=dhcp
   else st=searching; fi
+  # self-heal: connected but no Bridge yet
+  [ $st = connected ] && ! uci -q get network.Bridge >/dev/null && ( relay_wait >/dev/null 2>&1 </dev/null & )
   printf '{"on":%s,"st":"%s","ssid":"%s","cfg":"%s","q":%d,"ip":"%s","rd":%s}\n' $([ $st = connected ] && echo 1 || echo 0) $st "$(echo "${le:-$cfg}"|esc)" "$(echo "$cfg"|esc)" "${lq:-0}" "$ip" $rd;;
 wconnect)
   s=$(q ssid); k=$(q key); sec=$(q sec); W=$(wmain); R0=$(uci -q get wireless.$W.device)

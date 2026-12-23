@@ -94,7 +94,22 @@ MODEL = "grep -q 24.10.8 /etc/openwrt_release && grep -qi ar300m /tmp/sysinfo/mo
 CHECK = MODEL + "[ -x /usr/bin/xray ] && exit 0; [ " + SPACE + " -ge 60000 ] && exit 0; exit 10"
 UP = "rm -rf $D; mkdir $D && tar xzf - -C $D || exit 1; "
 INSTALL = MODEL + "D=/tmp/wpoff; [ " + SPACE + " -ge 90000 ] && D=/root/wpoff; " + UP + "WPOFF=$D sh $D/install.sh 1; r=$?; for f in /etc/opkg/*.wpoff; do [ -f $f ] && mv $f /etc/opkg/$(basename $f .wpoff); done; rm -rf $D /var/opkg-lists/local; exit $r"
-EXTROOT = MODEL + "D=/tmp/wpoff; " + UP + "sh $D/extroot.sh || exit 1; (sleep 3; reboot) >/dev/null 2>&1 &"
+EXTROOT = MODEL + "D=/tmp/wpoff; " + UP + "sh $D/preip.sh; sh $D/extroot.sh || { sh $D/preip.sh undo; exit 1; }; (sleep 3; reboot) >/dev/null 2>&1 &"
+
+# run before the overlay is copied to USB: the new address is active after that single reboot
+PREIP = r"""#!/bin/sh
+if [ "$1" = undo ]; then
+  [ -f /etc/wp-onereboot ] || exit 0
+  old=$(cat /etc/wp-onereboot); [ -n "$old" ] && uci set network.lan.ipaddr="$old" && uci commit network
+  rm -f /etc/wp-onereboot; exit 0
+fi
+old=$(uci -q get network.lan.ipaddr); old=${old%% *}; new=192.168.2.1
+case "$old" in */*) new=$new/${old#*/};; esac
+if ip -4 -o addr | grep -v ' br-lan ' | grep -q ' 192\.168\.2\.'; then echo "" >/etc/wp-onereboot; exit 0; fi
+if [ "${old%%/*}" = 192.168.2.1 ]; then echo "" >/etc/wp-onereboot; exit 0; fi
+echo "$old" >/etc/wp-onereboot
+uci set network.lan.ipaddr="$new"; uci commit network
+"""
 
 def unix():
     q = lambda c: '"' + c.replace("$", "\\$") + '"'
@@ -122,7 +137,12 @@ fi
 if [ $R = 10 ]; then
   {ssh} {q(EXTROOT)} < bundle.tar.gz || end "USB setup FAILED (see messages above)"
   echo "Router is restarting, please wait..."; sleep 60
-  n=0; until {ssh} true 2>/dev/null; do n=$((n+1)); echo "  Still starting, please wait..."; [ $n -lt 20 ] || end "Router did not come back. Run this again."; sleep 10; done
+  OLD=$IP; n=0
+  while :; do
+    IP=192.168.2.1; {ssh} true 2>/dev/null && break
+    IP=$OLD; {ssh} true 2>/dev/null && break
+    n=$((n+1)); echo "  Still starting, please wait..."; [ $n -lt 20 ] || end "Router did not come back. Run this again."; sleep 10
+  done
   {ssh} {q(CHECK)} || end "USB memory is not active. Run this again or ask for help."
 elif [ $R != 0 ]; then end "FAILED"; fi
 {ssh} {q(INSTALL)} < bundle.tar.gz || end "FAILED (see messages above)"
@@ -166,7 +186,12 @@ if errorlevel 1 goto fail
 echo Router is restarting, please wait...
 timeout /t 60 /nobreak >nul
 set N=0
+set OLD=%IP%
 :wait
+set IP=192.168.2.1
+{ssh} true 2>nul
+if not errorlevel 1 goto back
+set IP=%OLD%
 {ssh} true 2>nul
 if not errorlevel 1 goto back
 echo   Still starting, please wait...
@@ -216,6 +241,7 @@ def main():
             if rel == "install.sh": add(tar, rel, patch(data.decode()).encode())
             elif rel == "usb-extroot.sh": add(tar, "extroot.sh", patch_extroot(data.decode()).encode())
             else: add(tar, "repo/" + rel, data)
+        add(tar, "preip.sh", PREIP.encode())
     out = "PasswallPro-Offline-AR300M16.zip"
     with zipfile.ZipFile(out, "w") as z:
         z.writestr("bundle.tar.gz", buf.getvalue())
