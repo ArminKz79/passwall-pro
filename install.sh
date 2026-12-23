@@ -505,6 +505,9 @@ echo "=============================================="
 # remove the wan / wan6 interfaces if they exist (at the very end: the online install needs internet until now; applied by the reboot)
 for i in wan wan6; do uci -q get network.$i >/dev/null && uci -q delete network.$i && echo "Interface removed: $i"; done
 uci commit network
+# LAN DHCP server off (Ignore interface), applied by the restart below; done last so the installer itself stays reachable
+uci set dhcp.lan.ignore=1; uci commit dhcp
+echo "LAN DHCP is now OFF. To open the panel before connecting to the modem WiFi, give your device a manual IP (e.g. ${IP%.*}.10)."
 # always: flush to disk, free the RAM cache, then reboot
 sync; echo 3 > /proc/sys/vm/drop_caches 2>/dev/null
 if [ -n "$WPOFF" ] && [ -f /etc/wp-onereboot ]; then
