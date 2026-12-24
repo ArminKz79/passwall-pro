@@ -308,8 +308,8 @@ status)
       fi
     fi
   fi
-  set -- $(awk '/^MemTotal/{a=$2}/^MemAvailable/{b=$2}/^MemFree/{f=$2}/^Buffers/{u=$2}/^Cached/{c=$2}END{print a,(b?b:f+u+c),a-f}' /proc/meminfo)
-  mt=$1; ma=$2; mu=$3   # v2.58: mu = MemTotal - MemFree, the same number LuCI shows (cache counts as used), so the home page, the system page and LuCI agree; mema (usable RAM) is still sent for the memory guard
+  set -- $(awk '/^MemTotal/{a=$2}/^MemAvailable/{b=$2}/^MemFree/{f=$2}/^Buffers/{u=$2}/^Cached/{c=$2}END{m=(b?b:f+u+c); print a,m,a-m}' /proc/meminfo)
+  mt=$1; ma=$2; mu=$3   # v1.3: mu = MemTotal - MemAvailable = memory really in use (the page cache is freed on demand, so it is not counted)
   set -- $(ip route|awk '/^default/{print $3,$5;exit}'); gw=$1; w=$2
   t=$(awk -v i="$w:" '$1==i{print $2,$10}' /proc/net/dev); t=${t:-0 0}; upt=$(cut -d' ' -f1 /proc/uptime 2>/dev/null)   # v1.1: own name; 'ts' used to be overwritten by tun_since below (constant -> speed always 0)
   # v2.0: LAN bridge counters too: traffic that is not counted on the WAN interface (flow offloading, direct/Iran traffic) is still seen on br-lan
