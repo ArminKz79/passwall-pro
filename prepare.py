@@ -5,7 +5,7 @@ import sys, re, io, gzip, json, hashlib, tarfile, zipfile, urllib.request, pathl
 REL, TARGET, ARCH, KERNEL = "24.10.8", "ath79/generic", "mips_24kc", "6.6.144"
 OW = f"https://downloads.openwrt.org/releases/{REL}"
 PW = f"https://master.dl.sourceforge.net/project/openwrt-passwall-build/releases/packages-24.10/{ARCH}"
-WANT = "dnsmasq-full dnsmasq luci-app-passwall xray-core kmod-nft-socket kmod-nft-tproxy iw relayd luci-proto-relay miniupnpd-nftables tcpdump block-mount kmod-fs-ext4 e2fsprogs parted kmod-usb-storage kmod-usb-storage-uas usbutils".split()
+WANT = "dnsmasq-full dnsmasq luci-app-passwall xray-core sing-box kmod-nft-socket kmod-nft-tproxy iw relayd luci-proto-relay miniupnpd-nftables tcpdump block-mount kmod-fs-ext4 e2fsprogs parted kmod-usb-storage kmod-usb-storage-uas usbutils".split()
 
 def get(url):
     for i in range(3):

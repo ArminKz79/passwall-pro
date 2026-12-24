@@ -12,7 +12,18 @@
 T=wpks; T6=wpks6; D=/tmp/wp; BLF=/etc/passwallpro-blocked; P=passwallpro.main; G='passwall.@global[0]'; mkdir -p $D
 pend(){ [ -f $D/pwpend ] && [ -n "$(find $D/pwpend -mmin -3 2>/dev/null)" ]; }   # a Passwall restart was requested and has not finished (max 3 min)
 ksreq(){ [ "$(uci -q get $P.ks)" != 0 ] && { [ "$(uci -q get $G.enabled)" = 1 ] || pend; }; }   # the kill switch has to protect right now
-tunup(){ pidof xray >/dev/null 2>&1 && nft list tables 2>/dev/null|grep -qx 'table inet passwall'; }
+# v1.3: "the table exists" is not enough. Passwall creates its table and jump chains first and adds the rules that really catch LAN traffic only at the END of
+#   its start: releasing in between sent devices out with the modem's IP. Required: the default TCP and UDP catch rules (comment "默认") are in place.
+rules(){ nft list chain inet passwall $1 2>/dev/null | grep '默认' | grep -E 'redirect|tproxy|jump PSW_RULE' | grep -qw $2; }
+ready(){ { rules PSW_NAT tcp || rules PSW_MANGLE tcp; } && rules PSW_MANGLE udp; }
+tunup(){ pidof xray >/dev/null 2>&1 && ready; }
+# v1.3: the test goes through Xray's own SOCKS port (remote DNS). A request made directly by the router can succeed over the modem and proves nothing.
+probe(){ command -v curl >/dev/null 2>&1 || return 1
+  s=$(cat /tmp/etc/passwall_tmp/var/GLOBAL_TCP_SOCKS_server /tmp/etc/passwall/var/GLOBAL_TCP_SOCKS_server 2>/dev/null|head -n1)
+  [ -n "$s" ] || s=127.0.0.1:$(uci -q get $G.tcp_node_socks_port || echo 1070)
+  [ "$(curl -s -m 5 -o /dev/null -w '%{http_code}' -x socks5h://$s http://connectivitycheck.gstatic.com/generate_204 2>/dev/null)" = 204 ]; }
+# may the kill switch be opened? (nothing to check when it is not closed)
+safe(){ ksreq || return 0; tunup || return 1; nft list table inet $T >/dev/null 2>&1 || return 0; probe; }
 pwbusy(){
   [ -f $D/pw_next ] && return 0
   pend && return 0
@@ -20,7 +31,7 @@ pwbusy(){
     if [ -n "$lp" ]; then kill -0 "$lp" 2>/dev/null && return 0; else [ -z "$(find $D/pwlock -mmin +1 2>/dev/null)" ] && return 0; fi
   fi
   [ -f $D/subg ] && [ -z "$(find $D/subg -mmin +5 2>/dev/null)" ] && return 0
-  ps w 2>/dev/null | grep -q '[i]nit.d/passwall' && return 0   # Passwall is being started / stopped by anything (LuCI, hotplug, cron)
+  ps w 2>/dev/null | grep -qE '[i]nit.d/passwall|[S]99passwall boot|[p]asswall/app\.sh (start|stop)' && return 0   # Passwall is being started / stopped by anything (LuCI, hotplug, cron)
   return 1; }
 v6guard(){
   if ksreq && [ "$(uci -q get passwall.@global_forwarding[0].ipv6_tproxy)" != 1 ]; then
@@ -53,9 +64,9 @@ NFT
   [ -f $D/ks_on ] && { flushct >/dev/null 2>&1 </dev/null & }   # v2.21: in the background, arming itself is instant
   v6guard; return 0; }
 disarm(){
-  if [ "$1" != force ] && ksreq && { pwbusy || ! tunup; }; then return 1; fi   # v2.20: guarded
+  if [ "$1" != force ] && ksreq && { pwbusy || ! safe; }; then return 1; fi   # v2.20: guarded
   nft delete table inet $T >/dev/null 2>&1; rm -f $D/ks_on; v6guard; return 0; }
-release(){ ksreq && ! tunup && return 1; nft delete table inet $T >/dev/null 2>&1; rm -f $D/ks_on; v6guard; return 0; }
+release(){ safe || return 1; nft delete table inet $T >/dev/null 2>&1; rm -f $D/ks_on; v6guard; return 0; }
 blk(){ nft delete table inet wpblk >/dev/null 2>&1
   [ -s $BLF ] || return 0
   set=$(grep -E '^([0-9a-f]{2}:){5}[0-9a-f]{2}$' $BLF | tr '\n' ',' | sed 's/,$//')
@@ -94,8 +105,9 @@ direct(){ M=$1; V=$2; LV=$D/direct_live; touch $LV
 # v1.5: ANY start / restart / reload / stop of Passwall (SSH "/etc/init.d/passwall restart", LuCI, Passwall's own update, cron) used to bypass the kill switch: it was armed only by
 #   the panel's own wp-pw, the network hotplug and the collector (up to 1 minute later), so the modem's real IP leaked while Passwall was down. Now a one-line hook is put at the top of
 #   /etc/init.d/passwall (patch, idempotent, re-applied every minute because a Passwall update replaces that file); it runs "wp-ks initarm" BEFORE anything is stopped.
-HOOK='[ -x /usr/bin/wp-ks ] && case "$action" in start|restart|reload|stop) /usr/bin/wp-ks initarm >/dev/null 2>&1 </dev/null;; esac # wp-ks-hook'
-patch(){ I=/etc/init.d/passwall; [ -f $I ] || return 0; grep -q 'wp-ks-hook' $I && return 0
+HOOK='[ -x /usr/bin/wp-ks ] && case "$action" in boot|start|restart|reload|stop) /usr/bin/wp-ks initarm >/dev/null 2>&1 </dev/null;; esac # wp-ks-hook'
+patch(){ I=/etc/init.d/passwall; [ -f $I ] || return 0; grep -qxF "$HOOK" $I && return 0
+  sed -i '/wp-ks-hook/d' $I
   { sed -n 1p $I; printf '%s\n' "$HOOK"; sed 1d $I; } >$D/init.wpn 2>/dev/null && sh -n $D/init.wpn 2>/dev/null && cat $D/init.wpn >$I; rm -f $D/init.wpn; return 0; }
 unpatch(){ I=/etc/init.d/passwall; [ -f $I ] && grep -q 'wp-ks-hook' $I && sed -i '/wp-ks-hook/d' $I; return 0; }
 initarm(){ [ "$(uci -q get $P.ks)" != 0 ] && [ "$(uci -q get $G.enabled)" = 1 ] || return 0

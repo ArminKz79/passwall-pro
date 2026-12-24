@@ -1,12 +1,12 @@
 #!/bin/sh
-# Passwall Pro v1.2 installer / uninstaller (OpenWrt 24.10 = opkg, OpenWrt 25.12+ = apk).
+# Passwall Pro v1.3 installer / uninstaller (OpenWrt 24.10 = opkg, OpenWrt 25.12+ = apk).
 # Usage: sh install.sh        -> asks what to do
 #        sh install.sh 1      -> install      |  sh install.sh 2 -> quick update (panel files only)
 #        sh install.sh 3      -> USB extra memory (extroot)
 #        sh install.sh 4      -> remove completely
 REPO="https://raw.githubusercontent.com/ArminKz79/passwall-pro/main"
 IRD=/usr/share/passwallpro
-VER=1.2
+VER=1.3
 VF=/etc/passwallpro-version
 clr(){ [ -t 1 ] && { clear 2>/dev/null || printf '\033[2J\033[H'; }; }
 is_inst(){ [ -f /www/passwallpro/index.html ] && [ -f /www/cgi-bin/passwallpro-api ]; }
@@ -172,6 +172,15 @@ iran_apply() {
   else echo "Iran lists: already up to date in Passwall"; fi
 }
 
+# Passwall ships a sample shunt node (section "myshunt", name 分流总节点) that shows up in the panel's config list: remove it
+drop_shunt() {
+for n in $(uci -q show passwall | sed -n "s/^passwall\.\([^.=]*\)\.remarks='分流总节点'$/\1/p"); do
+  [ "$(uci -q get passwall.$n.protocol)" = _shunt ] || continue
+  for o in node tcp_node udp_node; do [ "$(uci -q get passwall.@global[0].$o)" = "$n" ] && uci -q delete passwall.@global[0].$o; done
+  uci -q delete passwall.$n; uci commit passwall; echo "Sample shunt node removed."
+done
+}
+
 do_update() {
 echo "Quick update: panel files only (Passwall, Xray and your settings are not touched)"
 [ "$(id -u)" = 0 ] || die "run as root"
@@ -182,6 +191,7 @@ dl_panel
 prog 50 "[2/3] Replacing panel files"
 put_panel
 fix_delay
+drop_shunt
 [ -x /usr/sbin/relayd ] || { echo "Installing the relay bridge package..."; { pm_add relayd && pm_add luci-proto-relay; } >/dev/null 2>&1 || { [ $PM = opkg ] && opkg update >/dev/null 2>&1 && pm_add relayd luci-proto-relay >/dev/null 2>&1; } || warn "relayd not installed; the panel retries after connecting to WiFi"; }
 prog 70 "[2/3] Iran direct lists (Passwall)"
 iran_apply
@@ -335,6 +345,13 @@ done
 [ -f /etc/init.d/passwall ] || die "Passwall install failed."
 pm_add relayd >/dev/null 2>&1 || warn "relayd could not be installed: the relay bridge will not be created"
 pm_add luci-proto-relay >/dev/null 2>&1 || true   # optional; iptables packages are NOT installed (nftables mode, saves RAM and space)
+# sing-box core (optional, kept for later use): only where the storage is large enough (USB extroot); a failure never stops the installation
+if [ ! -x /usr/bin/sing-box ]; then
+  NSB=$(pkg_kb sing-box); [ -n "$NSB" ] || NSB=45000
+  if [ "$(free_kb /overlay)" -ge $((NSB+20000)) ]; then
+    echo "Installing the sing-box core..."; pm_add sing-box || warn "sing-box was not installed; Passwall Pro works without it"
+  else warn "sing-box skipped: not enough storage (needs ~$NSB KB, set up USB storage first)"; fi
+fi
 # v1.83: miniupnpd (automatic port opening for consoles/games, Game tab). Optional and OFF: the package is tiny (~100 KB on storage) and does nothing and uses no RAM/CPU
 # until it is switched on from the panel. It is only installed when there is plenty of free storage, and a failure never stops the install.
 if ! pm_has miniupnpd && [ "$(free_kb /overlay)" -ge 4000 ] 2>/dev/null; then
@@ -432,6 +449,7 @@ if uci -q get $X >/dev/null; then
 fi
 fix_delay
 uci commit passwall
+drop_shunt
 # allow these Iranian domains to resolve to private IPs (DNS rebind protection)
 for d in www.ebanksepah.ir my.irancell.ir qbank24.ir; do uci -q del_list dhcp.@dnsmasq[0].rebind_domain=$d; uci add_list dhcp.@dnsmasq[0].rebind_domain=$d; done
 uci commit dhcp

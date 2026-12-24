@@ -59,6 +59,7 @@ heal(){ c=$(cur); nodeok "$c" && { [ "$(uci -q get $G.node)" = "$c" ] && [ "$(uc
 # after the active config was deleted: pick another real node (and reconnect); with no node left the filter is switched off (and the kill switch released) so the internet is not cut
 curfix(){ nodeok "$(cur)" && return 0
   if heal; then [ "$(uci -q get $G.enabled)" = 1 ] && rst
+  elif [ "$(uci -q get $P.ks)" != 0 ]; then rm -f $D/pwpend $D/tun_ok; /usr/bin/wp-ks arm; bgs '/usr/bin/wp-pw stop; sync'   # v1.3: no config left: the filter stays on and the internet stays closed until the user switches it off
   else uci set $G.enabled=0; uci commit passwall; rm -f $D/pwpend; /usr/bin/wp-ks disarm force; bgs '/usr/bin/wp-pw stop; sync'; fi; }
 # "IPv6 first" (switch in the Protection tab): every Xray config gets domain_strategy=UseIPv6v4 (Xray tries IPv6, falls back to IPv4 only if there is no IPv6 address),
 # Happy Eyeballs off (it would replace the strategy) and Passwall's "IPv6 TProxy" on. Re-applied on every restart, so configs added by a subscription update get it too.
@@ -152,7 +153,8 @@ relay_on(){
   uci -q delete network.Bridge.network; uci add_list network.Bridge.network=lan; uci add_list network.Bridge.network=wwan
   uci set dhcp.lan.ignore=1; uci commit network; uci commit dhcp
   /etc/init.d/relayd enable; /etc/init.d/network reload; /etc/init.d/dnsmasq restart; /etc/init.d/firewall reload
-  sleep 5; /etc/init.d/relayd restart
+  sleep 3; ifup wwan >/dev/null 2>&1; sleep 3; ifup Bridge >/dev/null 2>&1   # v1.3: a reload alone does not always bring a re-enabled interface up again
+  sleep 3; /etc/init.d/relayd restart
 }
 # wwan is switched from DHCP to static x.x.x.150 (netmask /24, gateway and DNS = the modem); the relay uses the same address.
 # If .150 is used by another device or the gateway is unknown, wwan stays on DHCP and the relay uses the address it got.
@@ -183,7 +185,7 @@ relay_wait(){
 relay_run(){
   sleep 8; _i=0
   while [ $_i -lt 60 ]; do
-    [ "$(uci -q get wireless.wp_sta.disabled)" = 1 ] && return
+    { [ -z "$(wsta)" ] || [ "$(uci -q get wireless.wp_sta.disabled)" = 1 ]; } && return
     _ip=$(wip wwan); [ -n "$_ip" ] && break
     _i=$((_i+1)); sleep 2
   done
@@ -197,7 +199,7 @@ relay_run(){
     [ -x /usr/sbin/relayd ] || { logger -t passwallpro "relayd could not be installed, see /tmp/wp-relay.log"; return; }
     relay_on "$_ip"; /etc/init.d/network restart; return
   fi
-  relay_on "$_ip"
+  [ -n "$(wsta)" ] && relay_on "$_ip"   # not when the user disconnected meanwhile
 }
 # v1.39: MACs of the devices really connected right now: WiFi clients of the router's own access point(s) (never the "Client" interface that talks to the modem / upstream router),
 # plus cable devices when the bridge tool can tell which port a MAC was learned on. Leases, old ARP entries and upstream hosts are NOT devices.
@@ -206,7 +208,7 @@ livemacs(){
   command -v bridge >/dev/null 2>&1 && bridge fdb show 2>/dev/null|awk '$3=="dev"&&$2~/^(eth|lan|usb)/&&$0!~/permanent|self/&&$1!="33:33:00:00:00:01"{print tolower($1)}'
 }
 # live client state from iwinfo, printed as: iface|quality%|associated(0/1)|essid
-wlive(){ i=$(iwinfo 2>/dev/null|awk '/^[^ ]/{x=$1}/Mode: Client/{print x;exit}'); [ -n "$i" ] || return; iwinfo $i info 2>/dev/null|awk -v i=$i '/ESSID:/{e=$0;sub(/.*ESSID: "/,"",e);sub(/"[ ]*$/,"",e)}/Access Point:/{a=$3}/Quality:/{split($NF,x,"/");if(x[2]>0)q=int(x[1]*100/x[2])}END{print i "|" (q+0) "|" ((a!=""&&a!="Not-Associated"&&a!="00:00:00:00:00:00")?1:0) "|" e}'; }
+wlive(){ i=$(iwinfo 2>/dev/null|awk '/^[^ ]/{x=$1}/Mode: Client/{print x;exit}'); [ -n "$i" ] || return; iwinfo $i info 2>/dev/null|awk -v i=$i '/ESSID: "/{e=$0;sub(/.*ESSID: "/,"",e);sub(/"[ ]*$/,"",e)}/Access Point:/{a=$3}/Quality:/{split($NF,x,"/");if(x[2]>0)q=int(x[1]*100/x[2])}END{print i "|" (q+0) "|" ((e!=""&&a!=""&&a!="Not-Associated"&&a!="00:00:00:00:00:00")?1:0) "|" e}'; }
 wmain(){ for s in $(uci -q show wireless|sed -n 's/^wireless\.\([^.=]*\)=wifi-iface$/\1/p'); do [ "$(uci -q get wireless.$s.mode)" = ap ] && [ "$(uci -q get wireless.$s.network)" = lan ] && { echo $s; return; }; done; }
 # where fragment settings live: sections that already have a "fragment" option (global or per node), else global_xray
 fsec(){ s=$(uci -q show passwall|sed -n 's/^passwall\.\([^.=]*\)\.fragment=.*/\1/p'); [ -n "$s" ] && { echo "$s"; return; }; uci -q get passwall.@global_xray[0] >/dev/null && uci -q show passwall.@global_xray[0]|head -n1|sed 's/^passwall\.\([^.=]*\)=.*/\1/'; }
@@ -782,7 +784,7 @@ wconnect)
   [ $enc = none ] && uci -q delete wireless.wp_sta.key || uci set wireless.wp_sta.key="$k"
   uci commit network; uci commit firewall; uci commit wireless; uci commit dhcp; /etc/init.d/dnsmasq restart >/dev/null 2>&1
   ( relay_wait >/dev/null 2>&1 </dev/null & )
-  /etc/init.d/network reload >/dev/null 2>&1; wifi reload >/dev/null 2>&1; /etc/init.d/firewall reload >/dev/null 2>&1
+  /etc/init.d/network reload >/dev/null 2>&1; bgs 'wifi down; sleep 2; wifi up'; /etc/init.d/firewall reload >/dev/null 2>&1
   # wait up to 30 s: first for the WiFi association, then for an IP address
   i=0; as=0; ip=
   while [ $i -lt 30 ]; do sleep 1; i=$((i+1))
@@ -794,9 +796,14 @@ wconnect)
   elif [ -n "$ip" ]; then ok
   else uci set wireless.wp_sta.disabled=1; uci commit wireless; bgs 'wifi reload'; [ $as = 1 ] && echo '{"err":"dhcp"}' || echo '{"err":"fail"}'; fi;;
 wdisc)
-  # the LAN DHCP server is always switched back on, even if the Bridge was already removed by hand
-  relay_off; uci -q delete dhcp.lan.ignore; uci commit network; uci commit dhcp; ( sleep 3; /etc/init.d/network reload; /etc/init.d/dnsmasq restart; /etc/init.d/relayd restart ) >/dev/null 2>&1 </dev/null &
-  S=$(wsta); [ -n "$S" ] && { uci set wireless.$S.disabled=1; uci commit wireless; bgs 'wifi reload'; }; ok;;
+  # v1.3: the client is REMOVED (WiFi interface, wwan and Bridge), so the next connection starts like the first one. The LAN DHCP server is always switched back on.
+  # The router's own WiFi must stay up: NO "wifi" / "network reload" here (netifd would restart the shared radio). Only the client interface is taken down live.
+  S=$(wsta); CI=$(iwinfo 2>/dev/null|awk '/^[^ ]/{x=$1}/Mode: Client/{print x}')
+  [ -n "$S" ] && uci -q delete wireless.$S
+  uci -q delete wireless.wp_sta
+  uci -q delete network.Bridge; uci -q delete network.stabridge; uci -q delete network.wwan; uci -q delete dhcp.lan.ignore
+  uci commit wireless; uci commit network; uci commit dhcp
+  bgs "sleep 1; ifdown Bridge; ifdown wwan; for i in $(echo $CI); do ubus call wpa_supplicant config_remove '{\"iface\":\"'\$i'\"}' || iw dev \$i del; done; /etc/init.d/dnsmasq restart; /etc/init.d/relayd restart"; ok;;
 speedstart)
   # a run that is still going is left alone; a stuck one (killed, router restarted, no update for 3 min) is started again
   [ "$(sed -n 's/^st=//p' $D/speed 2>/dev/null)" = run ] && [ -n "$(find $D/speed -mmin -3 2>/dev/null)" ] && { ok;exit; }
