@@ -185,7 +185,7 @@ wkick(){ _n=0
 # Relay bridge between lan and wwan: devices get their address from the modem, so the router's own DHCP is off meanwhile
 relay_on(){
   [ -x /usr/sbin/relayd ] || { logger -t passwallpro "relay bridge skipped: relayd is not installed"; return; }
-  touch /etc/passwallpro-wpend; logger -t passwallpro "modem WiFi: building static wwan + Bridge"
+  touch /etc/passwallpro-wpend; logger -t passwallpro "Step 3/4: setting static wwan and building Bridge"
   uci -q delete network.stabridge; uci -q delete network.Bridge.disabled
   uci set network.Bridge=interface; uci set network.Bridge.proto=relay; wwan_static "$1"; uci set network.Bridge.ipaddr="$SIP"; relay_hook
   uci -q delete network.Bridge.network; uci add_list network.Bridge.network=lan; uci add_list network.Bridge.network=wwan
@@ -193,7 +193,7 @@ relay_on(){
   /etc/init.d/relayd enable; /etc/init.d/network reload; /etc/init.d/dnsmasq restart; /etc/init.d/firewall reload
   sleep 3; ifup wwan >/dev/null 2>&1; sleep 3; ifup Bridge >/dev/null 2>&1   # v1.3: a reload alone does not always bring a re-enabled interface up again
   sleep 3; /etc/init.d/relayd restart
-  rm -f /etc/passwallpro-wpend; logger -t passwallpro "modem WiFi: Bridge ready"
+  rm -f /etc/passwallpro-wpend; logger -t passwallpro "Step 4/4: ready. Panel address: http://$SIP/passwallpro/"
   wkick
 }
 # disconnect / new connection: back to DHCP
@@ -252,7 +252,7 @@ wjob(){
   set -- "$R0" "$ssid" "$enc" "$key"
   sleep 2   # let the answer reach the browser first
   /etc/init.d/network reload >/dev/null 2>&1; sleep 3   # drop interfaces left "marked for deletion" before anything new is set up
-  wsave
+  logger -t passwallpro "Step 1/4: connecting to modem WiFi"; wsave
   ch=$(wchan "$2")   # scanned before anything is changed
   for r in $(uci -q show wireless|sed -n 's/^wireless\.\([^.=]*\)=wifi-device$/\1/p'); do uci set wireless.$r.disabled=0; done
   for x in $(uci -q show wireless|sed -n 's/^wireless\.\([^.=]*\)=wifi-iface$/\1/p'); do [ "$x" != wp_sta ] && [ "$(uci -q get wireless.$x.mode)" = sta ] && uci set wireless.$x.disabled=1; done
@@ -282,7 +282,7 @@ wjob(){
   # keep the log of a failed attempt (it survives a reboot): cat /root/wp-wifi.log
   [ -n "$e" ] && { echo "$(date) result=$e channel=$ch"; logread 2>/dev/null|grep -iE 'phy0|wpa|hostapd|netifd|passwallpro'|tail -n 80; } >/root/wp-wifi.log
   if [ -n "$e" ]; then wrestore; logger -t passwallpro "modem WiFi: connect failed ($e), previous settings restored"; echo "$e" >$D/wres
-  else relay_on "$ip"; rm -rf $WB; echo ok >$D/wres; fi
+  else logger -t passwallpro "Step 2/4: got IP $ip from the modem"; relay_on "$ip"; rm -rf $WB; echo ok >$D/wres; fi
   rm -rf $WJ
 }
 wdjob(){
@@ -299,6 +299,7 @@ wdjob(){
   # netifd must re-read the config, else Bridge and wwan stay as "marked for deletion". The router WiFi may drop for a few seconds (this job is detached).
   wapply
   wkick
+  logger -t passwallpro "Modem WiFi disconnected"
   rm -rf $WJ
 }
 # is the network $1 visible right now? (scans through the router's own access point)
@@ -1363,6 +1364,18 @@ myip)
   # tunnel up but the answer is an Iranian address: do not keep it (it expires in 15 s), so the next request measures again
   ct=$now; [ $en = 1 ] && [ $tn = 1 ] && [ "$cc" = IR ] && ct=$((now-285))
   if [ -n "$ip" ]; then echo "$key $ct ${cc:--} $ip" >$D/ipc; echo "{\"cc\":\"$cc\",\"ip\":\"$ip\"}"; else echo '{"cc":"","ip":""}'; fi;;
+report)
+  # troubleshooting report for sharing: passwords, keys and user names are removed; Passwall nodes / links are never included
+  R=$(
+    { echo "Passwall Pro $(cat /etc/passwallpro-version 2>/dev/null) - $(date)"; cat /tmp/sysinfo/model; grep -E 'RELEASE|ARCH|TARGET' /etc/openwrt_release
+      echo '--- memory / storage'; free; df -k /overlay /tmp
+      echo '--- addresses'; ip -4 addr; ip route
+      echo '--- network'; uci show network; echo '--- wireless'; uci show wireless; echo '--- dhcp.lan'; uci show dhcp.lan
+      echo '--- services'; echo "relayd=$(pidof relayd) xray=$(pidof xray) pending=$([ -f /etc/passwallpro-wpend ] && echo 1 || echo 0)"
+      echo '--- last failed modem connection'; cat /root/wp-wifi.log
+      echo '--- system log'; logread | grep -E 'netifd|wpa_supplicant|hostapd|passwallpro|relayd|udhcpc' | tail -n 150
+    } 2>/dev/null | sed -E 's/(\.(key[0-9]?|password|username|private_key|preshared_key|sae_password|auth_secret)=).*/\1***/' )
+  printf '{"t":"%s"}\n' "$(printf '%s' "$R"|tr -d '\r'|tr '\t' ' '|tr -d '\000-\010\013-\037'|esc_nl)";;
 backup)
   # settings backup: one .tar.gz (base64 inside JSON) with the Passwall config (nodes, subscriptions, options), the panel settings and its helper lists
   BKF="etc/config/passwall etc/config/passwallpro etc/passwallpro-blocked etc/passwallpro-names etc/passwallpro-limits etc/passwallpro-custom.ip etc/passwallpro-custom.host etc/passwallpro-jcfg etc/passwallpro-links"
