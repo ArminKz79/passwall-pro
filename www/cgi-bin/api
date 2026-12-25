@@ -150,22 +150,50 @@ ip=$(ifstatus wwan | jsonfilter -e '@["ipv4-address"][0].address')
 uci set network.Bridge.ipaddr="$ip"; uci commit network; /etc/init.d/relayd restart
 EOH
 }
+# wwan is pinned to a static address after DHCP has answered: x.x.x.150 when it is free (else the address DHCP gave),
+# netmask and gateway from the modem, DNS = the modem gateway. SIP returns the address in use.
+wwan_static(){ SIP=$1
+  [ "$(uci -q get network.wwan.wp_static)" = 1 ] && return 0
+  _st=$(ifstatus wwan 2>/dev/null)
+  _gw=$(echo "$_st" | jsonfilter -e '@.route[@.target="0.0.0.0"].nexthop' 2>/dev/null | head -n1)
+  _m=$(echo "$_st" | jsonfilter -e '@["ipv4-address"][0].mask' 2>/dev/null)
+  [ -n "$_gw" ] && [ -n "$_m" ] || return 0   # incomplete answer: stay on DHCP
+  if [ "$_m" = 24 ]; then
+    _c=${1%.*}.150; _dev=$(echo "$_st" | jsonfilter -e '@.l3_device' 2>/dev/null)
+    if [ "$_c" != "$1" ] && [ "$_c" != "$_gw" ] && ! ping -c1 -W1 -I "$_dev" $_c >/dev/null 2>&1 && ! ip neigh show $_c dev "$_dev" 2>/dev/null | grep -q lladdr; then SIP=$_c; fi
+  fi
+  _v=$(( (0xffffffff << (32 - _m)) & 0xffffffff ))
+  uci set network.wwan.proto=static; uci set network.wwan.ipaddr=$SIP
+  uci set network.wwan.netmask=$((_v>>24&255)).$((_v>>16&255)).$((_v>>8&255)).$((_v&255))
+  uci set network.wwan.gateway=$_gw; uci -q delete network.wwan.dns; uci add_list network.wwan.dns=$_gw
+  uci set network.wwan.wp_static=1; }
+# WiFi devices keep their old address when the DHCP server changes (router <-> modem), unlike a re-plugged cable:
+# disconnect them once so they join again and ask for a new address. Only the router's own access points, never the client link.
+wkick(){ sleep 3
+  for _i in $(iwinfo 2>/dev/null|awk '/^[^ ]/{x=$1}/Mode: Master/{print x}'); do
+    for _mac in $(iwinfo $_i assoclist 2>/dev/null|awk '/^[0-9A-Fa-f][0-9A-Fa-f]:/{print $1}'); do
+      ubus call hostapd.$_i del_client "{\"addr\":\"$_mac\",\"reason\":3,\"deauth\":true,\"ban_time\":0}" >/dev/null 2>&1
+    done
+  done; }
 # Relay bridge between lan and wwan: devices get their address from the modem, so the router's own DHCP is off meanwhile
 relay_on(){
   [ -x /usr/sbin/relayd ] || { logger -t passwallpro "relay bridge skipped: relayd is not installed"; return; }
+  touch /etc/passwallpro-wpend; logger -t passwallpro "modem WiFi: building static wwan + Bridge"
   uci -q delete network.stabridge; uci -q delete network.Bridge.disabled
-  uci set network.Bridge=interface; uci set network.Bridge.proto=relay; wwan_dhcp; uci set network.Bridge.ipaddr="$1"; relay_hook
+  uci set network.Bridge=interface; uci set network.Bridge.proto=relay; wwan_static "$1"; uci set network.Bridge.ipaddr="$SIP"; relay_hook
   uci -q delete network.Bridge.network; uci add_list network.Bridge.network=lan; uci add_list network.Bridge.network=wwan
   uci set dhcp.lan.ignore=1; uci commit network; uci commit dhcp
   /etc/init.d/relayd enable; /etc/init.d/network reload; /etc/init.d/dnsmasq restart; /etc/init.d/firewall reload
   sleep 3; ifup wwan >/dev/null 2>&1; sleep 3; ifup Bridge >/dev/null 2>&1   # v1.3: a reload alone does not always bring a re-enabled interface up again
   sleep 3; /etc/init.d/relayd restart
+  rm -f /etc/passwallpro-wpend; logger -t passwallpro "modem WiFi: Bridge ready"
+  wkick
 }
 # disconnect / new connection: back to DHCP
 wwan_dhcp(){ [ "$(uci -q get network.wwan.wp_static)" = 1 ] || return 0
   uci set network.wwan.proto=dhcp; for _o in ipaddr netmask gateway dns wp_static; do uci -q delete network.wwan.$_o; done; }
 # Disconnect keeps the Bridge interface, only disabled (relayd then ignores it); the next connection enables it again
-relay_off(){ wwan_dhcp; uci -q delete network.stabridge
+relay_off(){ rm -f /etc/passwallpro-wpend; wwan_dhcp; uci -q delete network.stabridge
   uci -q get network.Bridge >/dev/null || return 0
   uci set network.Bridge.disabled=1; uci -q delete dhcp.lan.ignore; }
 wip(){ ifstatus "${1:-wwan}" 2>/dev/null|jsonfilter -e '@["ipv4-address"][0].address' 2>/dev/null; }
@@ -212,7 +240,7 @@ samenet(){ _l=$(uci -q get network.lan.ipaddr); _l=${_l%%/*}; [ -n "$1" ] && [ "
 wchan(){ for _i in $(iwinfo 2>/dev/null|awk '/ESSID/{print $1}'); do iwinfo $_i scan 2>/dev/null; done|WS="ESSID: \"$1\"" awk '/^Cell/{f=0} index($0,ENVIRON["WS"]){f=1} f&&/Channel:/{c=$NF+0; if(c>=1&&c<=14){print c;exit}}'; }
 # the request is handed over in $D/wargs (radio, ssid, encryption, key; readable by root only, removed at once)
 wjob(){
-  trap '' HUP PIPE; echo $$ >$WJ/pid
+  trap '' HUP INT PIPE; echo $$ >$WJ/pid
   { IFS= read -r R0; IFS= read -r ssid; IFS= read -r enc; IFS= read -r key; } <$D/wargs; rm -f $D/wargs
   set -- "$R0" "$ssid" "$enc" "$key"
   sleep 2   # let the answer reach the browser first
@@ -250,7 +278,7 @@ wjob(){
   rm -rf $WJ
 }
 wdjob(){
-  trap '' HUP PIPE; echo $$ >$WJ/pid
+  trap '' HUP INT PIPE; echo $$ >$WJ/pid
   sleep 2   # let the answer reach the browser first
   # v1.3: the client is REMOVED (WiFi interface, wwan and Bridge), so the next connection starts like the first one. The LAN DHCP server is always switched back on.
   # The router's own WiFi must stay up: NO "wifi" / "network reload" here (netifd would restart the shared radio). Only the client interface is taken down live.
@@ -260,6 +288,8 @@ wdjob(){
   uci -q delete network.Bridge; uci -q delete network.stabridge; uci -q delete network.wwan; uci -q delete dhcp.lan.ignore
   uci commit wireless; uci commit network; uci commit dhcp
   sh -c "ifdown Bridge; ifdown wwan; for i in $(echo $CI); do ubus call wpa_supplicant config_remove '{\"iface\":\"'\$i'\"}' || iw dev \$i del; done; /etc/init.d/dnsmasq restart; /etc/init.d/relayd restart"
+  rm -f /etc/passwallpro-wpend
+  wkick
   rm -rf $WJ
 }
 # is the network $1 visible right now? (scans through the router's own access point)
@@ -281,14 +311,13 @@ wwatch(){
   fi
   [ "$(uci -q get wireless.wp_sta.disabled)" = 1 ] && return 0
   if [ "$(wlive|cut -d'|' -f3)" = 1 ]; then echo 0 >$D/wmiss
-    [ "$(uci -q get network.wwan.wp_static)" = 1 ] && { wwan_dhcp; uci commit network; wapply; }   # older versions pinned x.x.x.150
     ip=$(wip wwan)
-    [ -n "$ip" ] && ! samenet "$ip" && { ! uci -q get network.Bridge >/dev/null || [ "$(uci -q get network.Bridge.disabled)" = 1 ]; } && relay_wait
+    [ -n "$ip" ] && ! samenet "$ip" && { [ -f /etc/passwallpro-wpend ] || ! uci -q get network.Bridge >/dev/null || [ "$(uci -q get network.Bridge.disabled)" = 1 ]; } && relay_wait
     return 0
   fi
   echo $c >$D/wmiss; [ $c -ge 5 ] || return 0
   relay_off; uci set wireless.wp_sta.disabled=1; uci set wireless.wp_sta.wp_parked=1
-  uci commit wireless; uci commit network; uci commit dhcp; echo 0 >$D/wmiss; wapply
+  uci commit wireless; uci commit network; uci commit dhcp; echo 0 >$D/wmiss; wapply; wkick
   logger -t passwallpro "modem WiFi not reachable for 5 minutes: paused, will reconnect when it is seen again"
 }
 # v1.39: MACs of the devices really connected right now: WiFi clients of the router's own access point(s) (never the "Client" interface that talks to the modem / upstream router),

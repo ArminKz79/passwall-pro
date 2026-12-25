@@ -558,7 +558,7 @@ uci -q delete wireless.wp_guest; uci -q delete wireless.wp_sta; uci -q delete ne
 uci commit firewall; uci commit passwall; uci commit wireless; uci commit network; uci commit dhcp
 echo "[3/4] Removing files"
 rm -f /usr/share/luci/menu.d/luci-app-passwallpro.json; rm -rf /www/luci-static/resources/view/passwallpro; rm -f /tmp/luci-indexcache*; rm -rf /tmp/luci-modulecache
-rm -rf /www/passwallpro /www/wrtpanel /www/cgi-bin/passwallpro-api /usr/bin/wp-collect /usr/bin/wp-speed /usr/bin/wp-pw /usr/bin/wp-mem /usr/bin/wp-qos /etc/passwallpro-limits /etc/sysctl.d/99-passwallpro.conf /etc/passwallpro-version /tmp/wp /etc/config/passwallpro /usr/share/passwallpro /etc/passwallpro-custom.ip /etc/passwallpro-custom.host /etc/passwallpro-blocked /etc/passwallpro-jcfg /etc/passwallpro-links
+rm -rf /www/passwallpro /www/wrtpanel /www/cgi-bin/passwallpro-api /usr/bin/wp-collect /usr/bin/wp-speed /usr/bin/wp-pw /usr/bin/wp-mem /usr/bin/wp-qos /etc/passwallpro-limits /etc/sysctl.d/99-passwallpro.conf /etc/passwallpro-version /tmp/wp /etc/config/passwallpro /usr/share/passwallpro /etc/passwallpro-custom.ip /etc/passwallpro-custom.host /etc/passwallpro-blocked /etc/passwallpro-jcfg /etc/passwallpro-links /etc/passwallpro-wpend
 sed -i '/nf_conntrack_acct/d;/nf_conntrack_max/d' /etc/sysctl.conf 2>/dev/null
 echo "[4/4] Reloading services"
 /etc/init.d/firewall reload >/dev/null 2>&1; /etc/init.d/dnsmasq reload >/dev/null 2>&1
