@@ -1,12 +1,12 @@
 #!/bin/sh
-# Passwall Pro v1.11 installer / uninstaller (OpenWrt 24.10 = opkg, OpenWrt 25.12+ = apk).
+# Passwall Pro v1.12 installer / uninstaller (OpenWrt 24.10 = opkg, OpenWrt 25.12+ = apk).
 # Usage: sh install.sh        -> asks what to do
 #        sh install.sh 1      -> install      |  sh install.sh 2 -> quick update (panel files only)
 #        sh install.sh 3      -> USB extra memory (extroot)
 #        sh install.sh 4      -> remove completely
 REPO="https://raw.githubusercontent.com/ArminKz79/passwall-pro/main"
 IRD=/usr/share/passwallpro
-VER=1.11
+VER=1.12
 VF=/etc/passwallpro-version
 clr(){ [ -t 1 ] && { clear 2>/dev/null || printf '\033[2J\033[H'; }; }
 is_inst(){ [ -f /www/passwallpro/index.html ] && [ -f /www/cgi-bin/passwallpro-api ]; }
@@ -554,7 +554,7 @@ echo "[2/4] Removing settings created by the panel (guest WiFi, blocks, kill swi
 for s in $(uci -q show firewall | sed -n 's/^firewall\.\(wb_[0-9a-f]*\|wp_ks\|wpg_[a-z]*\|wp_wan[a-z]*\)=.*/\1/p'); do uci -q delete firewall.$s; done
 for s in $(uci -q show passwall | sed -n "s/^passwall\.\(wd_[0-9a-f]*\|wp_guest\)=acl_rule$/\1/p; s/^passwall\.\([^.=]*\)\.remark='\(WRTPanel\|Passwall Pro\).*/\1/p"); do uci -q delete passwall.$s; done
 HAD_GUEST=$(uci -q get wireless.wp_guest)$(uci -q get wireless.wp_sta)
-uci -q delete wireless.wp_guest; uci -q delete wireless.wp_sta; uci -q delete network.wwan; uci -q delete network.Bridge; uci -q delete dhcp.lan.ignore; uci -q delete network.wpguest; uci -q delete dhcp.wpguest
+uci -q delete wireless.wp_guest; uci -q delete wireless.wp_sta; uci -q delete network.wwan; uci -q delete network.Bridge; uci -q delete dhcp.lan.ignore; uci -q delete network.wpguest; uci -q delete dhcp.wpguest; uci -q delete firewall.wp_relaynat && uci commit firewall
 uci commit firewall; uci commit passwall; uci commit wireless; uci commit network; uci commit dhcp
 echo "[3/4] Removing files"
 rm -f /usr/share/luci/menu.d/luci-app-passwallpro.json; rm -rf /www/luci-static/resources/view/passwallpro; rm -f /tmp/luci-indexcache*; rm -rf /tmp/luci-modulecache
