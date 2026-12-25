@@ -208,6 +208,8 @@ wrestore(){ for f in wireless network firewall dhcp; do [ -f $WB/$f ] && cp $WB/
 # ONE reload: it applies both the network and the wireless changes
 wapply(){ /etc/init.d/network reload >/dev/null 2>&1; /etc/init.d/firewall reload >/dev/null 2>&1; /etc/init.d/dnsmasq restart >/dev/null 2>&1; }
 samenet(){ _l=$(uci -q get network.lan.ipaddr); _l=${_l%%/*}; [ -n "$1" ] && [ "${1%.*}" = "${_l%.*}" ]; }
+# channel of the network $1, from a scan through the router's own access point (empty = not seen, e.g. hidden)
+wchan(){ for _i in $(iwinfo 2>/dev/null|awk '/ESSID/{print $1}'); do iwinfo $_i scan 2>/dev/null; done|WS="ESSID: \"$1\"" awk '/^Cell/{f=0} index($0,ENVIRON["WS"]){f=1} f&&/Channel:/{c=$NF+0; if(c>=1&&c<=14){print c;exit}}'; }
 # the request is handed over in $D/wargs (radio, ssid, encryption, key; readable by root only, removed at once)
 wjob(){
   trap '' HUP PIPE; echo $$ >$WJ/pid
@@ -215,6 +217,7 @@ wjob(){
   set -- "$R0" "$ssid" "$enc" "$key"
   sleep 2   # let the answer reach the browser first
   wsave
+  ch=$(wchan "$2")   # scanned before anything is changed
   for r in $(uci -q show wireless|sed -n 's/^wireless\.\([^.=]*\)=wifi-device$/\1/p'); do uci set wireless.$r.disabled=0; done
   for x in $(uci -q show wireless|sed -n 's/^wireless\.\([^.=]*\)=wifi-iface$/\1/p'); do [ "$x" != wp_sta ] && [ "$(uci -q get wireless.$x.mode)" = sta ] && uci set wireless.$x.disabled=1; done
   relay_off
@@ -224,6 +227,8 @@ wjob(){
   uci set wireless.wp_sta=wifi-iface; uci set wireless.wp_sta.device=$1; uci set wireless.wp_sta.mode=sta; uci set wireless.wp_sta.network=wwan
   uci set wireless.wp_sta.ssid="$2"; uci set wireless.wp_sta.encryption=$3; uci set wireless.wp_sta.disabled=0
   uci -q delete wireless.wp_sta.wp_parked
+  # one radio for both: put the router WiFi on the modem's channel right away, so the client does not have to hunt for it while phones are connected
+  [ -n "$ch" ] && uci set wireless.$1.channel=$ch
   [ $3 = none ] && uci -q delete wireless.wp_sta.key || uci set wireless.wp_sta.key="$4"
   uci commit network; uci commit firewall; uci commit wireless; uci commit dhcp
   wapply
@@ -238,6 +243,8 @@ wjob(){
     elif ! wseen "$2"; then e=notfound
     else e=fail; fi
   elif samenet "$ip"; then e=subnet; fi
+  # keep the log of a failed attempt (it survives a reboot): cat /root/wp-wifi.log
+  [ -n "$e" ] && { echo "$(date) result=$e channel=$ch"; logread 2>/dev/null|grep -iE 'phy0|wpa|hostapd|netifd|passwallpro'|tail -n 80; } >/root/wp-wifi.log
   if [ -n "$e" ]; then wrestore; logger -t passwallpro "modem WiFi: connect failed ($e), previous settings restored"; echo "$e" >$D/wres
   else relay_on "$ip"; rm -rf $WB; echo ok >$D/wres; fi
   rm -rf $WJ
