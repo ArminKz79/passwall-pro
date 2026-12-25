@@ -174,7 +174,7 @@ function theme(){const d=document.documentElement.dataset.t=='dark'?'light':'dar
 if(MQ){const f=()=>applyT();MQ.addEventListener?MQ.addEventListener('change',f):MQ.addListener&&MQ.addListener(f)}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)applyT()});
 applyT();
-const PV='1.8';
+const PV='1.9';
 /* v2.15: Gregorian YYYY-MM-DD -> Jalali (Shamsi) YYYY/MM/DD with Persian digits */
 const jal=d=>{const m=/^(\d{4})-(\d{2})-(\d{2})(?: (\d{2}):(\d{2}))?$/.exec(d||'');if(!m)return d||'';let gy=+m[1],gm=+m[2],gd=+m[3];const g=[0,31,59,90,120,151,181,212,243,273,304,334];let gy2=gm>2?gy+1:gy,days=355666+365*gy+Math.floor((gy2+3)/4)-Math.floor((gy2+99)/100)+Math.floor((gy2+399)/400)+gd+g[gm-1],jy=-1595+33*Math.floor(days/12053);days%=12053;jy+=4*Math.floor(days/1461);days%=1461;if(days>365){jy+=Math.floor((days-1)/365);days=(days-1)%365}const jm=days<186?1+Math.floor(days/31):7+Math.floor((days-186)/30),jd=1+(days<186?days%31:(days-186)%30);return fa(jy+'/'+String(jm).padStart(2,'0')+'/'+String(jd).padStart(2,'0'))+(m[4]?' - '+fa(m[4]+':'+m[5]):'')};
 /* v1.83: the "powered on since" time on the System page counts every second */setInterval(()=>{const e=document.getElementById('upt');if(PG=='sys'&&e&&window.UPB&&!document.hidden)e.innerHTML=dur(window.UPB.v+(Date.now()-window.UPB.t)/1000)},1000);
@@ -455,7 +455,15 @@ let st=null;for(let i=0;i<40;i++){await new Promise(z=>setTimeout(z,3000));try{s
 const ok=st&&!st.job&&st.res=='ok';
 toast(ok?'متصل شد':st&&!st.job?(WERR[st.res]||WERR.fail):'پاسخی از روتر نیامد؛ صفحه را دوباره باز کنید');
 MSEL='';MM=0;if(st)MS=st;if($('#wm')&&WT=='modem'){modemDraw(ok?[]:lst);modemWatch()}}
-async function modemOff(){const l=MS.list||[];await api('wdisc');toast('در حال قطع اتصال…');let st=null;for(let i=0;i<15;i++){await new Promise(z=>setTimeout(z,2000));try{st=await api('wstatus')}catch(e){if(e===0)return;continue}if(!st.job)break}if(st){MS=st;if(!st.job)toast('اتصال قطع شد')}if($('#wm')&&WT=='modem'){modemDraw(l);modemWatch()}}
+/* disconnect: the router WiFi drops for a while, so show a fixed progress card and keep asking until the router answers again (no reload needed) */
+async function modemOff(){const l=MS.list||[];clearTimeout(MW);const here=()=>$('#wm')&&WT=='modem';
+ $('#wm').innerHTML=`<div id=woff style="text-align:center;padding:8px 0"><svg width=34 height=34 viewBox="0 0 24 24" fill=none stroke="currentColor" stroke-width=3 stroke-linecap=round><path d="M12 3a9 9 0 1 1-9 9"><animateTransform attributeName=transform type=rotate from="0 12 12" to="360 12 12" dur="1s" repeatCount=indefinite /></path></svg><p><b>در حال قطع اتصال…</b></p><p class=m>وای‌فای روتر چند ثانیه قطع می‌شود. اگر گوشی خودکار وصل نشد، وای‌فای «${H(WD&&WD.ssid||'روتر')}» را انتخاب کنید.<br>صفحه را رفرش نکنید.</p></div>`;
+ try{await api1('wdisc',{},null,8000)}catch(e){if(e===0)return}
+ let st=null;const end=Date.now()+150000;
+ while(Date.now()<end){await new Promise(z=>setTimeout(z,2000));if(!here())return;try{const r=await api1('wstatus',{},null,4000);if(!r.job){st=r;break}}catch(e){if(e===0)return}}
+ if(!here())return;
+ if(st){MS=st;modemDraw(l);toast(st.st=='none'||st.st=='off'?'اتصال قطع شد ✅':'قطع اتصال انجام نشد؛ دوباره تلاش کنید');modemWatch()}
+ else $('#woff').innerHTML='<p class=m>روتر هنوز پاسخ نمی‌دهد. به وای‌فای روتر وصل شوید و دوباره بررسی کنید.</p><button class=p style="width:100%" onclick=modemLoad()>بررسی دوباره</button>'}
 async function wifiSave(){if(!$('#wo').checked&&!confirm('وای‌فای خاموش می‌شود. ادامه می‌دهید؟'))return;const r=await api('wifiset',{ssid:$('#ws').value,key:$('#wk').value,hide:$('#wh').checked?1:0,on:$('#wo').checked?1:0,sec:$('#wsec').value});toast(r.err=='short'?'رمز باید ۸ تا ۶۳ نویسه باشد':r.err=='nosae'?'این روتر از WPA3 پشتیبانی نمی‌کند (بسته‌ی wpad کامل لازم است)':r.err?'نام شبکه نامعتبر است':'ذخیره شد؛ وای‌فای چند ثانیه قطع می‌شود');if(!r.err)WD=await api('wifi')}
 // ---------- Devices
 let DF='all',DL=[],TR={},TP,DQ='';
