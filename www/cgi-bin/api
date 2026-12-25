@@ -11,7 +11,7 @@ cpum(){ [ -s $D/cpum ] && { cat $D/cpum; return; }
   [ -n "$m" ] || m=$(cat /tmp/sysinfo/model 2>/dev/null)
   m=$(printf %s "$m"|sed 's/(R)//g;s/(TM)//g;s/ CPU / /;s/ @.*//;s/  */ /g;s/^ //;s/ $//'|tr -d '"\\'|cut -c1-40)
   printf %s "$m" >$D/cpum; printf %s "$m"; }
-CLI=; [ -z "$REQUEST_METHOD" ] && [ "$1" = wwatch ] && CLI=1
+CLI=; [ -z "$REQUEST_METHOD" ] && case "$1" in wwatch|wjob|wdjob) CLI=$1;; esac
 if [ -z "$CLI" ]; then
 SID=$(q sid); case "$SID" in ""|*[!0-9a-f]*) echo '{"err":"auth"}';exit;; esac
 # only a logged-in root session is accepted. rpcd always has a built-in anonymous session (32 zeros) that exists without any login,
@@ -195,17 +195,24 @@ relay_run(){
   fi
   [ -n "$(wsta)" ] && relay_on "$_ip"   # not when the user disconnected meanwhile
 }
-# v1.4: connecting runs detached from the web request (the phone loses the WiFi while it restarts), keeps a copy of the old settings and puts them back on failure
-WJ=$D/wjob.lk; WB=$D/wbk
-wjob_on(){ p=$(cat $WJ/pid 2>/dev/null); [ -n "$p" ] && kill -0 "$p" 2>/dev/null; }
+# v1.5: connecting runs detached from the web request (the phone loses the WiFi while it restarts), keeps a copy of the old settings and puts them back on failure
+WJ=$D/wjob.lk; WB=$D/wbk; SELF=/www/cgi-bin/passwallpro-api
+wjob_on(){ [ -d $WJ ] || return 1; p=$(cat $WJ/pid 2>/dev/null)
+  if [ -n "$p" ]; then kill -0 "$p" 2>/dev/null; else [ -z "$(find $WJ -maxdepth 0 -mmin +1 2>/dev/null)" ]; fi; }   # no pid yet: the job is just starting
+# start a job as its own daemon (new session): it does not belong to the web request, so it goes on when the phone or laptop drops off the WiFi
+spawn(){ if command -v start-stop-daemon >/dev/null 2>&1; then rm -f $D/wd.pid
+    REQUEST_METHOD= QUERY_STRING= start-stop-daemon -S -b -m -p $D/wd.pid -x /bin/sh -- "$SELF" "$1"
+  else ( trap '' HUP PIPE; REQUEST_METHOD= QUERY_STRING= sh "$SELF" "$1" & ) >/dev/null 2>&1 </dev/null; fi; }
 wsave(){ rm -rf $WB; mkdir -p $WB; chmod 700 $WB; for f in wireless network firewall dhcp; do cp /etc/config/$f $WB/$f; done; }
 wrestore(){ for f in wireless network firewall dhcp; do [ -f $WB/$f ] && cp $WB/$f /etc/config/$f; done; rm -rf $WB; wapply; }
 # ONE reload: it applies both the network and the wireless changes
 wapply(){ /etc/init.d/network reload >/dev/null 2>&1; /etc/init.d/firewall reload >/dev/null 2>&1; /etc/init.d/dnsmasq restart >/dev/null 2>&1; }
 samenet(){ _l=$(uci -q get network.lan.ipaddr); _l=${_l%%/*}; [ -n "$1" ] && [ "${1%.*}" = "${_l%.*}" ]; }
-# $1 = radio, $2 = ssid, $3 = encryption, $4 = key
+# the request is handed over in $D/wargs (radio, ssid, encryption, key; readable by root only, removed at once)
 wjob(){
-  trap '' HUP PIPE
+  trap '' HUP PIPE; echo $$ >$WJ/pid
+  { IFS= read -r R0; IFS= read -r ssid; IFS= read -r enc; IFS= read -r key; } <$D/wargs; rm -f $D/wargs
+  set -- "$R0" "$ssid" "$enc" "$key"
   sleep 2   # let the answer reach the browser first
   wsave
   for r in $(uci -q show wireless|sed -n 's/^wireless\.\([^.=]*\)=wifi-device$/\1/p'); do uci set wireless.$r.disabled=0; done
@@ -233,6 +240,19 @@ wjob(){
   elif samenet "$ip"; then e=subnet; fi
   if [ -n "$e" ]; then wrestore; logger -t passwallpro "modem WiFi: connect failed ($e), previous settings restored"; echo "$e" >$D/wres
   else relay_on "$ip"; rm -rf $WB; echo ok >$D/wres; fi
+  rm -rf $WJ
+}
+wdjob(){
+  trap '' HUP PIPE; echo $$ >$WJ/pid
+  sleep 2   # let the answer reach the browser first
+  # v1.3: the client is REMOVED (WiFi interface, wwan and Bridge), so the next connection starts like the first one. The LAN DHCP server is always switched back on.
+  # The router's own WiFi must stay up: NO "wifi" / "network reload" here (netifd would restart the shared radio). Only the client interface is taken down live.
+  S=$(wsta); CI=$(iwinfo 2>/dev/null|awk '/^[^ ]/{x=$1}/Mode: Client/{print x}')
+  [ -n "$S" ] && uci -q delete wireless.$S
+  uci -q delete wireless.wp_sta
+  uci -q delete network.Bridge; uci -q delete network.stabridge; uci -q delete network.wwan; uci -q delete dhcp.lan.ignore
+  uci commit wireless; uci commit network; uci commit dhcp
+  sh -c "ifdown Bridge; ifdown wwan; for i in $(echo $CI); do ubus call wpa_supplicant config_remove '{\"iface\":\"'\$i'\"}' || iw dev \$i del; done; /etc/init.d/dnsmasq restart; /etc/init.d/relayd restart"
   rm -rf $WJ
 }
 # is the network $1 visible right now? (scans through the router's own access point)
@@ -349,7 +369,7 @@ lkfilter(){ while IFS= read -r ln; do [ -n "$ln" ] || continue; lkchk "$ln" "$2"
 # write the saved links back and refresh the temporary subscription file
 lksave(){ [ -f /etc/passwallpro-links ] || return 0; cat >/etc/passwallpro-links.n; mv /etc/passwallpro-links.n /etc/passwallpro-links; }
 
-if [ -n "$CLI" ]; then wwatch; exit 0; fi
+if [ -n "$CLI" ]; then $CLI; exit 0; fi
 
 A=$(q a)
 case "$A" in nodes|traffic|devices|subinfo|nping|site|myip|diag|dnsall|dnsping|wscan|backup) heavy;; esac
@@ -841,18 +861,13 @@ wconnect)
   [ $enc != none ] && { [ ${#k} -ge 8 ] && [ ${#k} -le 63 ] || { echo '{"err":"short"}';exit; }; }
   wjob_on && { echo '{"err":"busy"}';exit; }
   rm -rf $WJ $D/wres; mkdir $WJ || { echo '{"err":"busy"}';exit; }
-  ( echo "$(sh -c 'echo $PPID')" >$WJ/pid; wjob "$R0" "$s" "$enc" "$k" ) >/dev/null 2>&1 </dev/null &
+  ( umask 077; for v in "$R0" "$s" "$enc" "$k"; do printf '%s' "$v"|tr -d '\r\n'; echo; done >$D/wargs )
+  spawn wjob
   ok;;
 wdisc)
-  wjob_on && kill "$(cat $WJ/pid)" 2>/dev/null; rm -rf $WJ $WB $D/wres $D/wmiss
-  # v1.3: the client is REMOVED (WiFi interface, wwan and Bridge), so the next connection starts like the first one. The LAN DHCP server is always switched back on.
-  # The router's own WiFi must stay up: NO "wifi" / "network reload" here (netifd would restart the shared radio). Only the client interface is taken down live.
-  S=$(wsta); CI=$(iwinfo 2>/dev/null|awk '/^[^ ]/{x=$1}/Mode: Client/{print x}')
-  [ -n "$S" ] && uci -q delete wireless.$S
-  uci -q delete wireless.wp_sta
-  uci -q delete network.Bridge; uci -q delete network.stabridge; uci -q delete network.wwan; uci -q delete dhcp.lan.ignore
-  uci commit wireless; uci commit network; uci commit dhcp
-  bgs "sleep 1; ifdown Bridge; ifdown wwan; for i in $(echo $CI); do ubus call wpa_supplicant config_remove '{\"iface\":\"'\$i'\"}' || iw dev \$i del; done; /etc/init.d/dnsmasq restart; /etc/init.d/relayd restart"; ok;;
+  wjob_on && kill "$(cat $WJ/pid 2>/dev/null)" 2>/dev/null
+  rm -rf $WJ $WB $D/wres $D/wmiss $D/wargs; mkdir $WJ || { echo '{"err":"busy"}';exit; }
+  spawn wdjob; ok;;
 speedstart)
   # a run that is still going is left alone; a stuck one (killed, router restarted, no update for 3 min) is started again
   [ "$(sed -n 's/^st=//p' $D/speed 2>/dev/null)" = run ] && [ -n "$(find $D/speed -mmin -3 2>/dev/null)" ] && { ok;exit; }
