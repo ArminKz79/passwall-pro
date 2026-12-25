@@ -174,7 +174,7 @@ function theme(){const d=document.documentElement.dataset.t=='dark'?'light':'dar
 if(MQ){const f=()=>applyT();MQ.addEventListener?MQ.addEventListener('change',f):MQ.addListener&&MQ.addListener(f)}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)applyT()});
 applyT();
-const PV='1.10';
+const PV='1.11';
 /* v2.15: Gregorian YYYY-MM-DD -> Jalali (Shamsi) YYYY/MM/DD with Persian digits */
 const jal=d=>{const m=/^(\d{4})-(\d{2})-(\d{2})(?: (\d{2}):(\d{2}))?$/.exec(d||'');if(!m)return d||'';let gy=+m[1],gm=+m[2],gd=+m[3];const g=[0,31,59,90,120,151,181,212,243,273,304,334];let gy2=gm>2?gy+1:gy,days=355666+365*gy+Math.floor((gy2+3)/4)-Math.floor((gy2+99)/100)+Math.floor((gy2+399)/400)+gd+g[gm-1],jy=-1595+33*Math.floor(days/12053);days%=12053;jy+=4*Math.floor(days/1461);days%=1461;if(days>365){jy+=Math.floor((days-1)/365);days=(days-1)%365}const jm=days<186?1+Math.floor(days/31):7+Math.floor((days-186)/30),jd=1+(days<186?days%31:(days-186)%30);return fa(jy+'/'+String(jm).padStart(2,'0')+'/'+String(jd).padStart(2,'0'))+(m[4]?' - '+fa(m[4]+':'+m[5]):'')};
 /* v1.83: the "powered on since" time on the System page counts every second */setInterval(()=>{const e=document.getElementById('upt');if(PG=='sys'&&e&&window.UPB&&!document.hidden)e.innerHTML=dur(window.UPB.v+(Date.now()-window.UPB.t)/1000)},1000);
@@ -288,16 +288,19 @@ let HS;async function ipFill(s){HS=s;const k=ipk(s);CK=k;if(window.TGL)return;  
 // v1.9: fresh pings for the 3 home chips (the collector only measures once a minute): a light 'lping' request every ~3 s while the home page is open
 let LP=null,LPb=0;
 const chipsH=s=>{const m=LP&&Date.now()-LP.t<20000?LP:s,tn=!!s.tun&&!irNow(s);return `<div class=chips>${chip('نت داخلی',m.nm,m.nl)}${chip('روتر',m.gm,m.gl)}${(c=>chip('نت بین‌الملل',m.em,c?100:m.el,'',c))(!s.en||!s.pw||!tn)}</div>`};
-function lpGo(){if(LPb||PG!='home'||window.FASTP)return;   /* v1.2: no extra pings while connecting: the router is busy starting Passwall */if(LP&&Date.now()-LP.t<2500)return;LPb=1;api('lping').then(r=>{if(!r||r.err)return;LP={nm:r.nm,nl:r.nl,gm:r.gm,gl:r.gl,em:r.em,el:r.el,t:Date.now()};const e=document.querySelector('.chips');if(PG=='home'&&HS&&e)e.outerHTML=chipsH(HS);const p=$('#ipl');if(PG=='home'&&HS&&p){if(natDown()){IPI.k='';p.innerHTML=GLB}else{p.innerHTML=ipText();ipFill(HS)}}}).catch(()=>{}).then(()=>{LPb=0})}
+/* speed is 0 while both the domestic and the international chips show no response (the leftover bytes are only local traffic, e.g. the panel itself); same data and rule as chipsH */
+const netDead=s=>{const m=LP&&Date.now()-LP.t<20000?LP:s;return +m.nl>=100&&(!s.en||!s.pw||!s.tun||irNow(s)||+m.el>=100)};
+const spdH=s=>{const d=netDead(s),dl=d?0:SPD[0],ul=d?0:SPD[1];return `<div class=spd><div>${ic('down')}<b>${spd(dl)}</b>دانلود</div><div>${ic('up')}<b>${spd(ul)}</b>آپلود</div></div>`};
+function lpGo(){if(LPb||PG!='home'||window.FASTP)return;   /* v1.2: no extra pings while connecting: the router is busy starting Passwall */if(LP&&Date.now()-LP.t<2500)return;LPb=1;api('lping').then(r=>{if(!r||r.err)return;LP={nm:r.nm,nl:r.nl,gm:r.gm,gl:r.gl,em:r.em,el:r.el,t:Date.now()};const e=document.querySelector('.chips');if(PG=='home'&&HS&&e)e.outerHTML=chipsH(HS);const v=document.querySelector('.hero .spd');if(PG=='home'&&HS&&v)v.outerHTML=spdH(HS);const p=$('#ipl');if(PG=='home'&&HS&&p){if(natDown()){IPI.k='';p.innerHTML=GLB}else{p.innerHTML=ipText();ipFill(HS)}}}).catch(()=>{}).then(()=>{LPb=0})}
 // ---------- Home
 R.home=async()=>{
  const draw=async()=>{const s=await api('status'),now=Date.now();if(PG!='home')return;
   /* v2.55: after the on/off button the wanted state is kept (max 20 s) until the router reports it, so the old answer of a poll can no longer flip the page back */const tg=window.TGL;if(tg){if(+s.en==tg.v||now-tg.t>20000)window.TGL=null;else s.en=tg.v}   /* v1.40: the answer came after another tab was opened - do not paint the home tiles over that page */
- const cu_={rx:s.rx,tx:s.tx,lrx:s.lrx,ltx:s.ltx,wrx:s.wrx,wtx:s.wtx,t:now,ts:s.ts};if(!prev)prev=cu_;else{const r=spdCalc(cu_,prev);if(r!==0){prev=cu_;SPD=r?[r[0]*.7+SPD[0]*.3,r[1]*.7+SPD[1]*.3]:[0,0];if(SPD[0]<1)SPD[0]=0;if(SPD[1]<1)SPD[1]=0}}const dl=SPD[0],ul=SPD[1];lpGo();HS=s;window.CUB=s.en&&s.pw&&s.cu>0?{v:s.cu,t:now}:null;const tn=!!s.tun&&!irNow(s);if(s.ksn&&tn)s.ksn=0;   /* v2.55: tunnel verified = connected; the kill-switch mark is released a moment later and must not keep the old headline */
+ const cu_={rx:s.rx,tx:s.tx,lrx:s.lrx,ltx:s.ltx,wrx:s.wrx,wtx:s.wtx,t:now,ts:s.ts};if(!prev)prev=cu_;else{const r=spdCalc(cu_,prev);if(r!==0){prev=cu_;SPD=r?[r[0]*.7+SPD[0]*.3,r[1]*.7+SPD[1]*.3]:[0,0];if(SPD[0]<1)SPD[0]=0;if(SPD[1]<1)SPD[1]=0}}lpGo();HS=s;window.CUB=s.en&&s.pw&&s.cu>0?{v:s.cu,t:now}:null;const tn=!!s.tun&&!irNow(s);if(s.ksn&&tn)s.ksn=0;   /* v2.55: tunnel verified = connected; the kill-switch mark is released a moment later and must not keep the old headline */
   const cg=!!(s.en&&(!s.pw||!tn||s.ksn));window.FASTP=cg;
  const run=s.en&&s.pw,k=run?(s.ksn?'o':tn?'g':'o'):s.en?'o':'',ru=Math.round((s.memu!=null?s.memu:s.memt-s.mema)/1024),rt=Math.round(s.memt/1024),rp=Math.round(100*(s.memu!=null?s.memu:s.memt-s.mema)/s.memt),fp=s.ft?Math.round(100*s.fu/s.ft):0,cl=s.cpu!=null?Math.max(0,Math.min(100,s.cpu)):Math.min(100,Math.round(100*s.load/s.cores));
  $('#pg').innerHTML=`<div class=card><div class=hero><div class="sh ${k}" onclick="quickT(${s.en?0:1})" title="روشن / خاموش کردن فیلترشکن">${shd()}</div><div><h2>${!s.en?'فیلترشکن خاموش است':!s.pw?'فیلترشکن روشن است':s.ksn?'کلید اضطراری فعال شد':tn?'اینترنت بین‌الملل متصل است':'در حال اتصال…'}</h2><p id=ipl>${(CK=ipk(s),ipText())}</p></div>
- <div class=spd><div>${ic('down')}<b>${spd(dl)}</b>دانلود</div><div>${ic('up')}<b>${spd(ul)}</b>آپلود</div></div></div>
+ ${spdH(s)}</div>
  ${chipsH(s)}</div>
  <div class=grid><div class=tile><small>${ic('shield')} فیلترشکن</small><b>${s.en?'روشن':'خاموش'}</b><div class="bar ph"></div></div>
 <div class=tile><small>${ic('clk')} مدت زمان اتصال</small><b id=cu>${s.en&&s.pw&&s.cu>0?dur(s.cu):'&nbsp;'}</b><div class="bar ph"></div></div>
@@ -434,7 +437,7 @@ window.wifiTab=t=>{if(PG!='wifi')return;WT=t;tsave('wifi',t);WQ=0;const w=WD;$('
 
 let MS=null,MSEL='';
 const wbars=q=>{const n=q>75?4:q>50?3:q>25?2:1,c=q>50?'var(--g)':q>25?'#e8a317':'var(--r)';return `<span class=wsig>${[7,12,17,22].map((h,i)=>`<i style="height:${h}px;background:${i<n?c:'var(--ln)'}"></i>`).join('')}<small>${fa(q)}٪</small></span>`};
-async function modemLoad(){MS=await api('wstatus');modemDraw([]);modemWatch()}
+async function modemLoad(){if(WOP)return wProg();MS=await api('wstatus');if(!$('#wm')||WT!='modem')return;if(MS.job){WOP={kind:'job',list:[],t:Date.now()};return wProg()}modemDraw([]);modemWatch()}
 let MW;function modemWatch(){clearTimeout(MW);if(!$('#wm')||WT!='modem'||!MS||!(MS.job||MS.st=='searching'||MS.st=='dhcp'))return;MW=setTimeout(async()=>{if(!$('#wm')||WT!='modem')return;MS=await api('wstatus');const e=$('#wst');if(e)e.outerHTML=mrow(MS);modemWatch()},3000)}
 const WERR={key:'رمز عبور اشتباه است',notfound:'شبکه پیدا نشد؛ نام را بررسی کنید (روتر فقط ۲٫۴ گیگاهرتز را می‌بیند)',dhcp:'وصل شد ولی IP نگرفت؛ DHCP مودم را بررسی کنید',subnet:'محدوده‌ی IP مودم و روتر یکی است؛ IP یکی را عوض کنید',fail:'اتصال ناموفق بود؛ رمز و فاصله از مودم را بررسی کنید'};
 function mrow(s){const st=s.job?'job':s.st||'none',cfg=H(s.cfg||s.ssid||''),M={job:['در حال انجام روی روتر…','وای‌فای روتر چند ثانیه قطع می‌شود'],connected:['متصل به <b>'+H(s.ssid)+'</b>','سیگنال '+fa(s.q)+'٪ · IP '+H(s.ip||'—')],subnet:['به <b>'+H(s.ssid)+'</b> وصل شد',WERR.subnet],dhcp:['به <b>'+H(s.ssid)+'</b> وصل شد','در حال دریافت IP از مودم…'],searching:['در حال اتصال به <b>'+cfg+'</b>…','اگر تا ۵ دقیقه وصل نشود، موقتاً متوقف می‌شود'],parked:['<b>'+cfg+'</b> در دسترس نیست','وقتی دوباره دیده شود، خودکار وصل می‌شود'],off:[cfg?'اتصال به <b>'+cfg+'</b> غیرفعال است':'وای‌فای خاموش است','برای اتصال دوباره، شبکه را اسکن و انتخاب کنید'],none:['به هیچ شبکه‌ای وصل نیست','یک شبکه را اسکن و انتخاب کنید']}[st]||['—',''];
@@ -447,23 +450,33 @@ function modemDraw(list){const s=MS||{};let h=mrow(s);
  $('#wm').innerHTML=h;MS.list=list}
 async function modemScan(){$('#wscb').disabled=true;$('#wscb').textContent='در حال اسکن…';const r=await api('wscan');MSEL='';modemDraw(r.list||[])}
 function modemPick(s){MSEL=s;modemDraw(MS.list||[])}
-async function modemConnect(sec){const man=MM&&$('#mn'),ssid=man?$('#mn').value.trim():MSEL,k=$('#mk').value,n=(MS.list||[]).find(x=>x.ssid==MSEL)||{},sc=man?$('#msec').value:(n.sec||'');if(!ssid)return toast('نام شبکه را وارد کنید');if(sc&&k.length<8)return toast('رمز باید حداقل ۸ نویسه باشد');toast('در حال اتصال…');const lst=MS.list||[];
-let r;try{r=await api1('wconnect',{ssid,key:sc?k:'',sec:sc},null,15000)}catch(e){r=null}
-if(r&&r.err)return toast(r.err=='busy'?'یک اتصال دیگر در حال انجام است':'نام یا رمز نامعتبر است');
-// the router does the work in the background; the phone may drop off WiFi meanwhile, so only the status is asked
-let st=null;for(let i=0;i<40;i++){await new Promise(z=>setTimeout(z,3000));try{st=await api('wstatus')}catch(e){if(e===0)return;continue}if(!st.job&&(st.res||i>2))break}
-const ok=st&&!st.job&&st.res=='ok';
-toast(ok?'متصل شد':st&&!st.job?(WERR[st.res]||WERR.fail):'پاسخی از روتر نیامد؛ صفحه را دوباره باز کنید');
-MSEL='';MM=0;if(st)MS=st;if($('#wm')&&WT=='modem'){modemDraw(ok?[]:lst);modemWatch()}}
-/* disconnect: the router WiFi drops for a while, so show a fixed progress card and keep asking until the router answers again (no reload needed) */
-async function modemOff(){const l=MS.list||[];clearTimeout(MW);const here=()=>$('#wm')&&WT=='modem';
- $('#wm').innerHTML=`<div id=woff style="text-align:center;padding:8px 0"><svg width=34 height=34 viewBox="0 0 24 24" fill=none stroke="currentColor" stroke-width=3 stroke-linecap=round><path d="M12 3a9 9 0 1 1-9 9"><animateTransform attributeName=transform type=rotate from="0 12 12" to="360 12 12" dur="1s" repeatCount=indefinite /></path></svg><p><b id=wofs>در حال قطع از مودم…</b></p><p class=m id=wofh>وای‌فای روتر چند ثانیه قطع می‌شود. اگر گوشی خودکار وصل نشد، وای‌فای «${H(WD&&WD.ssid||'روتر')}» را انتخاب کنید.<br>صفحه را رفرش نکنید.</p></div>`;
+/* connect and disconnect share one fixed progress card: the router WiFi drops for a while, so keep asking until the router answers again (no reload needed). WOP keeps the running operation, so leaving the page and coming back shows the same card again */
+let WOP=null,WGEN=0;
+async function modemConnect(sec){const man=MM&&$('#mn'),ssid=man?$('#mn').value.trim():MSEL,k=$('#mk').value,n=(MS.list||[]).find(x=>x.ssid==MSEL)||{},sc=man?$('#msec').value:(n.sec||'');if(!ssid)return toast('نام شبکه را وارد کنید');if(sc&&k.length<8)return toast('رمز باید حداقل ۸ نویسه باشد');
+ const op=WOP={kind:'con',ssid,key:k,man:!!man,list:MS.list||[],t:Date.now()};wCard(op);
+ let r;try{r=await api1('wconnect',{ssid,key:sc?k:'',sec:sc},null,8000)}catch(e){if(e===0)return;r=null}
+ if(r&&r.err){if(WOP==op)WOP=null;toast(r.err=='busy'?'یک اتصال دیگر در حال انجام است':'نام یا رمز نامعتبر است');if($('#wm')&&WT=='modem')wBack(op);return}
+ op.sent=!!r;if(WOP==op&&$('#wm')&&WT=='modem')wProg()}
+async function modemOff(){clearTimeout(MW);const op=WOP={kind:'off',list:MS.list||[],t:Date.now()};wCard(op);
  try{await api1('wdisc',{},null,8000)}catch(e){if(e===0)return}
+ if(WOP==op&&$('#wm')&&WT=='modem')wProg()}
+const wTitle=op=>op.kind=='con'?'در حال اتصال به «'+H(op.ssid)+'»…':op.kind=='off'?'در حال قطع از مودم…':'در حال انجام روی روتر…';
+function wCard(op){clearTimeout(MW);$('#wm').innerHTML=`<div id=woff style="text-align:center;padding:8px 0"><svg width=34 height=34 viewBox="0 0 24 24" fill=none stroke="currentColor" stroke-width=3 stroke-linecap=round><path d="M12 3a9 9 0 1 1-9 9"><animateTransform attributeName=transform type=rotate from="0 12 12" to="360 12 12" dur="1s" repeatCount=indefinite /></path></svg><p><b id=wofs>${wTitle(op)}</b></p><p class=m id=wofh>وای‌فای روتر چند ثانیه قطع می‌شود. اگر گوشی خودکار وصل نشد، وای‌فای «${H(WD&&WD.ssid||'روتر')}» را انتخاب کنید.<br>صفحه را رفرش نکنید.</p></div>`;scrollTo(0,0)}
+/* back to the network list; after a failed attempt the chosen network and the typed password stay, so only the mistake has to be corrected */
+function wBack(op){const fail=op.kind=='con';MM=fail&&op.man?1:0;MSEL=fail&&!op.man?op.ssid:'';modemDraw(op.list);if(fail){if(MM&&$('#mn'))$('#mn').value=op.ssid;const e=$('#mk');if(e)e.value=op.key}}
+async function wProg(){const op=WOP,g=++WGEN,here=()=>g==WGEN&&WOP==op&&$('#wm')&&WT=='modem';if(!op||!$('#wm'))return;wCard(op);
  let st=null,off=0;const end=Date.now()+150000;
- while(Date.now()<end){await new Promise(z=>setTimeout(z,2000));if(!here())return;try{const r=await api1('wstatus',{},null,4000);if(!r.job){st=r;break}off=0;if(here())$('#wofs').textContent='در حال قطع از مودم…'}catch(e){if(e===0)return;if(!here())return;off=off||Date.now();$('#wofs').textContent='منتظر برگشت وای‌فای…';if(Date.now()-off>20000){const n=$('#wofh');n.className='';n.style.fontWeight='bold'}}}
+ while(Date.now()<end){await new Promise(z=>setTimeout(z,2000));if(!here())return;
+  try{const r=await api1('wstatus',{},null,4000);if(!here())return;off=0;$('#wofs').innerHTML=wTitle(op);
+   /* finished = no job any more; if the connect request itself got no answer, give the router a few seconds to show the job or its result */
+   if(!r.job&&(op.kind!='con'||op.sent||Date.now()-op.t>10000)){st=r;break}}
+  catch(e){if(e===0||!here())return;off=off||Date.now();$('#wofs').textContent='منتظر برگشت وای‌فای…';if(Date.now()-off>15000){const n=$('#wofh');n.className='';n.style.fontWeight='bold'}}}
  if(!here())return;
- if(st){MS=st;modemDraw(l);toast(st.st=='none'||st.st=='off'?'اتصال قطع شد ✅':'قطع اتصال انجام نشد؛ دوباره تلاش کنید');modemWatch()}
- else $('#woff').innerHTML='<p class=m>روتر هنوز پاسخ نمی‌دهد. به وای‌فای روتر وصل شوید و دوباره بررسی کنید.</p><button class=p style="width:100%" onclick=modemLoad()>بررسی دوباره</button>'}
+ if(!st){$('#woff').innerHTML=`<p class=m>روتر هنوز پاسخ نمی‌دهد. به وای‌فای «${H(WD&&WD.ssid||'روتر')}» وصل شوید و دوباره بررسی کنید.</p><button class=p style="width:100%" onclick=wProg()>بررسی دوباره</button>`;return}
+ WOP=null;MS=st;MM=0;MSEL='';
+ if(op.kind=='con'){const ok=st.res=='ok'&&(op.sent||st.cfg==op.ssid);if(ok){modemDraw([]);toast('متصل شد ✅')}else{wBack(op);toast(WERR[st.res]||WERR.fail)}}
+ else{modemDraw(op.list);if(op.kind=='off')toast(st.st=='none'||st.st=='off'?'اتصال قطع شد ✅':'قطع اتصال انجام نشد؛ دوباره تلاش کنید')}
+ modemWatch()}
 async function wifiSave(){if(!$('#wo').checked&&!confirm('وای‌فای خاموش می‌شود. ادامه می‌دهید؟'))return;const r=await api('wifiset',{ssid:$('#ws').value,key:$('#wk').value,hide:$('#wh').checked?1:0,on:$('#wo').checked?1:0,sec:$('#wsec').value});toast(r.err=='short'?'رمز باید ۸ تا ۶۳ نویسه باشد':r.err=='nosae'?'این روتر از WPA3 پشتیبانی نمی‌کند (بسته‌ی wpad کامل لازم است)':r.err?'نام شبکه نامعتبر است':'ذخیره شد؛ وای‌فای چند ثانیه قطع می‌شود');if(!r.err)WD=await api('wifi')}
 // ---------- Devices
 let DF='all',DL=[],TR={},TP,DQ='';
