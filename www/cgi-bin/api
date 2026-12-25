@@ -297,8 +297,7 @@ wdjob(){
   sh -c "ifdown Bridge; ifdown wwan; for i in $(echo $CI); do ubus call wpa_supplicant config_remove '{\"iface\":\"'\$i'\"}' || iw dev \$i del; done; /etc/init.d/dnsmasq restart; /etc/init.d/relayd restart"
   rm -f /etc/passwallpro-wpend
   # netifd must re-read the config, else Bridge and wwan stay as "marked for deletion". The router WiFi may drop for a few seconds (this job is detached).
-  wapply
-  wkick
+  wapply   # no forced WiFi reconnect here: the radio reload already drops the devices once, a second drop kept phones from rejoining
   logger -t passwallpro "Modem WiFi disconnected"
   rm -rf $WJ
 }
