@@ -11,8 +11,13 @@ cpum(){ [ -s $D/cpum ] && { cat $D/cpum; return; }
   [ -n "$m" ] || m=$(cat /tmp/sysinfo/model 2>/dev/null)
   m=$(printf %s "$m"|sed 's/(R)//g;s/(TM)//g;s/ CPU / /;s/ @.*//;s/  */ /g;s/^ //;s/ $//'|tr -d '"\\'|cut -c1-40)
   printf %s "$m" >$D/cpum; printf %s "$m"; }
+CLI=; [ -z "$REQUEST_METHOD" ] && [ "$1" = wwatch ] && CLI=1
+if [ -z "$CLI" ]; then
 SID=$(q sid); case "$SID" in ""|*[!0-9a-f]*) echo '{"err":"auth"}';exit;; esac
-ubus call session get "{\"ubus_rpc_session\":\"$SID\"}" >/dev/null 2>&1 || { echo '{"err":"auth"}';exit; }
+# only a logged-in root session is accepted. rpcd always has a built-in anonymous session (32 zeros) that exists without any login,
+# so "the session exists" is not enough: it must carry username=root
+[ ${#SID} = 32 ] && [ "$(ubus call session get "{\"ubus_rpc_session\":\"$SID\"}" 2>/dev/null|jsonfilter -e '@.values.username' 2>/dev/null)" = root ] || { echo '{"err":"auth"}';exit; }
+fi
 G='passwall.@global[0]'; P=passwallpro.main
 # background jobs must close every fd, or uhttpd waits for them
 bgs(){ ( sh -c "$1" >/dev/null 2>&1 </dev/null & ); }
@@ -149,23 +154,12 @@ EOH
 relay_on(){
   [ -x /usr/sbin/relayd ] || { logger -t passwallpro "relay bridge skipped: relayd is not installed"; return; }
   uci -q delete network.stabridge; uci -q delete network.Bridge.disabled
-  uci set network.Bridge=interface; uci set network.Bridge.proto=relay; wwan_fix "$1"; uci set network.Bridge.ipaddr="$BIP"; relay_hook
+  uci set network.Bridge=interface; uci set network.Bridge.proto=relay; wwan_dhcp; uci set network.Bridge.ipaddr="$1"; relay_hook
   uci -q delete network.Bridge.network; uci add_list network.Bridge.network=lan; uci add_list network.Bridge.network=wwan
   uci set dhcp.lan.ignore=1; uci commit network; uci commit dhcp
   /etc/init.d/relayd enable; /etc/init.d/network reload; /etc/init.d/dnsmasq restart; /etc/init.d/firewall reload
   sleep 3; ifup wwan >/dev/null 2>&1; sleep 3; ifup Bridge >/dev/null 2>&1   # v1.3: a reload alone does not always bring a re-enabled interface up again
   sleep 3; /etc/init.d/relayd restart
-}
-# wwan is switched from DHCP to static x.x.x.150 (netmask /24, gateway and DNS = the modem); the relay uses the same address.
-# If .150 is used by another device or the gateway is unknown, wwan stays on DHCP and the relay uses the address it got.
-wwan_fix(){
-  BIP=$1; _new="${1%.*}.150"
-  _gw=$(ifstatus wwan 2>/dev/null|jsonfilter -e '@.route[@.target="0.0.0.0"].nexthop'|head -n1)
-  [ -n "$_gw" ] && [ "$_gw" != "$_new" ] || return
-  [ "$1" = "$_new" ] || ! ping -c1 -W1 "$_new" >/dev/null 2>&1 || return
-  uci set network.wwan.proto=static; uci set network.wwan.ipaddr="$_new"; uci set network.wwan.netmask=255.255.255.0; uci set network.wwan.gateway="$_gw"
-  uci -q delete network.wwan.dns; uci add_list network.wwan.dns="$_gw"
-  uci set network.wwan.wp_static=1; BIP=$_new
 }
 # disconnect / new connection: back to DHCP
 wwan_dhcp(){ [ "$(uci -q get network.wwan.wp_static)" = 1 ] || return 0
@@ -200,6 +194,75 @@ relay_run(){
     relay_on "$_ip"; /etc/init.d/network restart; return
   fi
   [ -n "$(wsta)" ] && relay_on "$_ip"   # not when the user disconnected meanwhile
+}
+# v1.4: connecting runs detached from the web request (the phone loses the WiFi while it restarts), keeps a copy of the old settings and puts them back on failure
+WJ=$D/wjob.lk; WB=$D/wbk
+wjob_on(){ p=$(cat $WJ/pid 2>/dev/null); [ -n "$p" ] && kill -0 "$p" 2>/dev/null; }
+wsave(){ rm -rf $WB; mkdir -p $WB; chmod 700 $WB; for f in wireless network firewall dhcp; do cp /etc/config/$f $WB/$f; done; }
+wrestore(){ for f in wireless network firewall dhcp; do [ -f $WB/$f ] && cp $WB/$f /etc/config/$f; done; rm -rf $WB; wapply; }
+# ONE reload: it applies both the network and the wireless changes
+wapply(){ /etc/init.d/network reload >/dev/null 2>&1; /etc/init.d/firewall reload >/dev/null 2>&1; /etc/init.d/dnsmasq restart >/dev/null 2>&1; }
+samenet(){ _l=$(uci -q get network.lan.ipaddr); _l=${_l%%/*}; [ -n "$1" ] && [ "${1%.*}" = "${_l%.*}" ]; }
+# $1 = radio, $2 = ssid, $3 = encryption, $4 = key
+wjob(){
+  trap '' HUP PIPE
+  sleep 2   # let the answer reach the browser first
+  wsave
+  for r in $(uci -q show wireless|sed -n 's/^wireless\.\([^.=]*\)=wifi-device$/\1/p'); do uci set wireless.$r.disabled=0; done
+  for x in $(uci -q show wireless|sed -n 's/^wireless\.\([^.=]*\)=wifi-iface$/\1/p'); do [ "$x" != wp_sta ] && [ "$(uci -q get wireless.$x.mode)" = sta ] && uci set wireless.$x.disabled=1; done
+  relay_off
+  uci set network.wwan=interface; uci set network.wwan.proto=dhcp
+  Z=$(uci show firewall|sed -n "s/^\(firewall\.@zone\[[0-9]*\]\)\.name='lan'$/\1/p"|head -n1)
+  [ -n "$Z" ] && { uci get $Z.network 2>/dev/null|grep -qw wwan || uci add_list $Z.network=wwan; }
+  uci set wireless.wp_sta=wifi-iface; uci set wireless.wp_sta.device=$1; uci set wireless.wp_sta.mode=sta; uci set wireless.wp_sta.network=wwan
+  uci set wireless.wp_sta.ssid="$2"; uci set wireless.wp_sta.encryption=$3; uci set wireless.wp_sta.disabled=0
+  uci -q delete wireless.wp_sta.wp_parked
+  [ $3 = none ] && uci -q delete wireless.wp_sta.key || uci set wireless.wp_sta.key="$4"
+  uci commit network; uci commit firewall; uci commit wireless; uci commit dhcp
+  wapply
+  i=0; as=0; ip=
+  while [ $i -lt 45 ]; do sleep 1; i=$((i+1))
+    [ "$(wlive|cut -d'|' -f3)" = 1 ] && as=1; ip=$(wip wwan); [ $as = 1 ] && [ -n "$ip" ] && break; ip=
+  done
+  e=
+  if [ -z "$ip" ]; then
+    if [ $as = 1 ]; then e=dhcp
+    elif logread 2>/dev/null|tail -n 80|grep -qE 'WRONG_KEY|4-Way Handshake failed|pre-shared key may be incorrect'; then e=key
+    elif ! wseen "$2"; then e=notfound
+    else e=fail; fi
+  elif samenet "$ip"; then e=subnet; fi
+  if [ -n "$e" ]; then wrestore; logger -t passwallpro "modem WiFi: connect failed ($e), previous settings restored"; echo "$e" >$D/wres
+  else relay_on "$ip"; rm -rf $WB; echo ok >$D/wres; fi
+  rm -rf $WJ
+}
+# is the network $1 visible right now? (scans through the router's own access point)
+wseen(){ for _i in $(iwinfo 2>/dev/null|awk '/ESSID/{print $1}'); do iwinfo $_i scan 2>/dev/null|grep -qF "ESSID: \"$1\"" && return 0; done; return 1; }
+# Called every minute by wp-collect. One radio serves both the router WiFi and the modem link: while the modem cannot be found the radio keeps
+# hunting and the router WiFi gets unstable. After 5 minutes the modem link is paused; it is resumed when the network is seen again.
+wwatch(){
+  wjob_on && return 0
+  [ "$(uci -q get wireless.wp_sta.mode)" = sta ] || return 0
+  [ "$(uci -q get wireless.$(uci -q get wireless.wp_sta.device).disabled)" = 1 ] && return 0   # WiFi switched off by the user
+  c=$(cat $D/wmiss 2>/dev/null); case "$c" in ""|*[!0-9]*) c=0;; esac; c=$((c+1))
+  if [ "$(uci -q get wireless.wp_sta.wp_parked)" = 1 ]; then
+    echo $c >$D/wmiss
+    # look every 5 minutes; every 30 minutes try anyway (hidden networks never show up in a scan)
+    [ $((c%5)) = 0 ] || return 0
+    [ $c -ge 30 ] || wseen "$(uci -q get wireless.wp_sta.ssid)" || return 0
+    uci set wireless.wp_sta.disabled=0; uci -q delete wireless.wp_sta.wp_parked; uci commit wireless; echo 0 >$D/wmiss; wapply
+    return 0
+  fi
+  [ "$(uci -q get wireless.wp_sta.disabled)" = 1 ] && return 0
+  if [ "$(wlive|cut -d'|' -f3)" = 1 ]; then echo 0 >$D/wmiss
+    [ "$(uci -q get network.wwan.wp_static)" = 1 ] && { wwan_dhcp; uci commit network; wapply; }   # older versions pinned x.x.x.150
+    ip=$(wip wwan)
+    [ -n "$ip" ] && ! samenet "$ip" && { ! uci -q get network.Bridge >/dev/null || [ "$(uci -q get network.Bridge.disabled)" = 1 ]; } && relay_wait
+    return 0
+  fi
+  echo $c >$D/wmiss; [ $c -ge 5 ] || return 0
+  relay_off; uci set wireless.wp_sta.disabled=1; uci set wireless.wp_sta.wp_parked=1
+  uci commit wireless; uci commit network; uci commit dhcp; echo 0 >$D/wmiss; wapply
+  logger -t passwallpro "modem WiFi not reachable for 5 minutes: paused, will reconnect when it is seen again"
 }
 # v1.39: MACs of the devices really connected right now: WiFi clients of the router's own access point(s) (never the "Client" interface that talks to the modem / upstream router),
 # plus cable devices when the bridge tool can tell which port a MAC was learned on. Leases, old ARP entries and upstream hosts are NOT devices.
@@ -285,6 +348,8 @@ lkfilter(){ while IFS= read -r ln; do [ -n "$ln" ] || continue; lkchk "$ln" "$2"
     if [ "$1" = drop ]; then [ $rc = 0 ] || echo "$ln"; else [ $rc = 1 ] || echo "$ln"; fi; done; }
 # write the saved links back and refresh the temporary subscription file
 lksave(){ [ -f /etc/passwallpro-links ] || return 0; cat >/etc/passwallpro-links.n; mv /etc/passwallpro-links.n /etc/passwallpro-links; }
+
+if [ -n "$CLI" ]; then wwatch; exit 0; fi
 
 A=$(q a)
 case "$A" in nodes|traffic|devices|subinfo|nping|site|myip|diag|dnsall|dnsping|wscan|backup) heavy;; esac
@@ -754,48 +819,32 @@ wscan)
    /Encryption:/{e=$0;sub(/.*Encryption: /,"",e);if(e~/none/)e="";else if(e~/WPA3|SAE/)e=(e~/WPA2/?"WPA2/WPA3":"WPA3");else if(e~/WPA2/)e="WPA2";else if(e~/WPA/)e="WPA";else e="WEP"}
    END{fl()}'; done | awk -F'\037' '{k=$1 "/" $4; if(!(k in Q)||$2>Q[k]){Q[k]=$2;L[k]=$0}}END{printf "{\"list\":[";for(k in L){split(L[k],f,"\037");printf "%s{\"ssid\":\"%s\",\"q\":%d,\"sec\":\"%s\",\"band\":\"%s\",\"ch\":%d}",(n++?",":""),f[1],f[2],f[3],f[4],f[5]};print "]}"}';;
 wstatus)
-  S=$(wsta); [ -n "$S" ] || { echo '{"on":0,"st":"none","rd":0}'; exit; }
+  job=0; wjob_on && job=1; res=$(cat $D/wres 2>/dev/null|tr -dc 'a-z')
+  S=$(wsta); [ -n "$S" ] || { printf '{"on":0,"st":"none","rd":0,"job":%s,"res":"%s"}\n' $job "$res"; exit; }
   dis=$(bit "$(uci -q get wireless.$S.disabled)"); R=$(uci -q get wireless.$S.device); rd=$(bit "$(uci -q get wireless.$R.disabled)")
   cfg=$(uci -q get wireless.$S.ssid); net=$(uci -q get wireless.$S.network); ip=$(wip "${net:-wwan}")
   L=$(wlive); lq=$(echo "$L"|cut -d'|' -f2); la=$(echo "$L"|cut -d'|' -f3); le=$(echo "$L"|cut -d'|' -f4-)
-  if [ $dis = 1 ] || [ $rd = 1 ]; then st=off
+  if [ "$(uci -q get wireless.$S.wp_parked)" = 1 ]; then st=parked
+  elif [ $dis = 1 ] || [ $rd = 1 ]; then st=off
+  elif [ "$la" = 1 ] && samenet "$ip"; then st=subnet
   elif [ "$la" = 1 ] && [ -n "$ip" ]; then st=connected
   elif [ "$la" = 1 ]; then st=dhcp
   else st=searching; fi
   # self-heal: connected but no Bridge yet
-  [ $st = connected ] && { ! uci -q get network.Bridge >/dev/null || [ "$(uci -q get network.Bridge.disabled)" = 1 ]; } && ( relay_wait >/dev/null 2>&1 </dev/null & )
-  printf '{"on":%s,"st":"%s","ssid":"%s","cfg":"%s","q":%d,"ip":"%s","rd":%s}\n' $([ $st = connected ] && echo 1 || echo 0) $st "$(echo "${le:-$cfg}"|esc)" "$(echo "$cfg"|esc)" "${lq:-0}" "$ip" $rd;;
+  [ $job = 0 ] && [ $st = connected ] && { ! uci -q get network.Bridge >/dev/null || [ "$(uci -q get network.Bridge.disabled)" = 1 ]; } && ( relay_wait >/dev/null 2>&1 </dev/null & )
+  printf '{"on":%s,"st":"%s","ssid":"%s","cfg":"%s","q":%d,"ip":"%s","rd":%s,"job":%s,"res":"%s"}\n' $([ $st = connected ] && echo 1 || echo 0) $st "$(echo "${le:-$cfg}"|esc)" "$(echo "$cfg"|esc)" "${lq:-0}" "$ip" $rd $job "$res";;
 wconnect)
   s=$(q ssid); k=$(q key); sec=$(q sec); W=$(wmain); R0=$(uci -q get wireless.$W.device)
   [ -n "$R0" ] || R0=$(uci -q show wireless|sed -n 's/^wireless\.\([^.=]*\)=wifi-device$/\1/p'|head -n1)
   [ ${#s} -ge 1 ] && [ ${#s} -le 32 ] || { echo '{"err":"ssid"}';exit; }
   case "$sec" in "") enc=none;; WPA3) enc=sae;; WPA2/WPA3) enc=sae-mixed;; WEP) enc=wep;; *) enc=psk2;; esac
   [ $enc != none ] && { [ ${#k} -ge 8 ] && [ ${#k} -le 63 ] || { echo '{"err":"short"}';exit; }; }
-  # make sure every radio is enabled (a disabled radio is why the client never came up)
-  for r in $(uci -q show wireless|sed -n 's/^wireless\.\([^.=]*\)=wifi-device$/\1/p'); do uci set wireless.$r.disabled=0; done
-  # only one client at a time: switch off other client interfaces
-  for x in $(uci -q show wireless|sed -n 's/^wireless\.\([^.=]*\)=wifi-iface$/\1/p'); do [ "$x" != wp_sta ] && [ "$(uci -q get wireless.$x.mode)" = sta ] && uci set wireless.$x.disabled=1; done
-  uci set network.wwan=interface; uci set network.wwan.proto=dhcp
-  relay_off
-  Z=$(uci show firewall|sed -n "s/^\(firewall\.@zone\[[0-9]*\]\)\.name='lan'$/\1/p"|head -n1)
-  [ -n "$Z" ] && { uci get $Z.network 2>/dev/null|grep -qw wwan || uci add_list $Z.network=wwan; }
-  uci set wireless.wp_sta=wifi-iface; uci set wireless.wp_sta.device=$R0; uci set wireless.wp_sta.mode=sta; uci set wireless.wp_sta.network=wwan
-  uci set wireless.wp_sta.ssid="$s"; uci set wireless.wp_sta.encryption=$enc; uci set wireless.wp_sta.disabled=0
-  [ $enc = none ] && uci -q delete wireless.wp_sta.key || uci set wireless.wp_sta.key="$k"
-  uci commit network; uci commit firewall; uci commit wireless; uci commit dhcp; /etc/init.d/dnsmasq restart >/dev/null 2>&1
-  ( relay_wait >/dev/null 2>&1 </dev/null & )
-  /etc/init.d/network reload >/dev/null 2>&1; bgs 'wifi down; sleep 2; wifi up'; /etc/init.d/firewall reload >/dev/null 2>&1
-  # wait up to 30 s: first for the WiFi association, then for an IP address
-  i=0; as=0; ip=
-  while [ $i -lt 30 ]; do sleep 1; i=$((i+1))
-    [ "$(wlive|cut -d'|' -f3)" = 1 ] && as=1; ip=$(wip wwan); [ "$as" = 1 ] && [ -n "$ip" ] && break
-  done
-  lan=$(uci -q get network.lan.ipaddr); lan=${lan%%/*}
-  if [ -n "$ip" ] && [ "${ip%.*}" = "${lan%.*}" ]; then   # modem uses the router's own subnet: a relay cannot work
-    uci set wireless.wp_sta.disabled=1; uci commit wireless; bgs 'wifi reload'; echo '{"err":"dhcp"}'
-  elif [ -n "$ip" ]; then ok
-  else uci set wireless.wp_sta.disabled=1; uci commit wireless; bgs 'wifi reload'; [ $as = 1 ] && echo '{"err":"dhcp"}' || echo '{"err":"fail"}'; fi;;
+  wjob_on && { echo '{"err":"busy"}';exit; }
+  rm -rf $WJ $D/wres; mkdir $WJ || { echo '{"err":"busy"}';exit; }
+  ( echo "$(sh -c 'echo $PPID')" >$WJ/pid; wjob "$R0" "$s" "$enc" "$k" ) >/dev/null 2>&1 </dev/null &
+  ok;;
 wdisc)
+  wjob_on && kill "$(cat $WJ/pid)" 2>/dev/null; rm -rf $WJ $WB $D/wres $D/wmiss
   # v1.3: the client is REMOVED (WiFi interface, wwan and Bridge), so the next connection starts like the first one. The LAN DHCP server is always switched back on.
   # The router's own WiFi must stay up: NO "wifi" / "network reload" here (netifd would restart the shared radio). Only the client interface is taken down live.
   S=$(wsta); CI=$(iwinfo 2>/dev/null|awk '/^[^ ]/{x=$1}/Mode: Client/{print x}')

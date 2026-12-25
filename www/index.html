@@ -144,8 +144,10 @@ html[data-pg=home] .tile b{flex:1;display:flex;align-items:center;justify-conten
 /* v1.3: computer only - download/upload centred exactly above the international chip (same width as one chip) */@media(min-width:781px){html[data-pg=home] .hero .spd{flex:none;width:calc((100% - 24px)/3);justify-content:center;margin-inline-start:auto}}@media(min-width:781px) and (max-height:700px){html[data-pg=home] .hero .spd{width:calc((100% - 16px)/3)}}
 /* v1.3: connection time a bit bigger and lower, always on one line (smaller when it has a days part) */html[data-pg=home] .tile b#cu{font-size:min(24px,6.4vw);white-space:nowrap;transform:translateY(5px)}html[data-pg=home] #pg>.grid>.tile:first-child>b{transform:translateY(3px)}html[data-pg=home] .tile b#cu:has(.dd){font-size:min(21px,5.5vw)}
 </style>
+<style>#login .brand{padding-bottom:20px}</style>
+<style>.spd svg{width:34px!important;height:34px!important;padding:7px;box-sizing:border-box;border-radius:50%;stroke-width:3.5!important;margin:0 auto 4px;display:block}.spd>div:first-child svg{color:#3ecf8e;background:rgba(62,207,142,.16)}.spd>div:last-child svg{color:#5b96f7;background:rgba(91,150,247,.16)}</style>
 <div id=login><div class=card><div class=cb><div class=brand><div class=logo id=lg></div><div><b>Passwall Pro</b><span>پنل مدیریت فیلترشکن</span></div></div>
-<div class=fld><label>رمز عبور روتر (root)</label><input id=pw type=password class=l onkeydown="event.key=='Enter'&&login()"></div><button class=p style="width:100%" onclick=login()>ورود</button><p id=err class=bad></p></div></div></div>
+<div class=fld><label>رمز عبور روتر (root)</label><input autocomplete=username value=root readonly tabindex=-1 aria-hidden=true style="position:absolute;opacity:0;width:1px;height:1px;pointer-events:none"><input id=pw name=password autocomplete=current-password type=password class=l oninput="if(!event.inputType&&this.value)login()" onkeydown="event.key=='Enter'&&login()"></div><button class=p style="width:100%" onclick=login()>ورود</button><p id=err class=bad></p></div></div></div>
 <div id=app hidden><aside><div class=brand><div class=logo id=lg2></div><div><b>Passwall Pro</b><span>پنل مدیریت فیلترشکن</span></div></div><div id=nav style="display:contents"></div><div class=sp></div><div class=foot><button onclick=logout() title=خروج id=bo></button><button onclick=theme() title="تیره/روشن" id=bt></button></div></aside>
 <div id=main><main id=v></main></div></div><div id=toast></div>
 <script>
@@ -172,7 +174,7 @@ function theme(){const d=document.documentElement.dataset.t=='dark'?'light':'dar
 if(MQ){const f=()=>applyT();MQ.addEventListener?MQ.addEventListener('change',f):MQ.addListener&&MQ.addListener(f)}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)applyT()});
 applyT();
-const PV='1.3';
+const PV='1.4';
 /* v2.15: Gregorian YYYY-MM-DD -> Jalali (Shamsi) YYYY/MM/DD with Persian digits */
 const jal=d=>{const m=/^(\d{4})-(\d{2})-(\d{2})(?: (\d{2}):(\d{2}))?$/.exec(d||'');if(!m)return d||'';let gy=+m[1],gm=+m[2],gd=+m[3];const g=[0,31,59,90,120,151,181,212,243,273,304,334];let gy2=gm>2?gy+1:gy,days=355666+365*gy+Math.floor((gy2+3)/4)-Math.floor((gy2+99)/100)+Math.floor((gy2+399)/400)+gd+g[gm-1],jy=-1595+33*Math.floor(days/12053);days%=12053;jy+=4*Math.floor(days/1461);days%=1461;if(days>365){jy+=Math.floor((days-1)/365);days=(days-1)%365}const jm=days<186?1+Math.floor(days/31):7+Math.floor((days-186)/30),jd=1+(days<186?days%31:(days-186)%30);return fa(jy+'/'+String(jm).padStart(2,'0')+'/'+String(jd).padStart(2,'0'))+(m[4]?' - '+fa(m[4]+':'+m[5]):'')};
 /* v1.83: the "powered on since" time on the System page counts every second */setInterval(()=>{const e=document.getElementById('upt');if(PG=='sys'&&e&&window.UPB&&!document.hidden)e.innerHTML=dur(window.UPB.v+(Date.now()-window.UPB.t)/1000)},1000);
@@ -426,9 +428,10 @@ window.wifiTab=t=>{if(PG!='wifi')return;WT=t;WQ=0;const w=WD;$('#pg').innerHTML=
 let MS=null,MSEL='';
 const wbars=q=>{const n=q>75?4:q>50?3:q>25?2:1,c=q>50?'var(--g)':q>25?'#e8a317':'var(--r)';return `<span class=wsig>${[7,12,17,22].map((h,i)=>`<i style="height:${h}px;background:${i<n?c:'var(--ln)'}"></i>`).join('')}<small>${fa(q)}٪</small></span>`};
 async function modemLoad(){MS=await api('wstatus');modemDraw([]);modemWatch()}
-let MW;function modemWatch(){clearTimeout(MW);if(!$('#wm')||WT!='modem'||!MS||!(MS.st=='searching'||MS.st=='dhcp'))return;MW=setTimeout(async()=>{if(!$('#wm')||WT!='modem')return;MS=await api('wstatus');const e=$('#wst');if(e)e.outerHTML=mrow(MS);modemWatch()},3000)}
-function mrow(s){const c=0;const st=s.st||'none',cfg=H(s.cfg||s.ssid||''),M={connected:['متصل به <b>'+H(s.ssid)+'</b>','سیگنال '+fa(s.q)+'٪ · IP '+H(s.ip||'—')],dhcp:['به <b>'+H(s.ssid)+'</b> وصل شد','در حال دریافت IP از مودم…'],searching:['در حال اتصال به <b>'+cfg+'</b>…','اگر وصل نشد، رمز و فاصله از مودم را بررسی کنید'],off:[cfg?'اتصال به <b>'+cfg+'</b> غیرفعال است':'وای‌فای خاموش است','برای اتصال دوباره، شبکه را اسکن و انتخاب کنید'],none:['به هیچ شبکه‌ای وصل نیست','یک شبکه را اسکن و انتخاب کنید']}[st]||['—',''];
- return `<div class=row id=wst><span>${M[0]}<small>${M[1]}</small></span>${st=='connected'||st=='dhcp'||st=='searching'?'<button class=p onclick=modemOff()>قطع اتصال</button>':''}</div>`}
+let MW;function modemWatch(){clearTimeout(MW);if(!$('#wm')||WT!='modem'||!MS||!(MS.job||MS.st=='searching'||MS.st=='dhcp'))return;MW=setTimeout(async()=>{if(!$('#wm')||WT!='modem')return;MS=await api('wstatus');const e=$('#wst');if(e)e.outerHTML=mrow(MS);modemWatch()},3000)}
+const WERR={key:'رمز عبور اشتباه است',notfound:'شبکه پیدا نشد؛ نام را بررسی کنید (روتر فقط ۲٫۴ گیگاهرتز را می‌بیند)',dhcp:'وصل شد ولی IP نگرفت؛ DHCP مودم را بررسی کنید',subnet:'محدوده‌ی IP مودم و روتر یکی است؛ IP یکی را عوض کنید',fail:'اتصال ناموفق بود؛ رمز و فاصله از مودم را بررسی کنید'};
+function mrow(s){const st=s.job?'job':s.st||'none',cfg=H(s.cfg||s.ssid||''),M={job:['در حال اتصال…','وای‌فای روتر چند ثانیه قطع می‌شود'],connected:['متصل به <b>'+H(s.ssid)+'</b>','سیگنال '+fa(s.q)+'٪ · IP '+H(s.ip||'—')],subnet:['به <b>'+H(s.ssid)+'</b> وصل شد',WERR.subnet],dhcp:['به <b>'+H(s.ssid)+'</b> وصل شد','در حال دریافت IP از مودم…'],searching:['در حال اتصال به <b>'+cfg+'</b>…','اگر تا ۵ دقیقه وصل نشود، موقتاً متوقف می‌شود'],parked:['<b>'+cfg+'</b> در دسترس نیست','وقتی دوباره دیده شود، خودکار وصل می‌شود'],off:[cfg?'اتصال به <b>'+cfg+'</b> غیرفعال است':'وای‌فای خاموش است','برای اتصال دوباره، شبکه را اسکن و انتخاب کنید'],none:['به هیچ شبکه‌ای وصل نیست','یک شبکه را اسکن و انتخاب کنید']}[st]||['—',''];
+ return `<div class=row id=wst><span>${M[0]}<small>${M[1]}${!s.job&&s.res&&s.res!='ok'?'<br>آخرین تلاش: '+(WERR[s.res]||WERR.fail):''}</small></span>${['connected','subnet','dhcp','searching','parked'].includes(st)?'<button class=p onclick=modemOff()>قطع اتصال</button>':''}</div>`}
 let MM=0;
 function modemDraw(list){const s=MS||{};let h=mrow(s);
  h+=`<div class=wbtns><button class=p id=wscb onclick=modemScan()>${ic('search')} اسکن شبکه‌ها</button><button onclick="MM=!MM;MSEL='';modemDraw(MS.list||[])">${ic('plus')} افزودن دستی</button></div>`;
@@ -437,11 +440,13 @@ function modemDraw(list){const s=MS||{};let h=mrow(s);
  $('#wm').innerHTML=h;MS.list=list}
 async function modemScan(){$('#wscb').disabled=true;$('#wscb').textContent='در حال اسکن…';const r=await api('wscan');MSEL='';modemDraw(r.list||[])}
 function modemPick(s){MSEL=s;modemDraw(MS.list||[])}
-async function modemConnect(sec){const man=MM&&$('#mn'),ssid=man?$('#mn').value.trim():MSEL,k=$('#mk').value,n=(MS.list||[]).find(x=>x.ssid==MSEL)||{},sc=man?$('#msec').value:(n.sec||'');if(!ssid)return toast('نام شبکه را وارد کنید');if(sc&&k.length<8)return toast('رمز باید حداقل ۸ نویسه باشد');toast('در حال اتصال…');const lst=MS.list||[];// WiFi restarts while connecting, so the answer may never arrive: watch the status until the router is connected
-let r=null;api1('wconnect',{ssid,key:sc?k:'',sec:sc},null,45000).then(x=>r=x,()=>{});
-let st=null;for(let i=0;i<30;i++){await new Promise(z=>setTimeout(z,3000));if(r&&r.err)break;try{st=await api('wstatus')}catch(e){st=null;continue}if(i>0&&st.st=='connected'&&st.ssid==ssid)break}
-const ok=st&&st.st=='connected'&&st.ssid==ssid&&!(r&&r.err),err=r&&r.err;
-toast(ok?'متصل شد':err=='dhcp'?'به وای‌فای وصل شد ولی IP نگرفت؛ DHCP مودم را بررسی کنید':err?'اتصال ناموفق بود؛ رمز و فاصله از مودم را بررسی کنید':'پاسخی از روتر نیامد؛ صفحه را دوباره باز کنید');
+async function modemConnect(sec){const man=MM&&$('#mn'),ssid=man?$('#mn').value.trim():MSEL,k=$('#mk').value,n=(MS.list||[]).find(x=>x.ssid==MSEL)||{},sc=man?$('#msec').value:(n.sec||'');if(!ssid)return toast('نام شبکه را وارد کنید');if(sc&&k.length<8)return toast('رمز باید حداقل ۸ نویسه باشد');toast('در حال اتصال…');const lst=MS.list||[];
+let r;try{r=await api1('wconnect',{ssid,key:sc?k:'',sec:sc},null,15000)}catch(e){r=null}
+if(r&&r.err)return toast(r.err=='busy'?'یک اتصال دیگر در حال انجام است':'نام یا رمز نامعتبر است');
+// the router does the work in the background; the phone may drop off WiFi meanwhile, so only the status is asked
+let st=null;for(let i=0;i<40;i++){await new Promise(z=>setTimeout(z,3000));try{st=await api('wstatus')}catch(e){if(e===0)return;continue}if(!st.job&&(st.res||i>2))break}
+const ok=st&&!st.job&&st.res=='ok';
+toast(ok?'متصل شد':st&&!st.job?(WERR[st.res]||WERR.fail):'پاسخی از روتر نیامد؛ صفحه را دوباره باز کنید');
 MSEL='';MM=0;if(st)MS=st;if($('#wm')&&WT=='modem'){modemDraw(ok?[]:lst);modemWatch()}}
 async function modemOff(){await api('wdisc');toast('اتصال قطع شد');const l=MS.list||[];MS=await api('wstatus');modemDraw(l)}
 async function wifiSave(){if(!$('#wo').checked&&!confirm('وای‌فای خاموش می‌شود. ادامه می‌دهید؟'))return;const r=await api('wifiset',{ssid:$('#ws').value,key:$('#wk').value,hide:$('#wh').checked?1:0,on:$('#wo').checked?1:0,sec:$('#wsec').value});toast(r.err=='short'?'رمز باید ۸ تا ۶۳ نویسه باشد':r.err=='nosae'?'این روتر از WPA3 پشتیبانی نمی‌کند (بسته‌ی wpad کامل لازم است)':r.err?'نام شبکه نامعتبر است':'ذخیره شد؛ وای‌فای چند ثانیه قطع می‌شود');if(!r.err)WD=await api('wifi')}

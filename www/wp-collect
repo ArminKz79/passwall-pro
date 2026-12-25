@@ -102,4 +102,6 @@ if [ "$(uci -q get $P.ks)" != 0 ] && [ "$(uci -q get $G.enabled)" = 1 ]; then
   elif [ $bad = 1 ]; then /usr/bin/wp-ks arm; fi
 else /usr/bin/wp-ks disarm; fi
 /usr/bin/wp-ks v6
+# v1.4: modem WiFi watchdog
+[ -x /www/cgi-bin/passwallpro-api ] && REQUEST_METHOD= /www/cgi-bin/passwallpro-api wwatch >/dev/null 2>&1
 /usr/bin/wp-ks patch   # v1.5: keeps the kill-switch hook in /etc/init.d/passwall (a Passwall update replaces that file)
