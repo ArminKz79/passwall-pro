@@ -1,12 +1,12 @@
 #!/bin/sh
-# Passwall Pro v1.1 installer / uninstaller (OpenWrt 24.10 = opkg, OpenWrt 25.12+ = apk).
+# Passwall Pro v1.2 installer / uninstaller (OpenWrt 24.10 = opkg, OpenWrt 25.12+ = apk).
 # Usage: sh install.sh        -> asks what to do
 #        sh install.sh 1      -> install      |  sh install.sh 2 -> quick update (panel files only)
 #        sh install.sh 3      -> USB extra memory (extroot)
 #        sh install.sh 4      -> remove completely
 REPO="https://raw.githubusercontent.com/ArminKz79/passwall-pro/main"
 IRD=/usr/share/passwallpro
-VER=1.1
+VER=1.2
 VF=/etc/passwallpro-version
 clr(){ [ -t 1 ] && { clear 2>/dev/null || printf '\033[2J\033[H'; }; }
 is_inst(){ [ -f /www/passwallpro/index.html ] && [ -f /www/cgi-bin/passwallpro-api ]; }
@@ -351,6 +351,13 @@ if [ ! -x /usr/bin/sing-box ]; then
   if [ "$(free_kb /overlay)" -ge $((NSB+20000)) ]; then
     echo "Installing the sing-box core..."; pm_add sing-box || warn "sing-box was not installed; Passwall Pro works without it"
   else warn "sing-box skipped: not enough storage (needs ~$NSB KB, set up USB storage first)"; fi
+fi
+# Hysteria core (optional): same rule as sing-box, installed only when the storage is large enough
+if [ ! -x /usr/bin/hysteria ]; then
+  NHY=$(pkg_kb hysteria); [ -n "$NHY" ] || NHY=10000
+  if [ "$(free_kb /overlay)" -gt $((NHY + 3000)) ]; then
+    echo "Installing the Hysteria core..."; pm_add hysteria || warn "hysteria was not installed; Passwall Pro works without it"
+  else warn "hysteria skipped: not enough storage (needs ~$NHY KB, set up USB storage first)"; fi
 fi
 # v1.83: miniupnpd (automatic port opening for consoles/games, Game tab). Optional and OFF: the package is tiny (~100 KB on storage) and does nothing and uses no RAM/CPU
 # until it is switched on from the panel. It is only installed when there is plenty of free storage, and a failure never stops the install.

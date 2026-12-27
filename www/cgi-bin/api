@@ -1496,11 +1496,22 @@ newer(){ : >$CF.new; for n in luci-app-passwall geoview chinadns-ng xray-core si
 # opkg: refresh only the Passwall feeds (much faster); same signature check, same lists dir
 fast(){ [ $PM = opkg ] || return 1; grep -h '^src.*passwall' /etc/opkg/customfeeds.conf >$CF.src 2>/dev/null || return 1
   { grep -v '^src' /etc/opkg.conf; cat $CF.src; } >$CF.conf; opkg -f $CF.conf update >$CF.log 2>&1; }
-if [ "$1" = chk ]; then fast || $PM update >$CF.log 2>&1 || { sleep 3; $PM update >$CF.log 2>&1; } || end fail; newer; end done; fi
+# check only (opkg): read the two Passwall package indexes directly, in parallel; nothing is installed from this download
+quick(){ [ $PM = opkg ] || return 1; rm -f $CF.ix*; i=0
+  for u in $(awk '/^src\/gz/&&/passwall/{print $3}' /etc/opkg/customfeeds.conf); do i=$((i+1))
+    ( wget -q -T 15 -O $CF.ix$i.gz "$u/Packages.gz" && gunzip -c $CF.ix$i.gz >$CF.ix$i || : >$CF.ixbad ) & done
+  wait; [ $i -gt 0 ] && [ ! -f $CF.ixbad ] || return 1
+  : >$CF.new
+  for n in luci-app-passwall geoview chinadns-ng xray-core sing-box hysteria; do
+    v=$(awk -v p="$n" '$1=="Package:"{on=($2==p)} on&&$1=="Version:"{print $2;exit}' $CF.ix[0-9] 2>/dev/null); [ -n "$v" ] || continue
+    o=$(sed -n 's/^Version: //p' /usr/lib/opkg/info/$n.control 2>/dev/null)
+    [ -z "$o" ] || opkg compare-versions "$v" '>>' "$o" || continue
+    echo "$n $v" >>$CF.new; done; rm -f $CF.ix*; }
+if [ "$1" = chk ]; then quick && end done; fast || $PM update >$CF.log 2>&1 || { sleep 3; $PM update >$CF.log 2>&1; } || end fail; newer; end done; fi
 [ -n "$2" ] || end fail
 if [ $PM = opkg ]; then
   # dependencies may come from the OpenWrt feeds, whose lists are lost on reboot
-  [ -f /var/opkg-lists/openwrt_base ] || opkg update >$CF.log 2>&1 || end fail
+  if [ -f /var/opkg-lists/openwrt_base ]; then fast; else opkg update >$CF.log 2>&1; fi || end fail
   need=$(opkg info "$2" 2>/dev/null|awk '/^Installed-Size:/{if($2>m)m=$2}END{print int(m/1024)}')
   [ "$(df -k /overlay|awk 'END{print $4+0}')" -ge "${need:-0}" ] || end space
   if [ -f "/usr/lib/opkg/info/$2.control" ]; then opkg upgrade "$2"; else opkg install "$2"; fi >$CF.log 2>&1 || end fail
