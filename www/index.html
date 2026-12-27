@@ -174,7 +174,7 @@ function theme(){const d=document.documentElement.dataset.t=='dark'?'light':'dar
 if(MQ){const f=()=>applyT();MQ.addEventListener?MQ.addEventListener('change',f):MQ.addListener&&MQ.addListener(f)}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)applyT()});
 applyT();
-const PV='1.0';
+const PV='1.1';
 /* v2.15: Gregorian YYYY-MM-DD -> Jalali (Shamsi) YYYY/MM/DD with Persian digits */
 const jal=d=>{const m=/^(\d{4})-(\d{2})-(\d{2})(?: (\d{2}):(\d{2}))?$/.exec(d||'');if(!m)return d||'';let gy=+m[1],gm=+m[2],gd=+m[3];const g=[0,31,59,90,120,151,181,212,243,273,304,334];let gy2=gm>2?gy+1:gy,days=355666+365*gy+Math.floor((gy2+3)/4)-Math.floor((gy2+99)/100)+Math.floor((gy2+399)/400)+gd+g[gm-1],jy=-1595+33*Math.floor(days/12053);days%=12053;jy+=4*Math.floor(days/1461);days%=1461;if(days>365){jy+=Math.floor((days-1)/365);days=(days-1)%365}const jm=days<186?1+Math.floor(days/31):7+Math.floor((days-186)/30),jd=1+(days<186?days%31:(days-186)%30);return fa(jy+'/'+String(jm).padStart(2,'0')+'/'+String(jd).padStart(2,'0'))+(m[4]?' - '+fa(m[4]+':'+m[5]):'')};
 /* v1.83: the "powered on since" time on the System page counts every second */setInterval(()=>{const e=document.getElementById('upt');if(PG=='sys'&&e&&window.UPB&&!document.hidden)e.innerHTML=dur(window.UPB.v+(Date.now()-window.UPB.t)/1000)},1000);
@@ -683,6 +683,7 @@ async function dnsAll(){const t=DN.tab,list=LS(t);$('#dab').disabled=true;DPG[t]
  if($('#dab'))$('#dab').disabled=false}
 // ---------- System
 R.sys=async()=>{const s=await api('status');if(PG!='sys')return;window.UPB={v:+s.up||0,t:Date.now()};const ru=Math.round((s.memu!=null?s.memu:s.memt-s.mema)/1024),rt=Math.round(s.memt/1024);$('#pg').innerHTML=card('ram','منابع','',`<div class=cb><div class=row><span>پردازنده${s.cm?'<small>'+(s.cores>1?fa(s.cores)+' هسته · ':'')+'<bdi dir=ltr>'+H(s.cm)+'</bdi></small>':''}</span><b id=cpv>${sysV(s)[0]}</b></div><div class=row><span>حافظه رم</span><b id=rmv>${sysV(s)[1]}</b></div><div class=row><span>فضای ذخیره‌سازی</span><b id=dsv>${sysV(s)[2]}</b></div><div class=row><span>آپ‌تایم</span><b id=upt>${dur(s.up)}</b></div></div>`)+
+compCard()+
 card('refresh','نسخه و به‌روزرسانی','نسخه‌ی نصب‌شده‌ی پنل',`<div class=cb><div class=row><span>نسخه‌ی نصب‌شده</span><b class=ltr id=pv>v${PV}</b></div><div class=row><span>آخرین نسخه</span><b class=ltr id=pl>—</b></div><div style="display:flex;gap:8px;margin-top:10px"><button class=p id=pub style="flex:1 1 0;min-width:0;display:flex;align-items:center;justify-content:center;gap:8px;line-height:1" onclick=selfUpd()>${ic('dl')}<span>به‌روزرسانی پنل</span></button><button id=pcb style="flex:1 1 0;min-width:0;display:flex;align-items:center;justify-content:center;gap:6px;line-height:1;white-space:nowrap" onclick=verInit(1)>${ic('sync')}<span>بررسی آپدیت</span></button></div><p class=m id=pm>برای آپدیت لازم است تا اینترنت روتر متصل باشد.</p></div>`)+
   card('cog','عملیات','',`<div class=acts><button onclick=restartPw()>${ic('refresh')}راه‌اندازی مجدد</button><button class=d onclick="confirm('روتر ریبوت شود؟')&&api('reboot').then(()=>toast('در حال ریبوت…'))">${ic('rbt')}ریبوت روتر</button></div>`)+
  card('cog','پشتیبان‌گیری و بازیابی','برای بعد از ریست روتر',`<div class=cb><div class=acts><button onclick=bkDown()>دانلود پشتیبان</button><button onclick="$('#bkf').click()">بازیابی از فایل</button></div><input type=file id=bkf accept=".gz,.tgz,.tar.gz" hidden onchange=bkUp(this)><p class=m>فایل پشتیبان شامل تمام کانفیگ‌ها، اشتراک‌ها و تنظیمات فیلترشکن و پنل است. به‌دلیل وجود لینک‌ها و کلیدهای اتصال، آن را در جای امن نگه دارید. پس از ریست روتر و نصب مجدد، فایل را از همین بخش بازیابی کنید.</p></div>`)+
@@ -722,3 +723,15 @@ function sysLive(){clearInterval(T);let b=0,k=0;T=setInterval(async()=>{if(docum
 </script>
 <script id=wpidle>(()=>{const M=5*60000;let t=Date.now();const c=()=>{if(!document.getElementById('app').hidden&&Date.now()-t>M)logout()},a=()=>{c();t=Date.now()};['pointerdown','pointermove','keydown','wheel','touchstart','scroll'].forEach(e=>addEventListener(e,a,{capture:true,passive:true}));document.addEventListener('visibilitychange',c);setInterval(c,10000)})()</script>
 <style id=wpdv>@media(max-width:780px){body .dv{display:grid;grid-template-columns:36px minmax(0,1fr) auto;gap:10px;align-items:start;padding:12px}body .dv .nm{display:flex;flex-wrap:wrap;gap:5px;min-width:0}body .dv .nm b{flex:0 0 100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}body .dv .nm .tag{margin:0}body .dv .sp2{min-width:78px;line-height:1.8;white-space:nowrap}body .dv .ab{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;width:100%;margin:0}body .dv .ab button{width:100%;padding:9px 4px;justify-content:center;text-align:center}}</style>
+<script id=wpcomp>
+const CN={'luci-app-passwall':'Passwall','geoview':'Geoview','chinadns-ng':'ChinaDNS-NG','xray-core':'Xray','sing-box':'Sing-Box','hysteria':'Hysteria'};
+let CMPT,CMPC={},CMPP='';
+function compCard(){setTimeout(()=>compLoad(),0);return card('sync','نسخه‌ی هسته‌ها','Passwall و برنامه‌های همراه',`<div class=cb><div id=cmp><p class=m>در حال بارگذاری…</p></div><p class=m id=cmpm></p></div>`)}
+async function compLoad(p){clearTimeout(CMPT);if(!document.getElementById('cmp'))return;let r;try{r=await api('comps',p||{})}catch(e){if(document.getElementById('cmp'))CMPT=setTimeout(()=>compLoad(),5000);return}const b=document.getElementById('cmp');if(!b||!r.list)return;const run=r.st=='run';
+if(r.st=='done'&&CMPP){CMPC[CMPP]=1;CMPP=''}if(r.st=='fail')CMPP='';
+b.innerHTML=r.list.map(x=>`<div class=row><span>${CN[x.p]}<small class=ltr>${x.v?H(x.v):'نصب نیست'}${x.n?' → '+H(x.n):''}</small></span>${x.n?`<button class=p ${run?'disabled':''} onclick="compUp('${x.p}')">آپدیت</button>`:!x.v?'':`<button ${run?'disabled':''} onclick="compChk('${x.p}')">${run&&CMPP==x.p?'…':CMPC[x.p]&&!run?'به‌روز است ✓':'بررسی آپدیت'}</button>`}</div>`).join('');
+$('#cmpm').textContent={run:'در حال انجام… ممکن است چند دقیقه طول بکشد',updated:'آپدیت انجام شد ✅',space:'فضای ذخیره‌سازی کافی نیست',fail:'انجام نشد؛ اینترنت روتر را بررسی کنید'}[r.st]||'';
+if(run)CMPT=setTimeout(()=>compLoad(),4000)}
+function compChk(p){CMPP=p;compLoad({do:'chk',p})}
+function compUp(p){if(confirm(CN[p]+' آپدیت شود؟ ممکن است فیلترشکن چند دقیقه قطع شود.'))compLoad({do:'up',p})}
+</script>

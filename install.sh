@@ -1,12 +1,12 @@
 #!/bin/sh
-# Passwall Pro v1.0 installer / uninstaller (OpenWrt 24.10 = opkg, OpenWrt 25.12+ = apk).
+# Passwall Pro v1.1 installer / uninstaller (OpenWrt 24.10 = opkg, OpenWrt 25.12+ = apk).
 # Usage: sh install.sh        -> asks what to do
 #        sh install.sh 1      -> install      |  sh install.sh 2 -> quick update (panel files only)
 #        sh install.sh 3      -> USB extra memory (extroot)
 #        sh install.sh 4      -> remove completely
 REPO="https://raw.githubusercontent.com/ArminKz79/passwall-pro/main"
 IRD=/usr/share/passwallpro
-VER=1.0
+VER=1.1
 VF=/etc/passwallpro-version
 clr(){ [ -t 1 ] && { clear 2>/dev/null || printf '\033[2J\033[H'; }; }
 is_inst(){ [ -f /www/passwallpro/index.html ] && [ -f /www/cgi-bin/passwallpro-api ]; }
@@ -274,7 +274,7 @@ done
 # 1b) feeds: pick a mirror whose feed (and signature file) is reachable, then require a clean signed 'opkg update'
 touch /etc/opkg/customfeeds.conf
 FEEDOK=0
-for B in $BASES; do
+for B in $BASES $BASES $BASES; do
   fetch $B/releases/packages-$RELEASE/$ARCH/passwall_luci/Packages.sig /tmp/wp.sig 40 || { warn "feed not reachable at $B"; continue; }
   sed -i '/openwrt-passwall-build/d' /etc/opkg/customfeeds.conf   # keep any other custom feeds
   for f in passwall_luci passwall_packages passwall2; do
@@ -282,7 +282,7 @@ for B in $BASES; do
   done
   rm -f /var/opkg-lists/passwall_luci /var/opkg-lists/passwall_packages /var/opkg-lists/passwall2*
   opkg update >/tmp/wp-update.log 2>&1; cat /tmp/wp-update.log
-  if grep -Eiq "signature check failed|bad signature" /tmp/wp-update.log; then warn "signature check failed for feeds from $B"; continue; fi
+  if grep -Eiq "signature check failed|bad signature" /tmp/wp-update.log; then warn "signature check failed for feeds from $B, trying again"; sleep 3; continue; fi
   [ -s /var/opkg-lists/passwall_luci ] && [ -s /var/opkg-lists/passwall_packages ] && { FEEDOK=1; break; }
   warn "feeds from $B could not be loaded"
 done
@@ -299,7 +299,7 @@ done
 [ $KEYOK = 1 ] || die "could not download a valid apk.pub from any mirror. Check the router's internet access (SourceForge may be blocked: use a VPN/hotspot for the install)."
 touch /etc/apk/repositories.d/customfeeds.list
 FEEDOK=0
-for B in $BASES; do
+for B in $BASES $BASES $BASES; do
   fetch $B/releases/packages-$RELEASE/$ARCH/passwall_luci/packages.adb /tmp/wp.adb 40 || { warn "feed not reachable at $B"; continue; }
   sed -i '/openwrt-passwall-build/d' /etc/apk/repositories.d/customfeeds.list   # keep any other custom feeds
   for f in passwall_packages passwall_luci passwall2; do
@@ -432,6 +432,24 @@ CM=$(cat /proc/sys/net/netfilter/nf_conntrack_max 2>/dev/null || echo 0)
 if [ "$CM" -gt 32768 ]; then
   sed -i '/nf_conntrack_max/d' /etc/sysctl.conf; echo "net.netfilter.nf_conntrack_max=32768" >> /etc/sysctl.conf; sysctl -w net.netfilter.nf_conntrack_max=32768 >/dev/null 2>&1
 fi
+
+# v1.2: geoview + geoip/geosite data, so that geoip:ir and geosite:category-ir work in the bypass lists. Optional: a failure never stops the installation.
+geo_install(){
+  [ -z "$RAMX" ] || { warn "geo rules skipped (RAM mode)"; return 0; }
+  if ! { pm_has geoview && pm_has v2ray-geoip && pm_has v2ray-geosite; }; then
+    need=0; for p in geoview v2ray-geoip v2ray-geosite; do k=$(pkg_kb $p); [ -n "$k" ] || k=10000; need=$((need+k)); done
+    [ "$(free_kb /overlay)" -ge $((need+5000)) ] || { warn "geo rules skipped: not enough storage (needs ~$need KB)"; return 0; }
+    for p in geoview v2ray-geoip v2ray-geosite; do pm_add $p || pm_add $p || warn "$p could not be installed"; done
+  fi
+  pm_has geoview && pm_has v2ray-geoip && pm_has v2ray-geosite || { warn "geo rules not added"; return 0; }
+  for e in ip:geoip:ir host:ir host:geosite:category-ir; do
+    f=/etc/passwallpro-custom.${e%%:*}; l=${e#*:}
+    [ -s $f ] && [ -n "$(tail -c1 $f)" ] && echo >>$f
+    grep -qx "$l" $f 2>/dev/null || echo "$l" >>$f
+  done
+  echo "Geo rules added: geoip:ir, ir, geosite:category-ir"
+}
+geo_install
 
 prog 82 "[4/6] Iran direct lists"
 iran_apply norestart   # v2.19: download + compose (Iran list + your own entries) into the folder Passwall reads

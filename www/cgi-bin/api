@@ -1476,6 +1476,41 @@ factoryreset)
   # the answer goes out first; the slow part (stopping Passwall, network reload) runs after it
   bgs "sleep 2; ${upr}/usr/bin/wp-pw stop; ${netr}sync"
   ok;;
+comps) # installed versions of Passwall and its cores; do=chk looks for newer packages in the router's feeds, do=up&p=NAME upgrades one
+  CF=$D/comp; L="luci-app-passwall geoview chinadns-ng xray-core sing-box hysteria"
+  do_=$(q do); p=$(q p)
+  busy=0; [ "$(cat $CF.st 2>/dev/null)" = run ] && [ -n "$(find $CF.st -mmin -10 2>/dev/null)" ] && busy=1
+  if [ $busy = 0 ] && { [ "$do_" = chk ] || [ "$do_" = up ]; }; then
+    case " $L " in *" $p "*) ;; *) p=;; esac
+    cat >$CF.sh <<'EOS'
+CF=/tmp/wp/comp
+end(){ echo "$1" >$CF.st; exit; }
+if command -v opkg >/dev/null 2>&1; then PM=opkg; else PM=apk; fi
+newer(){ : >$CF.new; for n in luci-app-passwall geoview chinadns-ng xray-core sing-box hysteria; do
+  if [ $PM = opkg ]; then v=$(opkg list-upgradable 2>/dev/null|awk -v p="$n" '$1==p{print $5;exit}')
+  else v=$(apk list -u "$n" 2>/dev/null|awk -v p="$n-" 'index($1,p)==1{print substr($1,length(p)+1);exit}'); fi
+  [ -n "$v" ] && echo "$n $v" >>$CF.new; done; }
+if [ "$1" = chk ]; then $PM update >$CF.log 2>&1 || end fail; newer; end done; fi
+[ -n "$2" ] || end fail
+if [ $PM = opkg ]; then
+  need=$(opkg info "$2" 2>/dev/null|awk '/^Installed-Size:/{if($2>m)m=$2}END{print int(m/1024)}')
+  [ "$(df -k /overlay|awk 'END{print $4+0}')" -ge "${need:-0}" ] || end space
+  opkg upgrade "$2" >$CF.log 2>&1 || end fail
+else apk add -u "$2" >$CF.log 2>&1 || end fail; fi
+case "$2" in sing-box|hysteria) ;; *) [ -x /usr/bin/wp-ks ] && /usr/bin/wp-ks patch
+  [ "$(uci -q get passwall.@global[0].enabled)" = 1 ] && /usr/bin/wp-pw restart;; esac
+newer; end updated
+EOS
+    if [ "$do_" = up ]; then case "$p" in luci-app-passwall|xray-core|chinadns-ng|geoview) ksarm;; esac; fi
+    echo run >$CF.st; bgs "sh $CF.sh $do_ $p"
+  fi
+  printf '{"st":"%s","list":[' "$(cat $CF.st 2>/dev/null|tr -dc a-z)"; c=
+  for n in $L; do
+    if command -v opkg >/dev/null 2>&1; then v=$(opkg list-installed "$n" 2>/dev/null|awk -v p="$n" '$1==p{print $3;exit}')
+    else v=$(apk list -I "$n" 2>/dev/null|awk -v p="$n-" 'index($1,p)==1{print substr($1,length(p)+1);exit}'); fi
+    nv=$(awk -v p="$n" '$1==p{print $2;exit}' $CF.new 2>/dev/null)
+    printf '%s{"p":"%s","v":"%s","n":"%s"}' "$c" "$n" "$(echo "$v"|esc)" "$(echo "$nv"|esc)"; c=,
+  done; echo ']}';;
 ver) # installed version + (optional) latest version on GitHub
   wplib >$D/getlib.sh; . $D/getlib.sh
   iv=$(cat /etc/passwallpro-version 2>/dev/null | head -n1 | tr -cd '0-9.')
