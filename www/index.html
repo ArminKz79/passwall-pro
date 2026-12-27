@@ -733,9 +733,9 @@ function compCard(){setTimeout(compOpen,0);return card('sync','نسخه‌ی ه�
 async function compLoad(p){clearTimeout(CMPT);if(!document.getElementById('cmp'))return;let r;try{r=await api('comps',p||{})}catch(e){if(document.getElementById('cmp'))CMPT=setTimeout(()=>compLoad(),5000);return}if(!r.list)return;try{localStorage.wpComp=JSON.stringify(r)}catch(e){}compShow(r);if(r.st=='run')CMPT=setTimeout(()=>compLoad(),4000)}
 function compShow(r){const b=document.getElementById('cmp');if(!b)return;const run=r.st=='run';
 if(r.st=='done'&&CMPP){CMPC[CMPP]=1;CMPP=''}const act=Object.keys(CMPK).length>0;if(r.st=='fail'){delete CMPK[CMPP];CMPP=''}
-b.innerHTML=r.list.map(y=>{const x={...y,n:CMPK[y.p]&&!(run&&CMPP==y.p)?y.n:''};return `<div class=row><span>${CN[x.p]}<small class=ltr>${x.v?H(x.v):r.skel?'…':'نصب نیست'}${x.n?' → '+H(x.n):''}</small></span>${x.n?`<button class=p ${run?'disabled':''} onclick="compUp('${x.p}')">آپدیت</button>`:!x.v?'':`<button ${run?'disabled':''} onclick="compChk('${x.p}')">${run&&CMPP==x.p?'…':CMPC[x.p]&&!run?'به‌روز است ✓':'بررسی آپدیت'}</button>`}</div>`}).join('');
-$('#cmpm').textContent=(run||act)&&{run:'در حال انجام… ممکن است چند دقیقه طول بکشد',updated:'آپدیت انجام شد ✅',space:'فضای ذخیره‌سازی کافی نیست',fail:'انجام نشد؛ اینترنت روتر را بررسی کنید'}[r.st]||''}
+b.innerHTML=r.list.map(y=>{const x={...y,n:CMPK[y.p]&&!(run&&CMPP==y.p)?y.n:''};return `<div class=row><span>${CN[x.p]}<small class=ltr>${x.v?H(x.v):r.skel?'…':'نصب نیست'}${x.n?' → '+H(x.n):''}</small></span><span style="display:flex;gap:6px"><button ${run?'disabled':''} onclick="compChk('${x.p}')">${run&&CMPP==x.p?'…':CMPC[x.p]&&!run&&!x.n?(x.v?'به‌روز است ✓':'در مخزن نیست'):'بررسی آپدیت'}</button>${x.n?`<button class=p ${run?'disabled':''} onclick="compUp('${x.p}',${x.v?0:1})">${x.v?'آپدیت':'نصب'}</button>`:''}</span></div>`}).join('');
+$('#cmpm').textContent=(run||act)&&{run:'در حال انجام… ممکن است چند دقیقه طول بکشد',updated:'انجام شد ✅',space:'فضای ذخیره‌سازی کافی نیست',fail:'انجام نشد؛ اینترنت روتر را بررسی کنید'}[r.st]||''}
 function compChk(p){CMPP=p;CMPK[p]=1;delete CMPC[p];compLoad({do:'chk',p})}
-function compUp(p){if(confirm(CN[p]+' آپدیت شود؟ ممکن است فیلترشکن چند دقیقه قطع شود.'))CMPK[p]=1,compLoad({do:'up',p})}
+function compUp(p,i){if(confirm(CN[p]+(i?' نصب':' آپدیت')+' شود؟ ممکن است فیلترشکن چند دقیقه قطع شود.'))CMPK[p]=1,compLoad({do:'up',p})}
 </script>
 <style id=wpcmp>#cmp .row>span{flex:1;min-width:0;text-align:right}#cmp .row small{display:block;width:100%;text-align:right}</style>

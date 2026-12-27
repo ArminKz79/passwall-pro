@@ -1489,13 +1489,21 @@ if command -v opkg >/dev/null 2>&1; then PM=opkg; else PM=apk; fi
 newer(){ : >$CF.new; for n in luci-app-passwall geoview chinadns-ng xray-core sing-box hysteria; do
   if [ $PM = opkg ]; then v=$(opkg list-upgradable 2>/dev/null|awk -v p="$n" '$1==p{print $5;exit}')
   else v=$(apk list -u "$n" 2>/dev/null|awk -v p="$n-" 'index($1,p)==1{print substr($1,length(p)+1);exit}'); fi
-  [ -n "$v" ] && echo "$n $v" >>$CF.new; done; }
-if [ "$1" = chk ]; then $PM update >$CF.log 2>&1 || { sleep 3; $PM update >$CF.log 2>&1; } || end fail; newer; end done; fi
+     # not installed: offer the version in the feed
+   if [ $PM = opkg ]; then [ -f /usr/lib/opkg/info/$n.control ] || v=$(opkg list "$n" 2>/dev/null|awk -v p="$n" '$1==p{print $3;exit}')
+   else apk info -e "$n" >/dev/null 2>&1 || v=$(apk search -x "$n" 2>/dev/null|awk -v p="$n-" 'index($1,p)==1{print substr($1,length(p)+1);exit}'); fi
+   [ -n "$v" ] && echo "$n $v" >>$CF.new; done; }
+# opkg: refresh only the Passwall feeds (much faster); same signature check, same lists dir
+fast(){ [ $PM = opkg ] || return 1; grep -h '^src.*passwall' /etc/opkg/customfeeds.conf >$CF.src 2>/dev/null || return 1
+  { grep -v '^src' /etc/opkg.conf; cat $CF.src; } >$CF.conf; opkg -f $CF.conf update >$CF.log 2>&1; }
+if [ "$1" = chk ]; then fast || $PM update >$CF.log 2>&1 || { sleep 3; $PM update >$CF.log 2>&1; } || end fail; newer; end done; fi
 [ -n "$2" ] || end fail
 if [ $PM = opkg ]; then
+  # dependencies may come from the OpenWrt feeds, whose lists are lost on reboot
+  [ -f /var/opkg-lists/openwrt_base ] || opkg update >$CF.log 2>&1 || end fail
   need=$(opkg info "$2" 2>/dev/null|awk '/^Installed-Size:/{if($2>m)m=$2}END{print int(m/1024)}')
   [ "$(df -k /overlay|awk 'END{print $4+0}')" -ge "${need:-0}" ] || end space
-  opkg upgrade "$2" >$CF.log 2>&1 || end fail
+  if [ -f "/usr/lib/opkg/info/$2.control" ]; then opkg upgrade "$2"; else opkg install "$2"; fi >$CF.log 2>&1 || end fail
 else apk add -u "$2" >$CF.log 2>&1 || end fail; fi
 case "$2" in sing-box|hysteria) ;; *) [ -x /usr/bin/wp-ks ] && /usr/bin/wp-ks patch
   [ "$(uci -q get passwall.@global[0].enabled)" = 1 ] && /usr/bin/wp-pw restart;; esac
