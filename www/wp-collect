@@ -5,6 +5,7 @@ D=/tmp/wp; mkdir -p $D
 L=$D/lock
 if ! mkdir $L 2>/dev/null; then kill -0 "$(cat $L/pid 2>/dev/null)" 2>/dev/null && exit 0; rm -rf $L; mkdir $L 2>/dev/null || exit 0; fi
 echo $$ >$L/pid; trap 'rm -rf $L' EXIT
+[ -x /usr/bin/wp-ks ] && /usr/bin/wp-ks cfgsave
  P=passwallpro.main; G='passwall.@global[0]'
 nodeok(){ [ -n "$1" ] && [ "$(uci -q get passwall.$1)" = nodes ]; }
 cur(){ n=$(uci -q get $G.node); nodeok "$n" && { echo "$n"; return; }; uci -q get $G.tcp_node; }

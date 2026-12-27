@@ -108,7 +108,7 @@ direct(){ M=$1; V=$2; LV=$D/direct_live; touch $LV
 HOOK='[ -x /usr/bin/wp-ks ] && case "$action" in boot|start|restart|reload|stop) /usr/bin/wp-ks initarm >/dev/null 2>&1 </dev/null;; esac # wp-ks-hook'
 patch(){ I=/etc/init.d/passwall; [ -f $I ] || return 0; grep -qxF "$HOOK" $I && return 0
   sed -i '/wp-ks-hook/d' $I
-  { sed -n 1p $I; printf '%s\n' "$HOOK"; sed 1d $I; } >$D/init.wpn 2>/dev/null && sh -n $D/init.wpn 2>/dev/null && cat $D/init.wpn >$I; rm -f $D/init.wpn; return 0; }
+  { sed -n 1p $I; printf '%s\n' "$HOOK"; sed 1d $I; } >$D/init.wpn 2>/dev/null && sh -n $D/init.wpn 2>/dev/null && cp -p $I $I.wpn && cat $D/init.wpn >$I.wpn && sync && mv -f $I.wpn $I; rm -f $D/init.wpn $I.wpn; return 0; }
 unpatch(){ I=/etc/init.d/passwall; [ -f $I ] && grep -q 'wp-ks-hook' $I && sed -i '/wp-ks-hook/d' $I; return 0; }
 initarm(){ [ "$(uci -q get $P.ks)" != 0 ] && [ "$(uci -q get $G.enabled)" = 1 ] || return 0
   command -v nft >/dev/null 2>&1 || return 0
@@ -116,7 +116,16 @@ initarm(){ [ "$(uci -q get $P.ks)" != 0 ] && [ "$(uci -q get $G.enabled)" = 1 ] 
   # not started by wp-pw (it arms itself and verifies the tunnel afterwards): the collector releases the kill switch once the tunnel is verified (guarded, refuses while init.d/passwall runs)
   [ -d $D/pwlock ] || ( sleep 8; /usr/bin/wp-collect; sleep 12; /usr/bin/wp-collect ) >/dev/null 2>&1 </dev/null &
   return 0; }
+# power cuts can leave a config file empty or broken: keep a last good copy (refreshed by the collector) and bring it back at boot
+GC=/etc/passwallpro-good
+cfgok(){ [ -s /etc/config/$1 ] && uci -q show $1 >/dev/null 2>&1; }
+cfgsave(){ mkdir -p $GC; chmod 700 $GC; for c in passwall passwallpro network wireless firewall dhcp; do
+    cfgok $c && ! cmp -s /etc/config/$c $GC/$c && cp -p /etc/config/$c $GC/$c.new && sync && mv -f $GC/$c.new $GC/$c; done; return 0; }
+cfgheal(){ for c in passwall passwallpro network wireless firewall dhcp; do
+    cfgok $c && continue; [ -s $GC/$c ] || continue
+    cp -p $GC/$c /etc/config/$c.new && sync && mv -f /etc/config/$c.new /etc/config/$c && logger -t passwallpro "restored damaged config: $c"; done; return 0; }
 case "$1" in
+  cfgsave) cfgsave;;
   patch) patch;;
   unpatch) unpatch;;
   initarm) initarm;;
@@ -135,6 +144,7 @@ case "$1" in
   blk) command -v nft >/dev/null 2>&1 && blk;;
   unblk) nft delete table inet wpblk >/dev/null 2>&1;;
   boot) # fail closed from the first second: stay armed until the collector confirms the tunnel works
+    cfgheal
     uci -q get firewall.wp_ks >/dev/null && { uci -q delete firewall.wp_ks; uci commit firewall; }   # old (v1-v6) method
     command -v nft >/dev/null 2>&1 && blk
     # v2.56: armed as the very first thing after the kernel modules are loaded (init script START=11, before dnsmasq / firewall / network / Wi-Fi) and again after the firewall and

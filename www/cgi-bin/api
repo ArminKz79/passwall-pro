@@ -19,6 +19,8 @@ SID=$(q sid); case "$SID" in ""|*[!0-9a-f]*) echo '{"err":"auth"}';exit;; esac
 [ ${#SID} = 32 ] && [ "$(ubus call session get "{\"ubus_rpc_session\":\"$SID\"}" 2>/dev/null|jsonfilter -e '@.values.username' 2>/dev/null)" = root ] || { echo '{"err":"auth"}';exit; }
 fi
 G='passwall.@global[0]'; P=passwallpro.main
+# flush every saved setting to storage at once (power cuts)
+uci(){ command uci "$@"; _r=$?; case " $* " in *" commit "*) sync;; esac; return $_r; }
 # background jobs must close every fd, or uhttpd waits for them
 bgs(){ ( sh -c "$1" >/dev/null 2>&1 </dev/null & ); }
 # v2.20: ksarm = arm AND forget the old "tunnel verified" mark (a stale mark let the collector / status check release the kill switch in the middle of a restart: the Iranian IP leaked).
@@ -1429,7 +1431,7 @@ restore)
   head -n1 $T/BACKUP|grep -q '^passwallpro-backup ' || bad
   uci -c $T/etc/config -q show passwall >/dev/null 2>&1 && [ -n "$(uci -c $T/etc/config -q get passwall.@global[0])" ] || bad
   if [ -f $T/etc/config/passwallpro ]; then uci -c $T/etc/config -q show passwallpro >/dev/null 2>&1 || bad; fi
-  for f in $BKF; do [ -f $T/$f ] || continue; cp $T/$f /$f.rs && mv /$f.rs /$f; done
+  for f in $BKF; do [ -f $T/$f ] || continue; cp $T/$f /$f.rs && sync && mv /$f.rs /$f; done; sync
   [ "$(uci -q get $P)" = main ] || { uci set $P=main; uci commit passwallpro; }
   rm -rf $T $D/rs.tgz
   ircompose; [ -s /etc/passwallpro-blocked ] && /usr/bin/wp-ks blk
@@ -1507,22 +1509,75 @@ quick(){ [ $PM = opkg ] || return 1; rm -f $CF.ix*; i=0
     o=$(sed -n 's/^Version: //p' /usr/lib/opkg/info/$n.control 2>/dev/null)
     [ -z "$o" ] || opkg compare-versions "$v" '>>' "$o" || continue
     echo "$n $v" >>$CF.new; done; rm -f $CF.ix*; }
-if [ "$1" = chk ]; then quick && end done; fast || $PM update >$CF.log 2>&1 || { sleep 3; $PM update >$CF.log 2>&1; } || end fail; newer; end done; fi
+if [ "$1" = chk ]; then quick && end done; if [ $PM = opkg ]; then fast || end fail; newer; end done; fi; $PM update >$CF.log 2>&1 || { sleep 3; $PM update >$CF.log 2>&1; } || end fail; newer; end done; fi
 [ -n "$2" ] || end fail
+# Passwall and Xray must match (a newer Passwall refuses to start an older Xray): both are updated together
+pk=$2; [ "$2" = luci-app-passwall ] && pk="xray-core luci-app-passwall"
 if [ $PM = opkg ]; then
-  # dependencies may come from the OpenWrt feeds, whose lists are lost on reboot
-  if [ -f /var/opkg-lists/openwrt_base ]; then fast; else opkg update >$CF.log 2>&1; fi || end fail
-  need=$(opkg info "$2" 2>/dev/null|awk '/^Installed-Size:/{if($2>m)m=$2}END{print int(m/1024)}')
-  [ "$(df -k /overlay|awk 'END{print $4+0}')" -ge "${need:-0}" ] || end space
-  if [ -f "/usr/lib/opkg/info/$2.control" ]; then opkg upgrade "$2"; else opkg install "$2"; fi >$CF.log 2>&1 || end fail
-else apk add -u "$2" >$CF.log 2>&1 || end fail; fi
-case "$2" in sing-box|hysteria) ;; *) [ -x /usr/bin/wp-ks ] && /usr/bin/wp-ks patch
-  [ "$(uci -q get passwall.@global[0].enabled)" = 1 ] && /usr/bin/wp-pw restart;; esac
+  # safe update: 1) download everything with a time limit, 2) verify, 3) only then install from the local files
+  kt(){ for c in $(awk -v p="$1" '$4==p{print $1}' /proc/[0-9]*/stat 2>/dev/null); do kt "$c"; done; kill "$1" 2>/dev/null; }
+  lim(){ t=$1; shift; "$@" & j=$!; while kill -0 $j 2>/dev/null; do [ $t -gt 0 ] || { kt $j; wait $j 2>/dev/null; return 1; }; sleep 2; t=$((t-2)); done; wait $j; }
+  pidof opkg >/dev/null && end busy
+  back(){ /usr/bin/wp-rollback; [ "$(uci -q get passwall.@global[0].enabled)" = 1 ] && /usr/bin/wp-pw restart; newer; }
+  lim 120 fast || end net
+  echo run >$CF.st
+  W=$CF.dl; rm -rf $W; mkdir -p $W; cd $W || end fail
+  files=; need=0
+  for n in $pk; do
+    v=$(for f in /var/opkg-lists/*passwall*; do gunzip -c "$f"; done 2>/dev/null | awk -v p="$n" '$1=="Package:"{on=($2==p)} on&&$1=="Version:"{v=$2} on&&$1=="SHA256sum:"{h=$2} on&&$1=="Installed-Size:"{k=int($2/1024)} on&&NF==0{exit} END{if(h)print v,h,k+0}')
+    [ -n "$v" ] || end net
+    set -- $v
+    [ "$(sed -n 's/^Version: //p' /usr/lib/opkg/info/$n.control 2>/dev/null)" = "$1" ] && continue
+    lim 480 opkg download "$n" >>$CF.log 2>&1 || end net
+    f=$(ls $W/${n}_*.ipk 2>/dev/null | head -n1)
+    [ -n "$f" ] && [ "$(sha256sum "$f" | cut -d' ' -f1)" = "$2" ] || end net
+    files="$files $f"; need=$((need+$3)); echo run >$CF.st
+  done
+  if [ -n "$files" ]; then
+    [ "$(df -k /overlay|awk 'END{print $4+0}')" -ge $((need+2000)) ] || end space
+    # dependencies may come from the OpenWrt feeds, whose lists are lost on reboot
+    opkg install --noaction $files >>$CF.log 2>&1 || { lim 120 opkg update >>$CF.log 2>&1; opkg install --noaction $files >>$CF.log 2>&1 || end fail; }
+    # keep a copy of the installed version: restored after a failed update, or at boot after a power cut
+    cat >/usr/bin/wp-rollback <<'RB'
+#!/bin/sh
+B=$R/etc/passwallpro-backup
+[ -f $B/pending ] || exit 0
+while read -r f; do
+  if [ -e "$B/root$f" ] || [ -L "$B/root$f" ]; then mkdir -p "$R${f%/*}"; rm -f "$R$f"; cp -a "$B/root$f" "$R$f" || exit 1; fi
+done <$B/list
+sync; rm -f $B/pending; sync; rm -rf $B
+logger -t passwallpro "update rolled back to the previous version"
+RB
+    printf '#!/bin/sh /etc/rc.common\nSTART=18\nboot(){ /usr/bin/wp-rollback; }\nstart(){ :; }\n' >/etc/init.d/wp-recover
+    chmod 755 /usr/bin/wp-rollback /etc/init.d/wp-recover; /etc/init.d/wp-recover enable
+    B=/etc/passwallpro-backup; rm -rf $B; mkdir -p $B/root || end fail
+    { for n in $pk; do opkg files $n 2>/dev/null | grep '^/'; ls /usr/lib/opkg/info/$n.*; done; echo /usr/lib/opkg/status; echo /etc/config/passwall; } >$B/list
+    old=0; while read -r f; do [ -f "$f" ] && old=$((old+$(wc -c <"$f")/1024+1)); done <$B/list
+    [ "$(df -k /overlay|awk 'END{print $4+0}')" -ge $((need+old+2000)) ] || { rm -rf $B; end space; }
+    while read -r f; do [ -e "$f" ] || [ -L "$f" ] || continue; mkdir -p "$B/root${f%/*}" && cp -a "$f" "$B/root$f" || { rm -rf $B; end space; }; done <$B/list
+    sync; : >$B/pending; sync
+    # never interrupted by a time limit: a half-written package is worse than waiting
+    opkg install $files >>$CF.log 2>&1 || { back; end rolled; }
+  fi
+  cd /; rm -rf $W
+else for n in $pk; do apk add -u "$n" >$CF.log 2>&1 || end fail; done; fi
+# restart after every update (only when Passwall is switched on) and make sure it really came up
+[ -x /usr/bin/wp-ks ] && /usr/bin/wp-ks patch
+if [ "$(uci -q get passwall.@global[0].enabled)" = 1 ]; then
+  echo run >$CF.st; /usr/bin/wp-pw restart
+  i=0; until pidof xray >/dev/null || pidof sing-box >/dev/null || pidof hysteria >/dev/null; do i=$((i+1)); [ $i -lt 30 ] || { [ -f /etc/passwallpro-backup/pending ] && { back; end rolled; }; newer; end nostart; }; sleep 3; done
+fi
+# a new binary must at least run; then the backup is no longer needed
+if [ -f /etc/passwallpro-backup/pending ]; then
+  case " $pk " in *" xray-core "*) xray version >/dev/null 2>&1 || { back; end rolled; };; esac
+  rm -f /etc/passwallpro-backup/pending; sync; rm -rf /etc/passwallpro-backup
+fi
 newer; end updated
 EOS
-    if [ "$do_" = up ]; then case "$p" in luci-app-passwall|xray-core|chinadns-ng|geoview) ksarm;; esac; fi
+    if [ "$do_" = up ]; then [ -n "$p" ] && ksarm; fi
     echo run >$CF.st; bgs "sh $CF.sh $do_ $p"
   fi
+  [ $busy = 0 ] && [ "$do_" != chk ] && [ "$do_" != up ] && [ "$(cat $CF.st 2>/dev/null)" = run ] && echo fail >$CF.st
   printf '{"st":"%s","list":[' "$(cat $CF.st 2>/dev/null|tr -dc a-z)"; c=
   for n in $L; do
     if command -v opkg >/dev/null 2>&1; then v=$(sed -n "s/^Version: //p" /usr/lib/opkg/info/$n.control 2>/dev/null)

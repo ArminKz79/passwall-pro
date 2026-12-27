@@ -1,12 +1,12 @@
 #!/bin/sh
-# Passwall Pro v1.2 installer / uninstaller (OpenWrt 24.10 = opkg, OpenWrt 25.12+ = apk).
+# Passwall Pro v1.4 installer / uninstaller (OpenWrt 24.10 = opkg, OpenWrt 25.12+ = apk).
 # Usage: sh install.sh        -> asks what to do
 #        sh install.sh 1      -> install      |  sh install.sh 2 -> quick update (panel files only)
 #        sh install.sh 3      -> USB extra memory (extroot)
 #        sh install.sh 4      -> remove completely
 REPO="https://raw.githubusercontent.com/ArminKz79/passwall-pro/main"
 IRD=/usr/share/passwallpro
-VER=1.2
+VER=1.4
 VF=/etc/passwallpro-version
 clr(){ [ -t 1 ] && { clear 2>/dev/null || printf '\033[2J\033[H'; }; }
 is_inst(){ [ -f /www/passwallpro/index.html ] && [ -f /www/cgi-bin/passwallpro-api ]; }
@@ -81,16 +81,14 @@ echo "Panel files installed and verified."
 }
 put_panel() {
 mkdir -p /www/passwallpro /www/cgi-bin
-cp $W/index.html /www/passwallpro/index.html
-cp $W/vazirmatn.woff2 /www/passwallpro/vazirmatn.woff2
-cp $W/cgi-bin/api /www/cgi-bin/passwallpro-api; chmod 755 /www/cgi-bin/passwallpro-api
-cp $W/wp-collect /usr/bin/wp-collect; chmod 755 /usr/bin/wp-collect
-cp $W/wp-ks /usr/bin/wp-ks; chmod 755 /usr/bin/wp-ks
+# power-cut safe: copy every file next to its target first, flush to storage, then swap each one in with an atomic rename
+PL="index.html:/www/passwallpro/index.html vazirmatn.woff2:/www/passwallpro/vazirmatn.woff2 cgi-bin/api:/www/cgi-bin/passwallpro-api"
+for f in wp-collect wp-ks wp-speed wp-pw wp-mem wp-qos; do PL="$PL $f:/usr/bin/$f"; done
+for x in $PL; do cp "$W/${x%%:*}" "${x#*:}.new" || die "could not copy panel files (storage full?)"; case "$x" in *.html:*|*.woff2:*) chmod 644 "${x#*:}.new";; *) chmod 755 "${x#*:}.new";; esac; done
+sync
+for x in $PL; do mv -f "${x#*:}.new" "${x#*:}" || die "could not install ${x#*:}"; done
+sync
 [ -f /etc/init.d/passwall ] && /usr/bin/wp-ks patch   # v1.5: kill switch also arms on a direct /etc/init.d/passwall restart
-cp $W/wp-speed /usr/bin/wp-speed; chmod 755 /usr/bin/wp-speed
-cp $W/wp-pw /usr/bin/wp-pw; chmod 755 /usr/bin/wp-pw
-cp $W/wp-mem /usr/bin/wp-mem; chmod 755 /usr/bin/wp-mem
-cp $W/wp-qos /usr/bin/wp-qos; chmod 755 /usr/bin/wp-qos   # v1.8: per-device speed limit (does nothing until a limit is set)
 [ -s /etc/passwallpro-limits ] && ! grep -q wp-qos /etc/crontabs/root 2>/dev/null && echo "* * * * * /usr/bin/wp-qos tick" >> /etc/crontabs/root
 # v2.20: a network change (modem reconnect, Wi-Fi client drop) can make Passwall reload itself: the kill switch is armed first (wp-ks hotplug), the collector releases it after verifying the tunnel
 mkdir -p /etc/hotplug.d/iface
