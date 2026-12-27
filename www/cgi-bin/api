@@ -835,6 +835,7 @@ qos)
   # result of the last speed-limit apply: "" = fine, pkg = tc could not be installed (no internet?), space = not enough storage, tc = a rule was refused
   printf '{"err":"%s"}\n' "$(cat $D/qos.err 2>/dev/null|tr -dc 'a-z')";;
 traffic)
+  case "$QUERY_STRING" in *"&w=1"*) read -r up x </proc/uptime; printf '{"t":%s' "$up"; for i in $(iw dev 2>/dev/null|awk '/Interface/{i=$2}/type AP/{print i}'); do iw dev $i station dump 2>/dev/null; done|awk '/^Station/{m=tolower($2)} /rx bytes:/{r=$3} /tx bytes:/{if(m!="")printf ",%c%s%c:[%.0f,%.0f]",34,m,34,r,$3}'; echo '}'; exit;; esac
   # v1.62: result reused for 4 s (several open panels = one scan), and each conntrack line is read only up to its second "bytes="
   read -r tn x </proc/uptime; tn=${tn%.*}; tt=$(cat $D/traffic.t 2>/dev/null); case "$tt" in ""|*[!0-9]*) tt=0;; esac
   if [ -s $D/traffic.json ] && [ $tn -ge $tt ] && [ $((tn-tt)) -lt 2 ]; then cat $D/traffic.json; exit; fi
@@ -844,6 +845,7 @@ traffic)
   # Wi-Fi devices = the radio's own byte counters per MAC (exact; also offloaded and IPv6 traffic). "t" = router uptime of this snapshot.
   S=$D/traffic.s; [ -f $S ] || : >$S
   { read -r up x </proc/uptime; printf '{"t":%s' "$up"
+    for i in $(iw dev 2>/dev/null|awk '/Interface/{i=$2}/type AP/{print i}'); do iw dev $i station dump 2>/dev/null; done >$D/sta
     awk -v S="$S.n" -v first=$([ -s $S ] && echo 0 || echo 1) '
      FILENAME==ARGV[1] {if($1=="C"){PU[$2]=$3;PD[$2]=$4}else if($1=="T"){U[$2]=$3;D[$2]=$4};next}
      {s="";t="";sp="";dp="";nb=0;for(i=1;i<=NF;i++){if(s==""&&$i~/^src=/)s=substr($i,5);else if(t==""&&$i~/^dst=/)t=substr($i,5);else if(sp==""&&$i~/^sport=/)sp=substr($i,7);else if(dp==""&&$i~/^dport=/)dp=substr($i,7);else if($i~/^bytes=/){nb++;if(nb==1)u=substr($i,7)+0;else{d=substr($i,7)+0;break}}}
@@ -851,7 +853,7 @@ traffic)
       du=0;dd=0; if(!first){du=u;dd=d;if(k in PU && u>=PU[k] && d>=PD[k]){du=u-PU[k];dd=d-PD[k]}}
       U[s]+=du;D[s]+=dd}
      END{for(k in U){printf "T %s %.0f %.0f\n",k,U[k],D[k] >S; printf ",\"%s\":[%.0f,%.0f]",k,U[k],D[k]}}' $S $F 2>/dev/null
-    for i in $(iw dev 2>/dev/null|awk '/Interface/{i=$2}/type AP/{print i}'); do iw dev $i station dump 2>/dev/null; done|awk '
+    cat $D/sta|awk '
      /^Station/{m=tolower($2)} /rx bytes:/{r=$3} /tx bytes:/{if(m!="")printf ",\"%s\":[%.0f,%.0f]",m,r,$3}'
     echo '}'; } >$D/traffic.n
   [ -f $S.n ] && mv $S.n $S
