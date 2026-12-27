@@ -725,17 +725,17 @@ function sysLive(){clearInterval(T);let b=0,k=0;T=setInterval(async()=>{if(docum
 <style id=wpdv>@media(max-width:780px){body .dv{display:grid;grid-template-columns:36px minmax(0,1fr) auto;gap:10px;align-items:start;padding:12px}body .dv .nm{display:flex;flex-wrap:wrap;gap:5px;min-width:0}body .dv .nm b{flex:0 0 100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}body .dv .nm .tag{margin:0}body .dv .sp2{min-width:78px;line-height:1.8;white-space:nowrap}body .dv .ab{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;width:100%;margin:0}body .dv .ab button{width:100%;padding:9px 4px;justify-content:center;text-align:center}}</style>
 <script id=wpcomp>
 const CN={'luci-app-passwall':'Passwall','geoview':'Geoview','chinadns-ng':'ChinaDNS-NG','xray-core':'Xray','sing-box':'Sing-Box','hysteria':'Hysteria'};
-let CMPT,CMPC={},CMPP='';
+let CMPT,CMPC={},CMPP='',CMPK={}; // CMPK: rows the user checked/updated since this page was opened; only they may show a new version
 function compGet(){try{return JSON.parse(localStorage.wpComp||'null')}catch(e){return null}}
-// opening the page shows the saved list at once; the router is only asked the first time, or while a job is still running
-function compOpen(){const c=compGet();compShow(c||{st:'',skel:1,list:Object.keys(CN).map(p=>({p,v:'',n:''}))});if(!c||c.st=='run')compLoad()}
+// opening the page shows the saved list at once; then the installed versions are re-read from the router (no update check)
+function compOpen(){const c=compGet();compShow(c||{st:'',skel:1,list:Object.keys(CN).map(p=>({p,v:'',n:''}))});compLoad()}
 function compCard(){setTimeout(compOpen,0);return card('sync','نسخه‌ی هسته‌ها','Passwall و برنامه‌های همراه',`<div class=cb><div id=cmp><p class=m>در حال بارگذاری…</p></div><p class=m id=cmpm></p></div>`)}
 async function compLoad(p){clearTimeout(CMPT);if(!document.getElementById('cmp'))return;let r;try{r=await api('comps',p||{})}catch(e){if(document.getElementById('cmp'))CMPT=setTimeout(()=>compLoad(),5000);return}if(!r.list)return;try{localStorage.wpComp=JSON.stringify(r)}catch(e){}compShow(r);if(r.st=='run')CMPT=setTimeout(()=>compLoad(),4000)}
 function compShow(r){const b=document.getElementById('cmp');if(!b)return;const run=r.st=='run';
-if(r.st=='done'&&CMPP){CMPC[CMPP]=1;CMPP=''}if(r.st=='fail')CMPP='';
-b.innerHTML=r.list.map(x=>`<div class=row><span>${CN[x.p]}<small class=ltr>${x.v?H(x.v):r.skel?'…':'نصب نیست'}${x.n?' → '+H(x.n):''}</small></span>${x.n?`<button class=p ${run?'disabled':''} onclick="compUp('${x.p}')">آپدیت</button>`:!x.v?'':`<button ${run?'disabled':''} onclick="compChk('${x.p}')">${run&&CMPP==x.p?'…':CMPC[x.p]&&!run?'به‌روز است ✓':'بررسی آپدیت'}</button>`}</div>`).join('');
-$('#cmpm').textContent={run:'در حال انجام… ممکن است چند دقیقه طول بکشد',updated:'آپدیت انجام شد ✅',space:'فضای ذخیره‌سازی کافی نیست',fail:'انجام نشد؛ اینترنت روتر را بررسی کنید'}[r.st]||''}
-function compChk(p){CMPP=p;compLoad({do:'chk',p})}
-function compUp(p){if(confirm(CN[p]+' آپدیت شود؟ ممکن است فیلترشکن چند دقیقه قطع شود.'))compLoad({do:'up',p})}
+if(r.st=='done'&&CMPP){CMPC[CMPP]=1;CMPP=''}const act=Object.keys(CMPK).length>0;if(r.st=='fail'){delete CMPK[CMPP];CMPP=''}
+b.innerHTML=r.list.map(y=>{const x={...y,n:CMPK[y.p]&&!(run&&CMPP==y.p)?y.n:''};return `<div class=row><span>${CN[x.p]}<small class=ltr>${x.v?H(x.v):r.skel?'…':'نصب نیست'}${x.n?' → '+H(x.n):''}</small></span>${x.n?`<button class=p ${run?'disabled':''} onclick="compUp('${x.p}')">آپدیت</button>`:!x.v?'':`<button ${run?'disabled':''} onclick="compChk('${x.p}')">${run&&CMPP==x.p?'…':CMPC[x.p]&&!run?'به‌روز است ✓':'بررسی آپدیت'}</button>`}</div>`}).join('');
+$('#cmpm').textContent=(run||act)&&{run:'در حال انجام… ممکن است چند دقیقه طول بکشد',updated:'آپدیت انجام شد ✅',space:'فضای ذخیره‌سازی کافی نیست',fail:'انجام نشد؛ اینترنت روتر را بررسی کنید'}[r.st]||''}
+function compChk(p){CMPP=p;CMPK[p]=1;delete CMPC[p];compLoad({do:'chk',p})}
+function compUp(p){if(confirm(CN[p]+' آپدیت شود؟ ممکن است فیلترشکن چند دقیقه قطع شود.'))CMPK[p]=1,compLoad({do:'up',p})}
 </script>
 <style id=wpcmp>#cmp .row>span{flex:1;min-width:0;text-align:right}#cmp .row small{display:block;width:100%;text-align:right}</style>
