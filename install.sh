@@ -1,12 +1,12 @@
 #!/bin/sh
-# Passwall Pro v1.9 installer / uninstaller (OpenWrt 24.10 = opkg, OpenWrt 25.12+ = apk).
+# Passwall Pro v2.0 installer / uninstaller (OpenWrt 24.10 = opkg, OpenWrt 25.12+ = apk).
 # Usage: sh install.sh        -> asks what to do
 #        sh install.sh 1      -> install      |  sh install.sh 2 -> quick update (panel files only)
 #        sh install.sh 3      -> USB extra memory (extroot)
 #        sh install.sh 4      -> remove completely
 REPO="https://raw.githubusercontent.com/ArminKz79/passwall-pro/main"
 IRD=/usr/share/passwallpro
-VER=1.9
+VER=2.0
 VF=/etc/passwallpro-version
 clr(){ [ -t 1 ] && { clear 2>/dev/null || printf '\033[2J\033[H'; }; }
 is_inst(){ [ -f /www/passwallpro/index.html ] && [ -f /www/cgi-bin/passwallpro-api ]; }
@@ -186,6 +186,8 @@ is_inst || die "Passwall Pro is not installed. Choose 1 (Install) first."
 OLD=$(cat $VF 2>/dev/null); [ -n "$OLD" ] || OLD="older version"
 prog 10 "[1/3] Installing the latest panel files"
 dl_panel
+# started from the panel: from here on the update can no longer be cancelled (stop if a cancel came first)
+[ -z "$WPGUI" ] || mkdir /tmp/wp/upd.commit 2>/dev/null || exit 1
 prog 50 "[2/3] Replacing panel files"
 put_panel
 fix_delay

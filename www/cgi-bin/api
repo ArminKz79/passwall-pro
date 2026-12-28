@@ -1593,30 +1593,50 @@ ver) # installed version + (optional) latest version on GitHub
     # raw.githubusercontent.com caches "main" for minutes (a query string does not always bypass it). A commit-SHA URL is never stale, so: 1) ask the GitHub API for the newest commit,
     # 2) read install.sh from that exact commit, and in parallel from two "main" URLs; the highest version wins.
     GH=https://raw.githubusercontent.com/ArminKz79/passwall-pro; TS=$(date +%s)
-    sha=$(wpget 10 https://api.github.com/repos/ArminKz79/passwall-pro/commits/main "Accept: application/vnd.github.sha" | head -c 40)
-    case "$sha" in *[!0-9a-f]*|"") sha=;; *) [ ${#sha} = 40 ] || sha=;; esac
-    rm -f $D/gv1 $D/gv2 $D/gv3
-    [ -n "$sha" ] && ( wpget 10 "$GH/$sha/install.sh" | sed -n 's/^VER=//p' | head -n1 | tr -cd '0-9.' >$D/gv1 ) &
-    ( wpget 10 "$GH/main/install.sh?t=$TS" | sed -n 's/^VER=//p' | head -n1 | tr -cd '0-9.' >$D/gv2 ) &
-    ( wpget 10 "$GH/refs/heads/main/install.sh?t=$TS&r=$$" | sed -n 's/^VER=//p' | head -n1 | tr -cd '0-9.' >$D/gv3 ) &
-    wait
-    # first non-empty wins: the exact-commit result (never stale), then the two "main" URLs. No "highest wins": the repo version may also be LOWER than the installed one (downgrade/rollback)
-    for f in $D/gv1 $D/gv2 $D/gv3; do
-      v=$(cat $f 2>/dev/null); [ -n "$v" ] && { lv=$v; break; }
+    # v2.0: fast check. Only the first lines of install.sh are read (up to VER=), and the answer is returned as soon as it is known.
+    vg(){ _s=$(wpsock); _v=
+      [ -n "$_s" ] && _v=$(curl -sf -m 6 -x socks5h://$_s "$1" 2>/dev/null | sed -n '/^VER=/{s/^VER=//p;q;}' | tr -cd '0-9.')
+      [ -n "$_v" ] || _v=$(wget -qO- -T6 "$1" 2>/dev/null | sed -n '/^VER=/{s/^VER=//p;q;}' | tr -cd '0-9.')
+      echo "$_v"; }
+    V=$D/ver.$$
+    ( vg "$GH/main/install.sh?t=$TS" >$V.main ) >/dev/null 2>&1 &
+    ( sha=$(wpget 6 https://api.github.com/repos/ArminKz79/passwall-pro/commits/main "Accept: application/vnd.github.sha" | head -c 40)
+      case "$sha" in *[!0-9a-f]*|"") ;; *) [ ${#sha} = 40 ] && vg "$GH/$sha/install.sh" >$V.sha;; esac
+      : >$V.end ) >/dev/null 2>&1 &
+    # the exact-commit result (never stale) wins; the "main" URL (cached by GitHub for minutes) is used only if that one fails
+    end=$(($(date +%s)+14))
+    while [ $(date +%s) -lt $end ]; do
+      [ -s $V.sha ] && break
+      [ -f $V.end ] && [ -s $V.main ] && break
+      usleep 100000 2>/dev/null || sleep 1
     done
-    rm -f $D/gv1 $D/gv2 $D/gv3
+    lv=$(cat $V.sha 2>/dev/null); [ -n "$lv" ] || lv=$(cat $V.main 2>/dev/null)
+    rm -f $V.sha $V.main $V.end
   fi
   echo "{\"v\":\"$iv\",\"l\":\"$lv\"}";;
 selfupd) # quick update of the panel files (same as: sh install.sh 2), runs detached so it survives the web server restart
   if [ -f /tmp/wp/upd.pid ] && kill -0 "$(cat /tmp/wp/upd.pid 2>/dev/null)" 2>/dev/null; then echo '{"err":"busy"}';exit; fi
-  rm -f /tmp/wp/upd.log /tmp/wp/upd.done; wplib >$D/getlib.sh
-  bgs '. /tmp/wp/getlib.sh; S=$(command -v setsid); echo $$ >/tmp/wp/upd.pid; GH=https://raw.githubusercontent.com/ArminKz79/passwall-pro; sha=$(wpget 10 https://api.github.com/repos/ArminKz79/passwall-pro/commits/main "Accept: application/vnd.github.sha" | head -c 40); case "$sha" in *[!0-9a-f]*|"") U="$GH/main/install.sh?t=$(date +%s)";; *) U="$GH/$sha/install.sh";; esac; if wpdl /tmp/wp/install.sh "$U" && grep -q "^VER=" /tmp/wp/install.sh && sh -n /tmp/wp/install.sh; then $S sh /tmp/wp/install.sh 2 >/tmp/wp/upd.log 2>&1; echo $? >/tmp/wp/upd.done; else echo "download failed" >/tmp/wp/upd.log; echo 1 >/tmp/wp/upd.done; fi; rm -f /tmp/wp/upd.pid /tmp/wp/install.sh'
+  rm -f /tmp/wp/upd.log /tmp/wp/upd.done; rm -rf /tmp/wp/upd.commit /tmp/wpdl; wplib >$D/getlib.sh
+  bgs '. /tmp/wp/getlib.sh; S=$(command -v setsid); echo $$ >/tmp/wp/upd.pid; [ -d /tmp/wp/upd.commit ] && exit; GH=https://raw.githubusercontent.com/ArminKz79/passwall-pro; sha=$(wpget 10 https://api.github.com/repos/ArminKz79/passwall-pro/commits/main "Accept: application/vnd.github.sha" | head -c 40); case "$sha" in *[!0-9a-f]*|"") U="$GH/main/install.sh?t=$(date +%s)";; *) U="$GH/$sha/install.sh";; esac; if wpdl /tmp/wp/install.sh "$U" && grep -q "^VER=" /tmp/wp/install.sh && sh -n /tmp/wp/install.sh; then grep -q upd.commit /tmp/wp/install.sh || mkdir /tmp/wp/upd.commit 2>/dev/null || exit; WPGUI=1 $S sh /tmp/wp/install.sh 2 >/tmp/wp/upd.log 2>&1; echo $? >/tmp/wp/upd.done; else echo "download failed" >/tmp/wp/upd.log; echo 1 >/tmp/wp/upd.done; fi; rm -f /tmp/wp/upd.pid /tmp/wp/install.sh'
+  ok;;
+updcancel) # v2.0: stop a running update (the user left the System menu). Only possible while downloading: whoever creates upd.commit first wins.
+  mkdir /tmp/wp/upd.commit 2>/dev/null || { echo '{"err":"late"}';exit; }
+  kt(){ kill -STOP $1 2>/dev/null
+    for c in $(cat /proc/[0-9]*/status 2>/dev/null | awk -v p=$1 '$1=="Pid:"{i=$2} $1=="PPid:"&&$2==p{print i}'); do kt $c; done
+    kill -KILL $1 2>/dev/null; }
+  pid=$(cat /tmp/wp/upd.pid 2>/dev/null | tr -cd '0-9'); [ -n "$pid" ] && grep -q upd /proc/$pid/cmdline 2>/dev/null && kt $pid
+  rm -rf /tmp/wpdl; rm -f /tmp/wp/upd.pid /tmp/wp/upd.log /tmp/wp/upd.done /tmp/wp/install.sh
   ok;;
 updstat) # state of the update started by selfupd
   if [ -f /tmp/wp/upd.done ]; then st=$(cat /tmp/wp/upd.done); [ "$st" = 0 ] && r=ok || r=fail; else r=run; fi
-  # v1.44: progress = panel files already downloaded by the installer (10 files = 90 %), the last 10 % is the installation itself
-  pc=0; if [ "$r" = ok ]; then pc=100; elif [ "$r" = run ] && [ -f /tmp/wp/upd.log ]; then pc=$(ls /tmp/wpdl/index.html /tmp/wpdl/vazirmatn.woff2 /tmp/wpdl/cgi-bin/api /tmp/wpdl/wp-collect /tmp/wpdl/wp-ks /tmp/wpdl/wp-speed /tmp/wpdl/wp-pw /tmp/wpdl/wp-mem /tmp/wpdl/menu.json /tmp/wpdl/main.js 2>/dev/null|wc -l); pc=$((pc*9)); [ $pc -ge 90 ] && pc=95; fi
-  echo "{\"s\":\"$r\",\"p\":$pc,\"v\":\"$(cat /etc/passwallpro-version 2>/dev/null | head -n1 | tr -cd '0-9.')\"}";;
+  # v2.0: progress = bytes downloaded so far / size of the installed panel files; c=1 once the installation has started
+  pc=0; c=0; [ -d /tmp/wp/upd.commit ] && c=1
+  if [ $c = 1 ]; then pc=100; else
+    tot=$(cat /www/passwallpro/index.html /www/passwallpro/vazirmatn.woff2 /www/cgi-bin/passwallpro-api /usr/bin/wp-collect /usr/bin/wp-ks /usr/bin/wp-speed /usr/bin/wp-pw /usr/bin/wp-mem /usr/bin/wp-qos 2>/dev/null | wc -c)
+    got=$(cat /tmp/wpdl/* /tmp/wpdl/cgi-bin/* 2>/dev/null | wc -c)
+    [ $((tot+0)) -gt 0 ] && pc=$((got*100/tot)); [ $pc -gt 99 ] && pc=99
+  fi
+  echo "{\"s\":\"$r\",\"p\":$pc,\"c\":$c,\"v\":\"$(cat /etc/passwallpro-version 2>/dev/null | head -n1 | tr -cd '0-9.')\"}";;
 dropcache) # free the kernel page cache / dentries / inodes (RAM cache only; no program or setting is touched)
   # v1.3: "sync" is given at most 4 s (on a busy router / slow flash it could take longer than the panel waits, so the button seemed dead and the request was repeated);
   # dropping the cache works without it (only clean pages are freed). The freed amount is measured with MemFree (MemAvailable already counts the cache as free, so it never changed).
