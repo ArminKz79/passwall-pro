@@ -62,7 +62,7 @@ if [ $MODE = ookla ]; then
     u=$(echo "$l"|sed -n 's/.*"url":"\([^"]*\)".*/\1/p'|sed 's#\\/#/#g'); [ -n "$u" ] || continue
     cc=$(echo "$l"|sed -n 's/.*"cc":"\([A-Za-z]*\)".*/\1/p'); [ -n "$cc0" ] && [ "$cc" != "$cc0" ] && continue
     tn=$((tn+1)); [ $tn -gt 8 ] && break
-    nm=$(echo "$l"|sed -n 's/.*"sponsor":"\([^"]*\)".*/\1/p'|tr -d '\\'); ct=$(echo "$l"|sed -n 's/.*"name":"\([^"]*\)".*/\1/p'|tr -d '\\')
+    ct=$(echo "$l"|sed -n 's/.*"name":"\([^"]*\)".*/\1/p'|tr -d '\\')
     r=${u#*://}; r=${r%/upload.php}
     for sch in http https; do
       b=$sch://$r
@@ -74,14 +74,27 @@ if [ $MODE = ookla ]; then
         b=${3%/latency.txt}; up=$b/upload.php
         t=$(curl -sk $CK -m 4 -o /dev/null -w '%{time_total} %{http_code}' "$b/latency.txt" 2>/dev/null); set -- $t;; esac
       hc=$2; ms=$(awk -v t="${1:-9}" 'BEGIN{printf "%d",t*1000}')
-      [ "$hc" = 200 ] && [ "$ms" -gt 0 ] && [ "$ms" -lt 3000 ] && [ "$ms" -lt "$bt" ] && { bt=$ms; best=$b; SRV="$nm${ct:+ · $ct}${cc:+, $cc}"; UPU=$up; break; }
+      [ "$hc" = 200 ] && [ "$ms" -gt 0 ] && [ "$ms" -lt 3000 ] && [ "$ms" -lt "$bt" ] && { bt=$ms; best=$b; SRV="Speedtest.net${ct:+ - $ct}${cc:+, $cc}"; UPU=$up; break; }
     done
   done <$T/list
   [ -n "$best" ] || { MODE=cf; WHY=latency; }
 fi
 if [ $MODE = cf ]; then
-  SRV="Cloudflare [no Speedtest.net server: $WHY]"; best=https://speed.cloudflare.com; PU="$best/__down?bytes=0"; DLU="$best/__down?bytes=25000000"; UPU="$best/__up"
+  SRV=Cloudflare; echo "no Speedtest.net server: $WHY" >$D/speed.why; best=https://speed.cloudflare.com; PU="$best/__down?bytes=0"; DLU="$best/__down?bytes=25000000"; UPU="$best/__up"
   curl -s $CK -m 6 -o /dev/null -w '%{http_code}' "$PU" 2>/dev/null|grep -q '^200$' || fail server
+  # show where the Cloudflare server is: "colo" is the airport code of the data center that answers
+  co=$(curl -s $CK -m 5 https://speed.cloudflare.com/cdn-cgi/trace 2>/dev/null|sed -n 's/^colo=\([A-Z]\{3\}\).*/\1/p'|head -n1)
+  case "$co" in
+    FRA) pl='Frankfurt, DE';; DUS) pl='Dusseldorf, DE';; HAM) pl='Hamburg, DE';; MUC) pl='Munich, DE';; TXL|BER) pl='Berlin, DE';;
+    AMS) pl='Amsterdam, NL';; LHR) pl='London, GB';; MAN) pl='Manchester, GB';; CDG) pl='Paris, FR';; MRS) pl='Marseille, FR';;
+    HEL) pl='Helsinki, FI';; ARN) pl='Stockholm, SE';; CPH) pl='Copenhagen, DK';; OSL) pl='Oslo, NO';; WAW) pl='Warsaw, PL';;
+    VIE) pl='Vienna, AT';; ZRH) pl='Zurich, CH';; MXP) pl='Milan, IT';; MAD) pl='Madrid, ES';; PRG) pl='Prague, CZ';;
+    OTP) pl='Bucharest, RO';; SOF) pl='Sofia, BG';; IST) pl='Istanbul, TR';; DXB) pl='Dubai, AE';; BAH) pl='Manama, BH';;
+    DOH) pl='Doha, QA';; EVN) pl='Yerevan, AM';; TBS) pl='Tbilisi, GE';; GYD) pl='Baku, AZ';; IKA) pl='Tehran, IR';;
+    SIN) pl='Singapore, SG';; HKG) pl='Hong Kong, HK';; NRT) pl='Tokyo, JP';; EWR) pl='Newark, US';; IAD) pl='Ashburn, US';;
+    LAX) pl='Los Angeles, US';; YYZ) pl='Toronto, CA';; *) pl=$co;;
+  esac
+  [ -n "$pl" ] && SRV="Cloudflare - $pl"
 else
   PU="$best/latency.txt"; DLU="$best/random4000x4000.jpg"
 fi
