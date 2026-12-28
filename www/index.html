@@ -176,7 +176,7 @@ function theme(){const d=document.documentElement.dataset.t=='dark'?'light':'dar
 if(MQ){const f=()=>applyT();MQ.addEventListener?MQ.addEventListener('change',f):MQ.addListener&&MQ.addListener(f)}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)applyT()});
 applyT();
-const PV='1.7';
+const PV='1.8';
 /* v2.15: Gregorian YYYY-MM-DD -> Jalali (Shamsi) YYYY/MM/DD with Persian digits */
 const jal=d=>{const m=/^(\d{4})-(\d{2})-(\d{2})(?: (\d{2}):(\d{2}))?$/.exec(d||'');if(!m)return d||'';let gy=+m[1],gm=+m[2],gd=+m[3];const g=[0,31,59,90,120,151,181,212,243,273,304,334];let gy2=gm>2?gy+1:gy,days=355666+365*gy+Math.floor((gy2+3)/4)-Math.floor((gy2+99)/100)+Math.floor((gy2+399)/400)+gd+g[gm-1],jy=-1595+33*Math.floor(days/12053);days%=12053;jy+=4*Math.floor(days/1461);days%=1461;if(days>365){jy+=Math.floor((days-1)/365);days=(days-1)%365}const jm=days<186?1+Math.floor(days/31):7+Math.floor((days-186)/30),jd=1+(days<186?days%31:(days-186)%30);return fa(jy+'/'+String(jm).padStart(2,'0')+'/'+String(jd).padStart(2,'0'))+(m[4]?' - '+fa(m[4]+':'+m[5]):'')};
 /* v1.83: the "powered on since" time on the System page counts every second */setInterval(()=>{const e=document.getElementById('upt');if(PG=='sys'&&e&&window.UPB&&!document.hidden)e.innerHTML=dur(window.UPB.v+(Date.now()-window.UPB.t)/1000)},1000);
@@ -752,10 +752,16 @@ function compUp(p,i){if(confirm(CN[p]+(i?' نصب':' آپدیت')+' شود؟ م�
 (()=>{
 const KEEP=/^(status|wifi|wstatus|devices|nodes|ir|dnsget|frag|game|quality)$/,
  HARMLESS=/^(traffic|lping|myip|ver|log|pwlog|comps|speed|subinfo|nping|dnsping|site|diag|qos|subst|jsubs|suburl|wscan|report|backup)$/,
- C=new Map(),real=api;
+ C=new Map(),real=api,
+ /* which saved answers a change makes old; an action not listed here drops everything */
+ DROPS=[[/^wifiset$/,'wifi'],[/^(wconnect|wdisc)$/,'wstatus status'],[/^(dev|devname|devlimit)$/,'devices'],[/^(setnode|delnode|delsub|subname|subupd|subfetch|import)$/,'nodes status'],
+  [/^(irset|irupd|irsave)$/,'ir'],[/^(dnsset|ddset)$/,'dnsget'],[/^fragset$/,'frag'],[/^(udpset|upnpset|toggle|opt|v6|v6p|restartpw)$/,'game status'],[/^(logclear|pwlogclear|speedstart|dropcache)$/,'']];
+try{for(const [k,v] of JSON.parse(localStorage.wpSwr||'[]'))C.set(k,v)}catch(e){}
+const save=()=>{try{localStorage.wpSwr=JSON.stringify([...C].filter(([k])=>!k.startsWith('wifi{')))}catch(e){}},
+ drop=a=>{const d=DROPS.find(x=>x[0].test(a));if(!d)C.clear();else for(const k of [...C.keys()])if(d[1].split(' ').includes(k.slice(0,k.indexOf('{'))))C.delete(k);save()};
 let used=new Set(),gen=0,nav=0,warm=0;
 const copy=x=>JSON.parse(JSON.stringify(x)),key=(a,p)=>a+JSON.stringify(p||{});
-async function fresh(a,p,k){const g=gen,r=await real(a,p);if(g==gen&&r&&!r.err)C.set(k,{t:Date.now(),r:copy(r)});return r}
+async function fresh(a,p,k){const g=gen,r=await real(a,p);if(g==gen&&r&&!r.err){C.set(k,{t:Date.now(),r:copy(r)});save()}return r}
 /* settings changed somewhere else: repaint once, but never while the person is typing or has edited the page */
 function repaint(a,n){
  if(n!=nav||!S)return;
@@ -767,7 +773,7 @@ function repaint(a,n){
 }
 api=async function(a,p={},b){
  if(b!=null||!KEEP.test(a)){
-  if(!KEEP.test(a)&&!HARMLESS.test(a)||a=='comps'&&p.do){gen++;C.clear()}
+  if(!KEEP.test(a)&&!HARMLESS.test(a)||a=='comps'&&p.do){gen++;drop(a)}
   return real(a,p,b)}
  const k=key(a,p),c=C.get(k),first=!used.has(k);used.add(k);
  if(!c||!first)return fresh(a,p,k);
@@ -780,15 +786,14 @@ api=async function(a,p={},b){
  return r};
 const opened=f=>function(...x){used=new Set();nav++;return f.apply(this,x)};
 go=opened(go);wifiTab=opened(wifiTab);netTab=opened(netTab);vpnTab=opened(vpnTab);
-const out=logout;logout=function(...x){gen++;C.clear();warm=0;return out.apply(this,x)};
+const out=logout;logout=function(...x){gen++;for(const k of [...C.keys()])if(k.startsWith('wifi{'))C.delete(k);warm=0;return out.apply(this,x)};
 /* once after login, read the menus one by one so that even the first visit is instant */
 setInterval(async()=>{if(warm||!S||document.hidden)return;warm=1;
- await new Promise(z=>setTimeout(z,2500));
- for(const a of ['status','wifi','nodes','devices','wstatus','ir','dnsget','frag','game']){
-  if(!S)return;const k=key(a);if(!C.has(k))try{await fresh(a,{},k)}catch(e){}
-  await new Promise(z=>setTimeout(z,300))}
- if(S)try{const p={r:QR};await fresh('quality',p,key('quality',p))}catch(e){}
-},1000);
+ await new Promise(z=>setTimeout(z,300));
+ for(const a of ['devices','quality','wifi','nodes','status','wstatus','ir','dnsget','frag','game']){
+  if(!S)return;const p=a=='quality'?{r:QR}:{},k=key(a,p);try{await fresh(a,p,k)}catch(e){}
+  await new Promise(z=>setTimeout(z,100))}
+},300);
 })();
 </script>
 
