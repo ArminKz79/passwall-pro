@@ -66,9 +66,15 @@ if [ $MODE = ookla ]; then
     r=${u#*://}; r=${r%/upload.php}
     for sch in http https; do
       b=$sch://$r
-      t=$(curl -sk $CK -m 4 -o /dev/null -w '%{time_total} %{http_code}' "$b/latency.txt" 2>/dev/null); hc=${t#* }; t=${t%% *}
-      ms=$(awk -v t="${t:-9}" 'BEGIN{printf "%d",t*1000}')
-      [ "$hc" = 200 ] && [ "$ms" -gt 0 ] && [ "$ms" -lt 3000 ] && [ "$ms" -lt "$bt" ] && { bt=$ms; best=$b; SRV="$nm${ct:+ · $ct}${cc:+, $cc}"; UPU=$sch://${u#*://}; break; }
+      up=$sch://${u#*://}
+      t=$(curl -sk $CK -m 4 -o /dev/null -w '%{time_total} %{http_code} %{redirect_url}' "$b/latency.txt" 2>/dev/null)
+      set -- $t
+      # many Ookla servers answer 307 and point to server-<id>.prod.hosts.ooklaserver.net: use that address for the whole test
+      case "$2 $3" in 30[1278]" "*/latency.txt)
+        b=${3%/latency.txt}; up=$b/upload.php
+        t=$(curl -sk $CK -m 4 -o /dev/null -w '%{time_total} %{http_code}' "$b/latency.txt" 2>/dev/null); set -- $t;; esac
+      hc=$2; ms=$(awk -v t="${1:-9}" 'BEGIN{printf "%d",t*1000}')
+      [ "$hc" = 200 ] && [ "$ms" -gt 0 ] && [ "$ms" -lt 3000 ] && [ "$ms" -lt "$bt" ] && { bt=$ms; best=$b; SRV="$nm${ct:+ · $ct}${cc:+, $cc}"; UPU=$up; break; }
     done
   done <$T/list
   [ -n "$best" ] || { MODE=cf; WHY=latency; }
