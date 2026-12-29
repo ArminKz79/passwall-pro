@@ -42,11 +42,11 @@ wpsock(){ [ -f /tmp/wp/tun_ok ] && command -v curl >/dev/null 2>&1 || return 1
 # wpget SECONDS URL [HEADER]  -> body on stdout
 wpget(){ _t=$1; _u=$2; _h=${3:-Cache-Control: no-cache}; _s=$(wpsock); _f=/tmp/wp/g.$$
   if [ -n "$_s" ] && curl -sf -m $_t -x socks5h://$_s -H "$_h" -o $_f "$_u" 2>/dev/null && [ -s $_f ]; then cat $_f; rm -f $_f; return 0; fi
-  rm -f $_f; wget -qO- -T$_t --header="$_h" "$_u" 2>/dev/null; }
+  rm -f $_f; wget -qO- -T$_t --header="$_h" "$_u" 2>/dev/null || wget -qO- -T$_t "$_u" 2>/dev/null; }
 # wpdl DEST URL -> file
 wpdl(){ _s=$(wpsock)
   if [ -n "$_s" ] && curl -sf -m 60 -x socks5h://$_s -H "Cache-Control: no-cache" -o "$1" "$2" 2>/dev/null; then return 0; fi
-  wget -qO "$1" --header="Cache-Control: no-cache" "$2" 2>/dev/null; }
+  wget -qO "$1" --header="Cache-Control: no-cache" "$2" 2>/dev/null || wget -qO "$1" "$2" 2>/dev/null; }
 WPLIB
 }
 # is $1 an existing Passwall node?
