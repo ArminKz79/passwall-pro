@@ -1,0 +1,32 @@
+#!/bin/sh
+# Passwall Pro black box (v1.2): one short line per minute, kept across reboots, to find out what happened before a crash.
+# wp-black show = read it | wp-black off / on = stop / start recording
+# Written to the INTERNAL flash (/rwm) when extroot is active, so it survives a damaged USB drive.
+D=/tmp/wp; mkdir -p $D
+if grep -q ' /rwm ' /proc/mounts; then F=/rwm/wp-black.log
+elif [ -f /overlay/wp-black.log ]; then F=/overlay/wp-black.log
+else F=/root/wp-black.log; fi
+say(){ echo "$(date '+%m-%d %H:%M:%S') up=$(cut -d. -f1 /proc/uptime)s $*" >>$F; }
+case "$1" in
+show) cat $F 2>/dev/null; exit 0;;
+off) touch /etc/passwallpro-black.off; echo "black box off"; exit 0;;
+on) rm -f /etc/passwallpro-black.off; echo "black box on"; exit 0;;
+esac
+[ -f /etc/passwallpro-black.off ] && exit 0
+case "$1" in
+boot) touch $D/black.boot; say "==== BOOT ==== overlay: $(awk '$2=="/overlay"{print $1}' /proc/mounts)"; exit 0;;
+stop) say "==== clean shutdown / reboot ===="; sync; exit 0;;
+esac
+# keep the file small (about half a day)
+[ "$(wc -c <$F 2>/dev/null || echo 0)" -gt 131072 ] && { tail -n 600 $F >$F.t && mv $F.t $F; }
+mem=$(awk '/^MemAvailable/{print int($2/1024)}' /proc/meminfo)
+x=0; pidof xray >/dev/null && x=1
+sub=0; ps w | grep -q '[s]ubscribe\.lua' && sub=1
+spd=0; ps w | grep -q '[w]p-speed' && spd=1
+usb=0; grep -q '^/dev/sd[a-z0-9]* /overlay ' /proc/mounts && usb=1
+say "ram=${mem}MB load=$(cut -d' ' -f1 /proc/loadavg) xray=$x sub=$sub speed=$spd usb=$usb"
+# new serious kernel / system messages only
+{ dmesg; logread; } 2>/dev/null | grep -iE 'out of memory|oom-kill|killed process|i/o error|ext4-fs (error|warning)|usb [0-9-]+: .*disconnect|under-?voltage|remounting filesystem read-only|segfault|memory (low|critical)' | tail -n 8 >$D/black.now
+[ -f $D/black.seen ] || : >$D/black.seen
+grep -vxFf $D/black.seen $D/black.now | while IFS= read -r l; do say "! $l"; done
+cp $D/black.now $D/black.seen

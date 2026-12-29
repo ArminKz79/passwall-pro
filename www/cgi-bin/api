@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro API (v1.1) - no daemon, one short-lived shell per request (low RAM)
+# Passwall Pro API (v1.2) - no daemon, one short-lived shell per request (low RAM)
 echo "Content-Type: application/json"; echo
 D=/tmp/wp; mkdir -p $D
 q(){ echo "$QUERY_STRING"|tr '&' '\n'|sed -n "s/^$1=//p"|head -n1|sed 's/+/ /g;s/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g'|while IFS= read -r x;do printf '%b' "$x";done; }
@@ -1467,11 +1467,11 @@ factoryreset)
   /usr/bin/wp-qos clear 2>/dev/null; sed -i '/wp-qos/d' /etc/crontabs/root 2>/dev/null; rm -f /etc/passwallpro-limits /etc/passwallpro-links /etc/passwallpro-links.n /etc/passwallpro-jcfg /etc/passwallpro-blocked /etc/passwallpro-names /etc/passwallpro-custom.ip /etc/passwallpro-custom.host /www/passwallpro/links.txt /www/passwallpro/l-*.txt
   rm -rf $D/si-* $D/nodes.json $D/hist $D/last $D/hunt $D/swn $D/hstop $D/aslast $D/tfail $D/rn $D/tun_since $D/tun_ok $D/traffic* $D/qchk $D/speed* $D/dtab $D/ptab $D/links $D/sub.txt $D/pw_pause $D/pw_rs $D/pw_next $D/xdown $D/ipc
   ircompose
-  # 4) the two router switches that live in the panel: IPv6 (default on) and UPnP (default off), only if the panel had changed them
+  # 4) the two router switches that live in the panel: IPv6 (default off) and UPnP (default off), only if the panel had changed them
   netr=
-  if [ "$(uci -q get dhcp.lan.dhcpv6)" = disabled ]; then
-    uci set dhcp.lan.dhcpv6=server; uci set dhcp.lan.ra=server; uci set dhcp.lan.ndp=hybrid; uci set dhcp.@dnsmasq[0].filter_aaaa=0
-    uci set network.lan.ip6assign=60; [ -n "$(uci -q get network.wan6)" ] && uci set network.wan6.disabled=0
+  if [ "$(uci -q get dhcp.lan.ra)" != disabled ]; then
+    uci set dhcp.lan.dhcpv6=disabled; uci set dhcp.lan.ra=disabled; uci set dhcp.lan.ndp=disabled; uci set dhcp.@dnsmasq[0].filter_aaaa=1
+    uci -q delete network.lan.ip6assign; [ -n "$(uci -q get network.wan6)" ] && uci set network.wan6.disabled=1
     uci commit dhcp; uci commit network; netr='ubus call network reload; /etc/init.d/dnsmasq reload; /etc/init.d/odhcpd restart; '
   fi
   upr=; [ -x /etc/init.d/miniupnpd ] && [ "$(uci -q get upnpd.config.enabled)" = 1 ] && { uci set upnpd.config.enabled=0; uci commit upnpd; upr='/etc/init.d/miniupnpd stop; /etc/init.d/miniupnpd disable; '; }

@@ -1,13 +1,27 @@
 #!/bin/sh
-# Passwall Pro v1.1 installer / uninstaller (OpenWrt 22.03 / 24.10 = opkg, OpenWrt 25.12+ = apk).
+# Passwall Pro v1.2 installer / uninstaller (OpenWrt 22.03 / 24.10 = opkg, OpenWrt 25.12+ = apk).
 # Usage: sh install.sh        -> asks what to do
 #        sh install.sh 1      -> install      |  sh install.sh 2 -> quick update (panel files only)
 #        sh install.sh 3      -> USB extra memory (extroot)
 #        sh install.sh 4      -> remove completely
 REPO="https://raw.githubusercontent.com/ArminKz79/passwall-pro/main"
 IRD=/usr/share/passwallpro
-VER=1.1
+VER=1.2
 VF=/etc/passwallpro-version
+# OpenWrt 22.03 has no "timeout" command: without it subscription fetch and several checks fail silently
+if ! command -v timeout >/dev/null 2>&1; then
+cat >/usr/bin/timeout <<'EOT'
+#!/bin/sh
+t=$1; shift
+exec 3<&0
+"$@" <&3 3<&- & p=$!
+( sleep "$t"; kill $p ) >/dev/null 2>&1 3<&- & w=$!
+wait $p; r=$?
+kill $w 2>/dev/null
+exit $r
+EOT
+chmod 755 /usr/bin/timeout
+fi
 clr(){ [ -t 1 ] && { clear 2>/dev/null || printf '\033[2J\033[H'; }; }
 is_inst(){ [ -f /www/passwallpro/index.html ] && [ -f /www/cgi-bin/passwallpro-api ]; }
 
@@ -77,21 +91,25 @@ fetch $REPO/www/wp-speed $W/wp-speed 500 '^#!/bin/sh' || die "could not download
 fetch $REPO/www/wp-pw $W/wp-pw 500 '^#!/bin/sh' || die "could not download www/wp-pw"
 fetch $REPO/www/wp-mem $W/wp-mem 500 '^#!/bin/sh' || die "could not download www/wp-mem"
 fetch $REPO/www/wp-qos $W/wp-qos 500 '^#!/bin/sh' || die "could not download www/wp-qos"
+fetch $REPO/www/wp-black $W/wp-black 500 '^#!/bin/sh' || die "could not download www/wp-black"
 fetch $REPO/luci/menu.json $W/menu.json 20 || die "could not download luci/menu.json"
 fetch $REPO/luci/main.js $W/main.js 20 || die "could not download luci/main.js"
-for f in cgi-bin/api wp-collect wp-ks wp-speed wp-pw wp-mem wp-qos; do sh -n $W/$f || die "downloaded $f is damaged"; done
+for f in cgi-bin/api wp-collect wp-ks wp-speed wp-pw wp-mem wp-qos wp-black; do sh -n $W/$f || die "downloaded $f is damaged"; done
 echo "Panel files installed and verified."
 }
 put_panel() {
 mkdir -p /www/passwallpro /www/cgi-bin
 # power-cut safe: copy every file next to its target first, flush to storage, then swap each one in with an atomic rename
 PL="index.html:/www/passwallpro/index.html vazirmatn.woff2:/www/passwallpro/vazirmatn.woff2 cgi-bin/api:/www/cgi-bin/passwallpro-api"
-for f in wp-collect wp-ks wp-speed wp-pw wp-mem wp-qos; do PL="$PL $f:/usr/bin/$f"; done
+for f in wp-collect wp-ks wp-speed wp-pw wp-mem wp-qos wp-black; do PL="$PL $f:/usr/bin/$f"; done
 for x in $PL; do cp "$W/${x%%:*}" "${x#*:}.new" || die "could not copy panel files (storage full?)"; case "$x" in *.html:*|*.woff2:*) chmod 644 "${x#*:}.new";; *) chmod 755 "${x#*:}.new";; esac; done
 sync
 for x in $PL; do mv -f "${x#*:}.new" "${x#*:}" || die "could not install ${x#*:}"; done
 sync
 [ -f /etc/init.d/passwall ] && /usr/bin/wp-ks patch   # v1.5: kill switch also arms on a direct /etc/init.d/passwall restart
+# black box: one line per minute + boot / clean shutdown marks (a BOOT without a shutdown before it = power cut or crash)
+printf '#!/bin/sh /etc/rc.common\nSTART=99\nSTOP=01\nstart() { /usr/bin/wp-black boot; }\nstop() { /usr/bin/wp-black stop; }\n' >/etc/init.d/wp-black; chmod 755 /etc/init.d/wp-black; /etc/init.d/wp-black enable
+grep -q wp-black /etc/crontabs/root 2>/dev/null || { echo "* * * * * /usr/bin/wp-black" >> /etc/crontabs/root; /etc/init.d/cron restart >/dev/null 2>&1; }
 [ -s /etc/passwallpro-limits ] && ! grep -q wp-qos /etc/crontabs/root 2>/dev/null && echo "* * * * * /usr/bin/wp-qos tick" >> /etc/crontabs/root
 # v2.20: a network change (modem reconnect, Wi-Fi client drop) can make Passwall reload itself: the kill switch is armed first (wp-ks hotplug), the collector releases it after verifying the tunnel
 mkdir -p /etc/hotplug.d/iface
@@ -487,7 +505,13 @@ uci commit passwall
 drop_shunt
 # allow these Iranian domains to resolve to private IPs (DNS rebind protection)
 for d in www.ebanksepah.ir my.irancell.ir qbank24.ir; do uci -q del_list dhcp.@dnsmasq[0].rebind_domain=$d; uci add_list dhcp.@dnsmasq[0].rebind_domain=$d; done
+# IPv6 is OFF after installing (both panel switches); it can be turned on from the panel
+uci set dhcp.lan.dhcpv6=disabled; uci set dhcp.lan.ra=disabled; uci set dhcp.lan.ndp=disabled; uci set dhcp.@dnsmasq[0].filter_aaaa=1
+uci -q delete network.lan.ip6assign; [ -n "$(uci -q get network.wan6)" ] && uci set network.wan6.disabled=1
+uci commit network
+for i in $(uci -q show passwall | sed -n "s/^passwall\.\([^.=]*\)\.domain_strategy='UseIPv6v4'.*/\1/p"); do uci -q delete passwall.$i.domain_strategy; done; uci commit passwall
 uci commit dhcp
+/etc/init.d/odhcpd restart >/dev/null 2>&1; /etc/init.d/dnsmasq restart >/dev/null 2>&1
 uci set system.@system[0].zonename='Asia/Tehran'; uci set system.@system[0].timezone='<+0330>-3:30'; uci commit system
 
 prog 90 "[5/6] Panel files, settings, collector (cron, no daemon)"
@@ -495,6 +519,7 @@ put_panel
 # v2.1: default router WiFi name/password, applied ONLY on the first install (never on update or when settings already exist)
 [ -f /etc/config/passwallpro ] || FIRST_INSTALL=1
 [ -f /etc/config/passwallpro ] || { touch /etc/config/passwallpro; uci set passwallpro.main=main; uci set passwallpro.main.wd=1; uci set passwallpro.main.ks=1; uci set passwallpro.main.ksv=2; uci commit passwallpro; }
+uci set passwallpro.main.v6p=0; uci commit passwallpro
 # kill switch is ON by default; switch existing installs from the old default (off) once
 [ "$(uci -q get passwallpro.main.ksv)" = 2 ] || { uci set passwallpro.main.ks=1; uci set passwallpro.main.ksv=2; uci commit passwallpro; }
 /etc/init.d/wp-ks disable >/dev/null 2>&1; /etc/init.d/wp-ks-late disable >/dev/null 2>&1; printf '#!/bin/sh /etc/rc.common\nSTART=11\nstart() { /usr/bin/wp-ks boot; }\nstop() { :; }\n' >/etc/init.d/wp-ks; printf '#!/bin/sh /etc/rc.common\nSTART=25\nstart() { /usr/bin/wp-ks boot; }\nstop() { :; }\n' >/etc/init.d/wp-ks-late; chmod 755 /etc/init.d/wp-ks /etc/init.d/wp-ks-late; /etc/init.d/wp-ks enable; /etc/init.d/wp-ks-late enable   # v2.56: kill switch armed first (START=11) and checked again after firewall + network (START=25)
@@ -582,8 +607,9 @@ if [ -n "$WPOFF" ]; then echo "$APPLY" >/tmp/wp-apply.sh; else eval "$APPLY"; fi
 do_uninstall() {
 echo "[1/4] Stopping collector and web panel"
 [ -x /usr/sbin/wp-ramxray ] && { sed -i '/wp-ramxray/d' /etc/crontabs/root; /etc/init.d/wp-ramxray disable 2>/dev/null; rm -rf /usr/sbin/wp-ramxray /etc/init.d/wp-ramxray /tmp/wp-xray; rm -f /usr/bin/xray; }
+/etc/init.d/wp-black disable 2>/dev/null; rm -f /etc/init.d/wp-black /usr/bin/wp-black /etc/passwallpro-black.off
 /usr/bin/wp-ks unpatch 2>/dev/null; /usr/bin/wp-ks disarm force 2>/dev/null; nft delete table inet wpks6 >/dev/null 2>&1; rm -f /etc/hotplug.d/iface/01-passwallpro-ks; rm -f /etc/hotplug.d/iface/90-passwallpro-relay; /usr/bin/wp-ks unblk 2>/dev/null; /etc/init.d/wp-ks disable 2>/dev/null; /etc/init.d/wp-ks-late disable 2>/dev/null; rm -f /etc/init.d/wp-ks /etc/init.d/wp-ks-late /usr/bin/wp-ks
-/usr/bin/wp-qos clear 2>/dev/null; sed -i '/wp-collect/d;/wp-mem/d;/wp-qos/d;/drop_caches/d' /etc/crontabs/root 2>/dev/null; /etc/init.d/cron restart >/dev/null 2>&1
+/usr/bin/wp-qos clear 2>/dev/null; sed -i '/wp-collect/d;/wp-mem/d;/wp-qos/d;/wp-black/d;/drop_caches/d' /etc/crontabs/root 2>/dev/null; /etc/init.d/cron restart >/dev/null 2>&1
 uci -q delete uhttpd.wrt; uci commit uhttpd; /etc/init.d/uhttpd restart >/dev/null 2>&1
 echo "[2/4] Removing settings created by the panel (guest WiFi, blocks, kill switch, subscriptions)"
 for s in $(uci -q show firewall | sed -n 's/^firewall\.\(wb_[0-9a-f]*\|wp_ks\|wpg_[a-z]*\|wp_wan[a-z]*\)=.*/\1/p'); do uci -q delete firewall.$s; done

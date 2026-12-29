@@ -636,13 +636,13 @@ function j2l(c){const o=(c.outbounds||[]).find(x=>x.tag=='proxy')||(c.outbounds|
  else if(net=='tcp'&&(tc.header||{}).type=='http'){q.set('headerType','http');const r=(tc.header.request||{});if(r.path)q.set('path',[].concat(r.path)[0]);const h=((r.headers||{}).Host);if(h)q.set('host',[].concat(h)[0])}
  if(sec=='tls'){if(tl.serverName)q.set('sni',tl.serverName);if(tl.fingerprint)q.set('fp',tl.fingerprint);if(tl.alpn)q.set('alpn',tl.alpn.join(','));if(tl.allowInsecure)q.set('allowInsecure','1')}
  if(sec=='reality'){if(rl.serverName)q.set('sni',rl.serverName);q.set('fp',rl.fingerprint||'chrome');q.set('pbk',rl.publicKey||'');if(rl.shortId)q.set('sid',rl.shortId);if(rl.spiderX)q.set('spx',rl.spiderX)}
- const v=(S.vnext||[])[0],sv=(S.servers||[])[0];
+ const v=(S.vnext||[])[0]||(S.address?{address:S.address,port:S.port,users:[S]}:null),sv=(S.servers||[])[0]||(S.address?S:null);
  if(o.protocol=='vless'&&v){const u=v.users[0];if(u.flow)q.set('flow',u.flow);q.set('encryption',u.encryption||'none');return `vless://${u.id}@${v.address}:${v.port}?${q}#${nm}`}
  if(o.protocol=='vmess'&&v){const u=v.users[0];return 'vmess://'+btoa(unescape(E(JSON.stringify({v:'2',ps:c.remarks||'JSON',add:v.address,port:v.port,id:u.id,aid:u.alterId||0,scy:u.security||'auto',net:net=='xhttp'?'tcp':net,type:'none',host:ws.headers?ws.headers.Host:ws.host||'',path:ws.path||gr.serviceName||'',tls:sec=='tls'?'tls':'',sni:tl.serverName||''}))))}
  if(o.protocol=='trojan'&&sv)return `trojan://${E(sv.password)}@${sv.address}:${sv.port}?${q}#${nm}`;
  if(o.protocol=='shadowsocks'&&sv)return 'ss://'+btoa(sv.method+':'+sv.password)+`@${sv.address}:${sv.port}#${nm}`;return''}
 // per-config settings (fragment / mux / noise) of a JSON config, stored on the router per server and applied when that node is selected
-function jcf(c){const os=c.outbounds||[],px=os.find(x=>x.tag=='proxy')||os.find(x=>/^(vless|vmess|trojan|shadowsocks)$/.test(x.protocol));if(!px)return null;const S=px.settings||{},v=(S.vnext||[])[0]||(S.servers||[])[0];if(!v)return null;
+function jcf(c){const os=c.outbounds||[],px=os.find(x=>x.tag=='proxy')||os.find(x=>/^(vless|vmess|trojan|shadowsocks)$/.test(x.protocol));if(!px)return null;const S=px.settings||{},v=(S.vnext||[])[0]||(S.servers||[])[0]||(S.address?S:null);if(!v)return null;
  const ok=x=>String(x==null?'':x).replace(/[^0-9a-z-]/g,''),o={k:v.address+':'+v.port,r:Array.from(new TextEncoder().encode(String(c.remarks||''))).map(b=>b.toString(16).padStart(2,'0')).join(''),f:0,m:0,ne:0},dp=((px.streamSettings||{}).sockopt||{}).dialerProxy,
  fo=os.find(x=>x.tag==dp&&x.protocol=='freedom'&&(x.settings||{}).fragment)||os.find(x=>x.protocol=='freedom'&&(x.settings||{}).fragment);
  if(fo){const f=fo.settings.fragment;o.f=1;o.pk=ok(f.packets)||'1-1';o.len=ok(f.length)||'140-150';o.iv=ok(f.interval)||'1';o.ms=ok(f.maxSplit)||'256'}
@@ -757,55 +757,8 @@ function compChk(p){CMPP=p;CMPK[p]=1;delete CMPC[p];compLoad({do:'chk',p})}
 function compUp(p,i){if(confirm(CN[p]+(i?' نصب':' آپدیت')+' شود؟ ممکن است فیلترشکن چند دقیقه قطع شود.'))CMPK[p]=1,compLoad({do:'up',p})}
 </script>
 <script id=wpswr>
-/* Fast menus: when a menu or tab is opened, the last answer of the router is painted at once and a fresh one is fetched in the background.
-   Only the FIRST request after opening is answered this way; every timer and poll still asks the router exactly as before.
-   Any change (save, toggle, delete, ...) empties the cache. */
-(()=>{
-const KEEP=/^(status|wifi|wstatus|devices|nodes|ir|dnsget|frag|game|quality)$/,
- HARMLESS=/^(traffic|lping|myip|ver|log|pwlog|comps|speed|updstat|updcancel|subinfo|nping|dnsping|site|diag|qos|subst|jsubs|suburl|wscan|report|backup)$/,
- C=new Map(),real=api,
- /* which saved answers a change makes old; an action not listed here drops everything */
- DROPS=[[/^wifiset$/,'wifi'],[/^(wconnect|wdisc)$/,'wstatus status'],[/^(dev|devname|devlimit)$/,'devices'],[/^(setnode|delnode|delsub|subname|subupd|subfetch|import)$/,'nodes status'],
-  [/^(irset|irupd|irsave)$/,'ir'],[/^(dnsset|ddset)$/,'dnsget'],[/^fragset$/,'frag'],[/^(udpset|upnpset|toggle|opt|v6|v6p|restartpw)$/,'game status'],[/^(logclear|pwlogclear|speedstart|dropcache)$/,'']];
-try{for(const [k,v] of JSON.parse(localStorage.wpSwr||'[]'))C.set(k,v)}catch(e){}
-const save=()=>{try{localStorage.wpSwr=JSON.stringify([...C].filter(([k])=>!k.startsWith('wifi{')))}catch(e){}},
- drop=a=>{const d=DROPS.find(x=>x[0].test(a));if(!d)C.clear();else for(const k of [...C.keys()])if(d[1].split(' ').includes(k.slice(0,k.indexOf('{'))))C.delete(k);save()};
-let used=new Set(),gen=0,nav=0,warm=0;
-const copy=x=>JSON.parse(JSON.stringify(x)),key=(a,p)=>a+JSON.stringify(p||{});
-async function fresh(a,p,k){const g=gen,r=await real(a,p);if(g==gen&&r&&!r.err){C.set(k,{t:Date.now(),r:copy(r)});save()}return r}
-/* settings changed somewhere else: repaint once, but never while the person is typing or has edited the page */
-function repaint(a,n){
- if(n!=nav||!S)return;
- const box=document.querySelector('#v');
- if([...box.querySelectorAll('input,textarea,select')].some(e=>e==document.activeElement||(e.type=='checkbox'?e.checked!=e.defaultChecked:e.tagName!='SELECT'&&e.value!=e.defaultValue)))return;
- if(a=='wifi'&&PG=='wifi'&&WT=='main')go('wifi');
- else if((a=='ir'&&VT=='ir'||a=='dnsget'&&VT=='dns'||a=='frag'&&VT=='frag')&&PG=='vpn')vpnTab(VT);
- else if(a=='game'&&PG=='net'&&NT=='game')netTab('game');
-}
-api=async function(a,p={},b){
- if(b!=null||!KEEP.test(a)){
-  if(!KEEP.test(a)&&!HARMLESS.test(a)||a=='comps'&&p.do){gen++;drop(a)}
-  return real(a,p,b)}
- const k=key(a,p),c=C.get(k),first=!used.has(k);used.add(k);
- if(!c||!first)return fresh(a,p,k);
- const n=nav,r=copy(c.r);
- if(a=='status'){const age=(Date.now()-c.t)/1000;if(r.up)r.up=+r.up+age;if(r.en&&r.cu)r.cu=+r.cu+age}   /* clocks keep counting */
- fresh(a,p,k).then(x=>{
-  if(a=='wstatus'){const e=document.querySelector('#wst');if(e&&n==nav&&x){MS=x;e.outerHTML=mrow(x)}}
-  else if(!/^(status|devices|nodes|quality)$/.test(a)&&JSON.stringify(x)!=JSON.stringify(c.r))repaint(a,n)
- }).catch(()=>{});
- return r};
-const opened=f=>function(...x){used=new Set();nav++;return f.apply(this,x)};
-go=opened(go);wifiTab=opened(wifiTab);netTab=opened(netTab);vpnTab=opened(vpnTab);
-const out=logout;logout=function(...x){gen++;for(const k of [...C.keys()])if(k.startsWith('wifi{'))C.delete(k);warm=0;return out.apply(this,x)};
-/* once after login, read the menus one by one so that even the first visit is instant */
-setInterval(async()=>{if(warm||!S||document.hidden)return;warm=1;
- await new Promise(z=>setTimeout(z,300));
- for(const a of ['devices','quality','wifi','nodes','status','wstatus','ir','dnsget','frag','game']){
-  if(!S)return;const p=a=='quality'?{r:QR}:{},k=key(a,p);try{await fresh(a,p,k)}catch(e){}
-  await new Promise(z=>setTimeout(z,100))}
-},300);
-})();
+/* menus always show fresh data from the router; drop the answers saved by older versions */
+try{localStorage.removeItem('wpSwr')}catch(e){}
 </script>
 
 <style id=wpcmp>#cmp .row>span{flex:1;min-width:0;text-align:right}#cmp .row small{display:block;width:100%;text-align:right}
