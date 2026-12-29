@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro per-device speed limit (v1.0). No daemon: tc rules live in the kernel, cron (added only while a limit exists) re-checks once a minute.
+# Passwall Pro per-device speed limit (v1.1). No daemon: tc rules live in the kernel, cron (added only while a limit exists) re-checks once a minute.
 # Download = htb class per device on the LAN bridge (egress). Upload = ingress police on the LAN bridge. Limits: /etc/passwallpro-limits  ("mac down_kbit up_kbit", 0 = no limit)
 # Usage: wp-qos apply | tick | clear
 LF=/etc/passwallpro-limits; D=/tmp/wp; SIG=$D/qos.sig; ERR=$D/qos.err; mkdir -p $D

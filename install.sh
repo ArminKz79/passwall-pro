@@ -1,12 +1,12 @@
 #!/bin/sh
-# Passwall Pro v2.0 installer / uninstaller (OpenWrt 24.10 = opkg, OpenWrt 25.12+ = apk).
+# Passwall Pro v1.1 installer / uninstaller (OpenWrt 22.03 / 24.10 = opkg, OpenWrt 25.12+ = apk).
 # Usage: sh install.sh        -> asks what to do
 #        sh install.sh 1      -> install      |  sh install.sh 2 -> quick update (panel files only)
 #        sh install.sh 3      -> USB extra memory (extroot)
 #        sh install.sh 4      -> remove completely
 REPO="https://raw.githubusercontent.com/ArminKz79/passwall-pro/main"
 IRD=/usr/share/passwallpro
-VER=2.0
+VER=1.1
 VF=/etc/passwallpro-version
 clr(){ [ -t 1 ] && { clear 2>/dev/null || printf '\033[2J\033[H'; }; }
 is_inst(){ [ -f /www/passwallpro/index.html ] && [ -f /www/cgi-bin/passwallpro-api ]; }
@@ -60,6 +60,9 @@ gh_repo() {
   case "$_s" in *[!0-9a-f]*|"") return 1;; esac
   [ ${#_s} = 40 ] && REPO="https://raw.githubusercontent.com/ArminKz79/passwall-pro/$_s"
 }
+# host[:port] of the uhttpd that serves the panel
+panel_host(){ _pt=; for _l in $(uci -q get uhttpd.main.listen_http); do case "$_l" in 0.0.0.0:*) _pt=${_l##*:};; esac; done
+  case "$_pt" in ""|80) echo "$1";; *) echo "$1:$_pt";; esac; }
 dl_panel() {
 gh_repo
 wpget 12 https://raw.githubusercontent.com/ArminKz79/passwall-pro/main/README.md >/dev/null || die "no internet (or GitHub is unreachable). Connect the router to the internet and try again."
@@ -210,13 +213,13 @@ rm -rf $W; echo "$VER" >$VF
 IP=$(uci get network.lan.ipaddr 2>/dev/null); IP=${IP%%/*}
 prog 100 "Done"
 echo "Updated: $OLD -> v$VER"
-echo "Panel : http://$IP/passwallpro/  (refresh the page with Ctrl+F5)"
+echo "Panel : http://$(panel_host $IP)/passwallpro/  (refresh the page with Ctrl+F5)"
 }
 
 # v1.1: separate menu option: prepare a USB drive as extra memory (extroot)
 do_extroot() {
 [ "$(id -u)" = 0 ] || die "run as root"
-[ $PM = opkg ] || die "automatic USB setup supports OpenWrt 24.10 only. Set up extroot manually."
+[ $PM = opkg ] || die "automatic USB setup needs opkg (OpenWrt 22.03 / 24.10). Set up extroot manually."
 grep -q '^/dev/sd[a-z0-9]* /overlay ' /proc/mounts && { echo "USB memory is already active. Run the installer and choose 1."; return 0; }
 echo "EVERYTHING on the USB drive will be ERASED. Keep only one drive plugged in."
 printf "Continue? [Y/N]: "
@@ -236,7 +239,7 @@ prog 0 "[0/6] Checks"
 . /etc/openwrt_release
 grep -qs SNAPSHOT /etc/openwrt_release && die "SNAPSHOT builds are not supported."
 [ -n "$PM" ] || die "neither opkg nor apk found: this does not look like OpenWrt."
-command -v nft >/dev/null 2>&1 || warn "nft not found: the kill switch will not work (OpenWrt 24.10 normally has it)."
+command -v nft >/dev/null 2>&1 || warn "nft not found: the kill switch will not work (OpenWrt 22.03 and newer normally have it)."
 RELEASE=${DISTRIB_RELEASE%.*}; ARCH=$DISTRIB_ARCH
 echo "OpenWrt $DISTRIB_RELEASE / $ARCH / package manager: $PM   storage free: $(free_kb /overlay) KB   RAM available: $(mem_kb) KB"
 [ "$(free_kb /overlay)" -ge 3000 ] || die "less than 3 MB free flash. Free some space first (df -h /overlay)."
@@ -245,7 +248,7 @@ MIN_KB=60000
 RAMX=
 if [ ! -x /usr/bin/xray ] && [ "$(free_kb /overlay)" -lt $MIN_KB ]; then
   _no="not enough memory to install: need $((MIN_KB/1000)) MB free, only $(($(free_kb /overlay)/1000)) MB available. Nothing was installed. Set up a USB drive first (online installer: option 3)."
-  # RAM mode (online, OpenWrt 24.10 only): Xray lives in RAM, the other packages still need flash
+  # RAM mode (online, opkg only): Xray lives in RAM, the other packages still need flash
   { [ -z "$WPOFF" ] && [ $PM = opkg ] && [ "$(free_kb /overlay)" -ge 8000 ] && [ "$(mem_kb)" -ge 60000 ]; } || die "$_no"
   echo; echo "Not enough memory. RAM mode can be used instead of a USB drive:"
   echo "Xray is kept in RAM, is DOWNLOADED AGAIN after every reboot (needs direct internet), and the router may freeze if RAM runs out."
@@ -254,6 +257,13 @@ if [ ! -x /usr/bin/xray ] && [ "$(free_kb /overlay)" -lt $MIN_KB ]; then
     { read _a </dev/tty; } 2>/dev/null || read _a || _a=n
     case "$_a" in y|Y) RAMX=1; break;; n|N) die "$_no";; esac
   done
+fi
+if [ -f /etc/glversion ]; then
+  warn "GL.iNet stock firmware $(cat /etc/glversion) detected."
+  echo "This install removes the wan interfaces and firewall zone and changes the router address: parts of the GL.iNet web page will stop working."
+  printf "Continue? [Y/N]: "
+  { read _g </dev/tty; } 2>/dev/null || read _g || _g=n
+  case "$_g" in y|Y) ;; *) die "cancelled, nothing was installed.";; esac
 fi
 dl_panel
 
@@ -361,8 +371,8 @@ if [ ! -x /usr/bin/hysteria ]; then
 fi
 # v1.83: miniupnpd (automatic port opening for consoles/games, Game tab). Optional and OFF: the package is tiny (~100 KB on storage) and does nothing and uses no RAM/CPU
 # until it is switched on from the panel. It is only installed when there is plenty of free storage, and a failure never stops the install.
-if ! pm_has miniupnpd && [ "$(free_kb /overlay)" -ge 4000 ] 2>/dev/null; then
-  pm_add miniupnpd >/dev/null 2>&1 || true
+if ! pm_has miniupnpd && ! pm_has miniupnpd-nftables && [ "$(free_kb /overlay)" -ge 4000 ] 2>/dev/null; then
+  pm_add miniupnpd-nftables >/dev/null 2>&1 || pm_add miniupnpd >/dev/null 2>&1 || true
   if [ -x /etc/init.d/miniupnpd ]; then
     uci -q set upnpd.config.enabled=0; uci -q commit upnpd
     /etc/init.d/miniupnpd stop >/dev/null 2>&1; /etc/init.d/miniupnpd disable >/dev/null 2>&1
@@ -537,7 +547,7 @@ fi
 prog 100 "Done"
 echo "================ Done ================"
 echo
-echo "Panel : http://$IP/passwallpro/  (login: root + router password)"
+echo "Panel : http://$(panel_host $IP)/passwallpro/  (login: root + router password)"
 [ "$FIRST_INSTALL" = 1 ] && echo "WiFi  : Passwall-Pro  /  Admin1234  (default, change it in the panel)"
 echo "Storage free: $(free_kb /overlay) KB | RAM available: $(mem_kb) KB"
 echo; echo "Passwall is OFF now. Add your link in the panel (Filter -> Import), choose a node, then turn it on."
@@ -551,7 +561,7 @@ if [ -z "$WPOFF" ] && ( : </dev/tty ) 2>/dev/null; then
   _ok=; for _i in 1 2 3; do passwd root </dev/tty && { _ok=1; break; }; done
   [ -n "$_ok" ] || warn "password NOT changed. Set it later with: passwd"
 fi
-if [ -n "$WPOFF" ] && [ -f /etc/wp-onereboot ]; then echo " Applying settings, no second restart. Wait 1 minute, then open: http://$IP/passwallpro/"; else echo " The router restarts in 10 seconds. Wait 2 minutes, then open: http://$IP/passwallpro/"; fi
+if [ -n "$WPOFF" ] && [ -f /etc/wp-onereboot ]; then echo " Applying settings, no second restart. Wait 1 minute, then open: http://$(panel_host $IP)/passwallpro/"; else echo " The router restarts in 10 seconds. Wait 2 minutes, then open: http://$(panel_host $IP)/passwallpro/"; fi
 echo "=============================================="
 echo
 # remove the wan / wan6 interfaces if they exist (at the very end: the online install needs internet until now; applied by the reboot)
@@ -593,6 +603,15 @@ echo "Passwall Pro removed completely."
 echo "Note: Passwall and Xray packages were kept (remove with: $([ "$PM" = apk ] && echo "apk del" || echo "opkg remove") luci-app-passwall xray-core)."
 echo "Note: if you turned IPv6 off from the panel, re-enable it in /etc/config/dhcp and network if needed."
 }
+
+# run from the unpacked project folder: use these files, not the copies on GitHub
+SRC=$(cd "$(dirname "$0")" 2>/dev/null && pwd)
+if [ -f "$SRC/www/cgi-bin/api" ] && [ -f "$SRC/luci/main.js" ]; then
+  echo "Using the local files in $SRC"
+  gh_repo(){ :; }
+  wpget(){ return 0; }
+  wpdl(){ _p=${2%%\?*}; cp "$SRC/${_p#$REPO/}" "$1"; }
+fi
 
 CH="$1"
 while :; do

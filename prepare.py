@@ -2,9 +2,8 @@
 """Run ONCE on a computer with internet: python3 prepare.py Passwall_Pro_v1_3.zip"""
 import sys, re, io, gzip, json, hashlib, tarfile, zipfile, urllib.request, pathlib
 
-REL, TARGET, ARCH, KERNEL = "24.10.8", "ath79/generic", "mips_24kc", "6.6.144"
-OW = f"https://downloads.openwrt.org/releases/{REL}"
-PW = f"https://master.dl.sourceforge.net/project/openwrt-passwall-build/releases/packages-24.10/{ARCH}"
+TARGET, ARCH = "ath79/generic", "mips_24kc"
+RELEASES = ("22.03.4", "24.10.8")
 WANT = "dnsmasq-full dnsmasq luci-app-passwall xray-core sing-box kmod-nft-socket kmod-nft-tproxy iw relayd luci-proto-relay miniupnpd-nftables tcpdump block-mount kmod-fs-ext4 e2fsprogs parted kmod-usb-storage kmod-usb-storage-uas usbutils geoview v2ray-geoip v2ray-geosite".split()
 
 def get(url):
@@ -16,12 +15,14 @@ def get(url):
             err = e
     sys.exit(f"download failed: {url}\n{err}")
 
-def index():
-    k = json.loads(get(f"{OW}/targets/{TARGET}/profiles.json"))["linux_kernel"]
-    if k["version"] != KERNEL: sys.exit("kernel mismatch: " + k["version"])
+def index(rel):
+    OW = f"https://downloads.openwrt.org/releases/{rel}"
+    PW = f"https://master.dl.sourceforge.net/project/openwrt-passwall-build/releases/packages-{rel[:5]}/{ARCH}"
+    m = re.search(r'href="([0-9.]+-[0-9]+-[0-9a-f]{32})/?"', get(f"{OW}/targets/{TARGET}/kmods/").decode())
+    if not m: sys.exit("kernel modules folder not found for " + rel)
     feeds = [f"{PW}/passwall_packages", f"{PW}/passwall_luci",
              f"{OW}/targets/{TARGET}/packages",
-             f"{OW}/targets/{TARGET}/kmods/{k['version']}-{k['release']}-{k['vermagic']}"]
+             f"{OW}/targets/{TARGET}/kmods/{m.group(1)}"]
     feeds += [f"{OW}/packages/{ARCH}/{f}" for f in ("base", "packages", "luci", "routing")]
     pkgs, provides = {}, {}
     for url in feeds:
@@ -35,17 +36,26 @@ def index():
                 if v.strip(): provides.setdefault(v.strip(), []).append(n)
     return pkgs, provides
 
+# missing on a release = skipped with a message (the installer treats them as optional)
+OPTIONAL = "sing-box miniupnpd-nftables tcpdump geoview v2ray-geoip v2ray-geosite".split()
+
 def resolve(pkgs, provides):
-    todo, done = list(WANT), set()
-    while todo:
-        n = todo.pop().split("(")[0].split("|")[0].strip()
-        if n in ("", "libc", "kernel"): continue
-        if n not in pkgs:
-            if n not in provides: sys.exit("missing dependency: " + n)
-            n = sorted(provides[n], key=lambda x: "nft" not in x)[0]
-        if n in done: continue
-        done.add(n)
-        todo += pkgs[n][0].get("Depends", "").split(",")
+    done = set()
+    for want in WANT:
+        todo, new, missing = [want], set(), None
+        while todo:
+            n = todo.pop().split("(")[0].split("|")[0].strip()
+            if n in ("", "libc", "kernel"): continue
+            if n not in pkgs:
+                if n not in provides: missing = n; break
+                n = sorted(provides[n], key=lambda x: "nft" not in x)[0]
+            if n in done or n in new: continue
+            new.add(n)
+            todo += pkgs[n][0].get("Depends", "").split(",")
+        if missing:
+            if want not in OPTIONAL: sys.exit(f"missing dependency: {missing} (needed by {want})")
+            print("skipped (not available):", want)
+        else: done |= new
     return sorted(done)
 
 def patch(sh):
@@ -90,8 +100,8 @@ def patch_extroot(sh):
     return sh.replace('    info "Done. Rebooting in 5 seconds..."\n    sleep 5\n    reboot\n', '    info "Done."\n')
 
 SPACE = "$(df -k /overlay | awk 'END{print $4}')"
-MODEL = "grep -q 24.10.8 /etc/openwrt_release && grep -qi ar300m /tmp/sysinfo/model || { echo WRONG ROUTER OR VERSION; exit 1; }; "
-CHECK = MODEL + "[ -x /usr/bin/xray ] && exit 0; [ " + SPACE + " -ge 60000 ] && exit 0; exit 10"
+MODEL = "case $(. /etc/openwrt_release; echo $DISTRIB_RELEASE) in 22.03.4) b=20;; 24.10.8) b=0;; *) b=;; esac; [ x$b != x ] && grep -qi ar300m /tmp/sysinfo/model || { echo WRONG ROUTER OR VERSION; exit 1; }; "
+CHECK = MODEL + "[ -x /usr/bin/xray ] && exit $b; [ " + SPACE + " -ge 60000 ] && exit $b; exit $((b+10))"
 UP = "rm -rf $D; mkdir $D && tar xzf - -C $D || exit 1; "
 INSTALL = MODEL + "D=/tmp/wpoff; [ " + SPACE + " -ge 90000 ] && D=/root/wpoff; " + UP + "WPOFF=$D sh $D/install.sh 1; r=$?; for f in /etc/opkg/*.wpoff; do [ -f $f ] && mv $f /etc/opkg/$(basename $f .wpoff); done; rm -rf $D /var/opkg-lists/local; exit $r"
 EXTROOT = MODEL + "D=/tmp/wpoff; " + UP + "sh $D/preip.sh; sh $D/extroot.sh || { sh $D/preip.sh undo; exit 1; }; (sleep 3; reboot) >/dev/null 2>&1 &"
@@ -130,6 +140,8 @@ while :; do
   [ $R = 255 ] || break
   printf "Could not connect. Type router IP (empty = quit): "; read IP; [ -n "$IP" ] || exit 1
 done
+B=bundle-24.10.tar.gz
+case $R in 20) B=bundle-22.03.tar.gz; R=0;; 30) B=bundle-22.03.tar.gz; R=10;; esac
 if [ $R = 10 ]; then
   echo
   echo "Router memory is too small. A USB flash drive can be used as extra memory."
@@ -140,7 +152,7 @@ if [ $R = 10 ]; then
   done
 fi
 if [ $R = 10 ]; then
-  {ssh} {q(EXTROOT)} < bundle.tar.gz || end "USB setup FAILED (see messages above)"
+  {ssh} {q(EXTROOT)} < $B || end "USB setup FAILED (see messages above)"
   echo; echo "Router is restarting, please wait..."; echo; sleep 60
   OLD=$IP; n=0
   while :; do
@@ -148,9 +160,10 @@ if [ $R = 10 ]; then
     IP=$OLD; {ssh} true 2>/dev/null && break
     n=$((n+1)); echo "  Still starting, please wait..."; [ $n -lt 20 ] || end "Router did not come back. Run this again."; sleep 10
   done
-  {ssh} {q(CHECK)} || end "USB memory is not active. Run this again or ask for help."
+  {ssh} {q(CHECK)}; R=$?
+  [ $R = 0 ] || [ $R = 20 ] || end "USB memory is not active. Run this again or ask for help."
 elif [ $R != 0 ]; then end "FAILED"; fi
-{ssh} {q(INSTALL)} < bundle.tar.gz || end "FAILED (see messages above)"
+{ssh} {q(INSTALL)} < $B || end "FAILED (see messages above)"
 {ssh.replace("ssh ", "ssh -t ", 1)} {q(FINISH)} || end "Installed, but the last step failed. Restart the router."
 echo
 echo "=============================================="
@@ -173,9 +186,15 @@ echo Router: %IP%  (enter the router password if asked)
 echo.
 {ssh} "{CHECK}"
 if %errorlevel%==255 goto ask
-if %errorlevel%==10 goto usb
-if errorlevel 1 goto fail
-goto install
+set R=%errorlevel%
+set B=bundle-24.10.tar.gz
+if %R%==20 set B=bundle-22.03.tar.gz
+if %R%==30 set B=bundle-22.03.tar.gz
+if %R%==10 goto usb
+if %R%==30 goto usb
+if %R%==0 goto install
+if %R%==20 goto install
+goto fail
 :ask
 set IP=
 set /p IP=Could not connect. Type router IP (empty = quit): 
@@ -191,7 +210,7 @@ set A=
 set /p A=Use USB? [Y/N]: 
 if /i "%A%"=="N" goto install
 if /i not "%A%"=="Y" goto askusb
-{ssh} "{EXTROOT}" < bundle.tar.gz
+{ssh} "{EXTROOT}" < %B%
 if errorlevel 1 goto fail
 echo.
 echo Router is restarting, please wait...
@@ -213,9 +232,11 @@ timeout /t 10 /nobreak >nul
 goto wait
 :back
 {ssh} "{CHECK}"
-if errorlevel 1 goto fail
+if %errorlevel%==0 goto install
+if %errorlevel%==20 goto install
+goto fail
 :install
-{ssh} "{INSTALL}" < bundle.tar.gz
+{ssh} "{INSTALL}" < %B%
 if errorlevel 1 goto fail
 {ssh.replace("ssh ", "ssh -t ", 1)} "{FINISH}"
 if errorlevel 1 goto fail
@@ -241,32 +262,36 @@ def main():
     else:
         z0 = zipfile.ZipFile(p)
         files = {m.split("/", 1)[-1]: z0.read(m) for m in z0.namelist() if not m.endswith("/")}
-    pkgs, provides = index()
-    names = resolve(pkgs, provides)
-    buf = io.BytesIO(); idx = []
-    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
-        for i, n in enumerate(names, 1):
-            f, url, block = pkgs[n]
-            print(f"[{i}/{len(names)}] {n}")
-            data = get(f"{url}/{f['Filename']}")
-            if hashlib.sha256(data).hexdigest() != f["SHA256sum"]: sys.exit("bad checksum: " + n)
-            file = f["Filename"].split("/")[-1]
-            add(tar, "pkgs/" + file, data)
-            idx.append(re.sub(r"^Filename: .*$", "Filename: " + file, block, flags=re.M))
-        add(tar, "pkgs/Packages.gz", gzip.compress(("\n\n".join(idx) + "\n").encode()))
-        for rel, data in files.items():
-            if rel == "install.sh": add(tar, rel, patch(data.decode()).encode())
-            elif rel == "usb-extroot.sh": add(tar, "extroot.sh", patch_extroot(data.decode()).encode())
-            else: add(tar, "repo/" + rel, data)
-        add(tar, "preip.sh", PREIP.encode())
+    bundles = {}
+    for ver in RELEASES:
+        print("=== OpenWrt", ver)
+        pkgs, provides = index(ver)
+        names = resolve(pkgs, provides)
+        buf = io.BytesIO(); idx = []
+        with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+            for i, n in enumerate(names, 1):
+                f, url, block = pkgs[n]
+                print(f"[{i}/{len(names)}] {n}")
+                data = get(f"{url}/{f['Filename']}")
+                if hashlib.sha256(data).hexdigest() != f["SHA256sum"]: sys.exit("bad checksum: " + n)
+                file = f["Filename"].split("/")[-1]
+                add(tar, "pkgs/" + file, data)
+                idx.append(re.sub(r"^Filename: .*$", "Filename: " + file, block, flags=re.M))
+            add(tar, "pkgs/Packages.gz", gzip.compress(("\n\n".join(idx) + "\n").encode()))
+            for rel, data in files.items():
+                if rel == "install.sh": add(tar, rel, patch(data.decode()).encode())
+                elif rel == "usb-extroot.sh": add(tar, "extroot.sh", patch_extroot(data.decode()).encode())
+                else: add(tar, "repo/" + rel, data)
+            add(tar, "preip.sh", PREIP.encode())
+        bundles[f"bundle-{ver[:5]}.tar.gz"] = buf.getvalue()
     out = "PasswallPro-Offline-AR300M16.zip"
     with zipfile.ZipFile(out, "w") as z:
-        z.writestr("bundle.tar.gz", buf.getvalue())
+        for name, data in bundles.items(): z.writestr(name, data)
         z.writestr("Install-Windows.bat", win().replace("\n", "\r\n"))
         for name in ("Install-Mac.command", "Install-Linux.sh"):
             info = zipfile.ZipInfo(name); info.create_system = 3; info.external_attr = 0o100755 << 16
             z.writestr(info, unix())
-    print(f"DONE: {out} ({len(buf.getvalue())/1e6:.1f} MB)")
+    print(f"DONE: {out} ({sum(map(len, bundles.values()))/1e6:.1f} MB)")
 
 if __name__ == "__main__":
     main()
