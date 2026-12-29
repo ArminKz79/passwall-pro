@@ -1,12 +1,12 @@
 #!/bin/sh
-# Passwall Pro v1.2 installer / uninstaller (OpenWrt 22.03 / 24.10 = opkg, OpenWrt 25.12+ = apk).
+# Passwall Pro v1.3 installer / uninstaller (OpenWrt 22.03 / 24.10 = opkg, OpenWrt 25.12+ = apk).
 # Usage: sh install.sh        -> asks what to do
 #        sh install.sh 1      -> install      |  sh install.sh 2 -> quick update (panel files only)
 #        sh install.sh 3      -> USB extra memory (extroot)
 #        sh install.sh 4      -> remove completely
 REPO="https://raw.githubusercontent.com/ArminKz79/passwall-pro/main"
 IRD=/usr/share/passwallpro
-VER=1.2
+VER=1.3
 VF=/etc/passwallpro-version
 # OpenWrt 22.03 has no "timeout" command: without it subscription fetch and several checks fail silently
 if ! command -v timeout >/dev/null 2>&1; then

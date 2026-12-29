@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro API (v1.2) - no daemon, one short-lived shell per request (low RAM)
+# Passwall Pro API (v1.3) - no daemon, one short-lived shell per request (low RAM)
 echo "Content-Type: application/json"; echo
 D=/tmp/wp; mkdir -p $D
 q(){ echo "$QUERY_STRING"|tr '&' '\n'|sed -n "s/^$1=//p"|head -n1|sed 's/+/ /g;s/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g'|while IFS= read -r x;do printf '%b' "$x";done; }
@@ -121,6 +121,13 @@ while [ $n -lt 90 ] && [ "$(uci -q get passwall.@global[0].enabled)" = 1 ] && { 
 rm -f $D/subg
 EOS
   bgs "touch $D/subl; sh $D/subg.sh & $1; rm -f $D/subl; sh $D/subw.sh; QUERY_STRING='a=subfix&sid=$SID' /www/cgi-bin/passwallpro-api >/dev/null; sleep 6; /usr/bin/wp-collect"; }
+# v1.3: subscription download (curl first, wget as fallback) and JSON detection
+okurl(){ case "$1" in *[!A-Za-z0-9._~:/?#@!$\&\'\(\)*+,\;=%-]*) return 1;; esac; return 0; }
+getsub(){ rm -f $2
+  curl -sfL -k --connect-timeout 5 -m 15 -A v2rayNG/1.8.5 -o $2 "$1" 2>/dev/null && [ -s $2 ] && return 0
+  timeout 20 wget -q -T15 -O $2 "$1" 2>/dev/null || timeout 20 wget -q -T15 --no-check-certificate -O $2 "$1" 2>/dev/null
+  [ -s $2 ]; }
+isjson(){ case "$(head -c 200 $1 2>/dev/null|tr -d ' \t\r\n'|head -c 1)" in "["|"{") return 0;; esac; return 1; }
 # heavy requests (many processes / big files) run at most 2 at a time: a third one waits up to 8 s, then answers "busy" (the panel retries by itself).
 # Without this, a slow router + the panel's automatic retries pile up processes and RAM.
 heavy(){ w=0
@@ -565,6 +572,7 @@ subupd)
     case "$(uci -q get passwall.$id.url)" in http://*|https://*) ids=$id;; esac
   else
     for i in $(uci -q show passwall|sed -n 's/^passwall\.\([^.=]*\)=subscribe_list$/\1/p'); do
+      [ -n "$(uci -q get passwall.$i.wp_ju)" ] && continue
       case "$(uci -q get passwall.$i.url)" in */passwallpro/l-*|*/passwallpro/j-*) ;; http://*|https://*) ids="$ids $i";; esac
     done
   fi
@@ -722,15 +730,25 @@ suburl)
   case "$u" in */passwallpro/j-*) u=$(jmap "$id");; */passwallpro/l-*) u=;; esac
   printf '{"u":"%s"}\n' "$(printf '%s' "$u"|esc)";;
 jsubs)
+  # v1.3: probe=1 (the refresh button) also checks links that are not marked as JSON yet, and marks the JSON ones so the panel converts them
+  if [ "$(q probe)" = 1 ] && [ "$(memav)" -ge 12000 ]; then
+    pid=$(q id); case "$pid" in *[!0-9a-zA-Z_]*) pid=;; esac; ch=
+    for i in ${pid:-$(uci -q show passwall|sed -n 's/^passwall\.\([^.=]*\)=subscribe_list$/\1/p')}; do
+      [ "$(uci -q get passwall.$i)" = subscribe_list ] || continue
+      u=$(uci -q get passwall.$i.url); case "$u" in */passwallpro/*) continue;; http://*|https://*) ;; *) continue;; esac
+      okurl "$u" && getsub "$u" $D/sp$$.txt || continue
+      if isjson $D/sp$$.txt; then uci set passwall.$i.wp_ju="$(printf '%s' "$u"|base64|tr -d '\n')"; ch=1
+      elif [ -n "$(uci -q get passwall.$i.wp_ju)" ]; then uci -q delete passwall.$i.wp_ju; ch=1; fi
+    done
+    rm -f $D/sp$$.txt; [ -n "$ch" ] && uci commit passwall
+  fi
   printf '{"l":['; x=; for i in $(uci -q show passwall|sed -n "s/^passwall\.\([^.=]*\)=subscribe_list$/\1/p"); do u=$(uci -q get passwall.$i.wp_ju); [ -n "$u" ] || u=$(awk -v i="$i" '$1==i{print $2;exit}' /etc/passwallpro-jsub 2>/dev/null); case "$u" in *[!A-Za-z0-9+/=]*|"") ;; *) printf '%s{"id":"%s","u":"%s"}' "$x" "$i" "$u"; x=,;; esac; done; echo ']}';;
 subfetch)
   # fetch a subscription URL (from the panel) and return it only if it is JSON (Xray config list); anything else: {"nj":1} and the router's normal subscription update is used
   u=$(head -c 1000|tr -d '\r\n '); case "$u" in http://*|https://*) ;; *) echo '{"nj":1}';exit;; esac
-  case "$u" in *[!A-Za-z0-9._~:/?#@!$\&\'\(\)*+,\;=%-]*) echo '{"nj":1}';exit;; esac
+  okurl "$u" || { echo '{"nj":1}';exit; }
   [ "$(memav)" -lt 12000 ] && { echo '{"nj":1}';exit; }
-  timeout 20 wget -q -T15 -O $D/sf.txt "$u" 2>/dev/null || timeout 20 wget -q -T15 --no-check-certificate -O $D/sf.txt "$u" 2>/dev/null
-  f=$(head -c 200 $D/sf.txt 2>/dev/null|tr -d ' \t\r\n'|head -c 1)
-  case "$f" in "["|"{") if [ "$(wc -c <$D/sf.txt)" -le 120000 ]; then cat $D/sf.txt; else echo '{"nj":1}'; fi;; *) echo '{"nj":1}';; esac
+  if getsub "$u" $D/sf.txt && isjson $D/sf.txt && [ "$(wc -c <$D/sf.txt)" -le 120000 ]; then cat $D/sf.txt; else echo '{"nj":1}'; fi
   rm -f $D/sf.txt;;
 import)
   body=$(head -c "${CONTENT_LENGTH:-0}" | head -c 90000)
