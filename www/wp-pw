@@ -59,8 +59,8 @@ while [ $n -lt 3 ] && [ -f $D/pw_next ]; do a=$(cat $D/pw_next 2>/dev/null); rm 
 if [ $KS = 1 ] && [ ! -f $D/pw_next ]; then n=0
   while [ $n -lt 45 ]; do   # v2.21: checked every ~1 s (was 2 s), same total wait
     [ "$(uci -q get passwall.@global[0].enabled)" = 1 ] || break
-    [ -n "$X1" ] || { pidof xray >/dev/null && X1=$(up); }; [ -n "$N1" ] || { nft list tables 2>/dev/null|grep -qx 'table inet passwall' && N1=$(up); }
-    if pidof xray >/dev/null && nft list tables 2>/dev/null|grep -qx 'table inet passwall' && wget -q -T2 -O /dev/null http://connectivitycheck.gstatic.com/generate_204 2>/dev/null; then
+    [ -n "$X1" ] || { pidof xray >/dev/null && X1=$(up); }; [ -n "$N1" ] || { /usr/bin/wp-ks up && N1=$(up); }
+    if pidof xray >/dev/null && /usr/bin/wp-ks up && wget -q -T2 -O /dev/null http://connectivitycheck.gstatic.com/generate_204 2>/dev/null; then
       echo 0 >$D/tfail; echo 0 >$D/xdown; [ -f $D/tun_since ] || date +%s >$D/tun_since; touch $D/tun_ok
       [ -f $D/subg ] || /usr/bin/wp-ks release
       T3=$(up); logger -t passwallpro "timing $act: wait-for-lock $(df_ $TS $T1)s, passwall $act $(df_ $T1 $T2)s, xray up +$(df_ $T2 ${X1:-$T3})s, firewall table +$(df_ $T2 ${N1:-$T3})s, tunnel verified +$(df_ $T2 $T3)s after Passwall finished, TOTAL $(df_ $TS $T3)s"

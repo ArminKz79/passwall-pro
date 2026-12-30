@@ -75,7 +75,7 @@ elif [ "$(uci -q get $G.enabled)" = 1 ]; then
   if pidof xray >/dev/null; then
     echo 0 >$D/xdown
     # v1.35: two tries (the tunnel sometimes stalls 3-8 s and then recovers by itself); one failed minute no longer drops the "connected" state, two failed minutes in a row do
-    if nft list tables 2>/dev/null|grep -qx 'table inet passwall' && { wget -q -T6 -O /dev/null http://connectivitycheck.gstatic.com/generate_204 2>/dev/null || { sleep 2; wget -q -T6 -O /dev/null http://connectivitycheck.gstatic.com/generate_204 2>/dev/null; }; }; then echo 0 >$D/tfail; echo 0 >$D/rn; echo 0 >$D/swn; rm -f $D/hunt; [ -f $D/tun_since ] || date +%s >$D/tun_since; touch $D/tun_ok
+    if /usr/bin/wp-ks up && { wget -q -T6 -O /dev/null http://connectivitycheck.gstatic.com/generate_204 2>/dev/null || { sleep 2; wget -q -T6 -O /dev/null http://connectivitycheck.gstatic.com/generate_204 2>/dev/null; }; }; then echo 0 >$D/tfail; echo 0 >$D/rn; echo 0 >$D/swn; rm -f $D/hunt; [ -f $D/tun_since ] || date +%s >$D/tun_since; touch $D/tun_ok
     else n=$(( $(cat $D/tfail 2>/dev/null || echo 0) + 1 )); echo $n >$D/tfail; [ $n -ge 2 ] && { bad=1; rm -f $D/tun_ok $D/tun_since; }
       if [ $nl -lt 100 ]; then
         # tunnel failing while the domestic network works
@@ -98,7 +98,7 @@ else rm -f $D/tun_ok $D/tun_since; fi
 # kill switch (default ON): armed at boot and whenever the tunnel is down, released only once the tunnel is verified
 # v2.20: fail closed. Xray or Passwall's table missing = armed, even when the health check above was skipped (busy); the release itself is guarded inside wp-ks
 if [ "$(uci -q get $P.ks)" != 0 ] && [ "$(uci -q get $G.enabled)" = 1 ]; then
-  if ! { pidof xray >/dev/null && nft list tables 2>/dev/null|grep -qx 'table inet passwall'; }; then rm -f $D/tun_ok; /usr/bin/wp-ks arm
+  if ! { pidof xray >/dev/null && /usr/bin/wp-ks up; }; then rm -f $D/tun_ok; /usr/bin/wp-ks arm
   elif [ -f $D/tun_ok ]; then /usr/bin/wp-ks disarm   # refuses by itself while a restart / subscription update is running
   elif [ $bad = 1 ]; then /usr/bin/wp-ks arm; fi
 else /usr/bin/wp-ks disarm; fi

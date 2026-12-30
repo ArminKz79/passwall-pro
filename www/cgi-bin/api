@@ -111,13 +111,13 @@ subrun(){ touch $D/subg
 D=/tmp/wp
 [ "$(uci -q get passwall.@global[0].enabled)" = 1 ] && [ "$(uci -q get passwallpro.main.ks)" != 0 ] || exit 0
 while [ -f $D/subg ]; do
-  if ! { pidof xray >/dev/null && nft list tables 2>/dev/null|grep -qx 'table inet passwall'; }; then rm -f $D/tun_ok; /usr/bin/wp-ks arm; fi
+  if ! { pidof xray >/dev/null && /usr/bin/wp-ks up; }; then rm -f $D/tun_ok; /usr/bin/wp-ks arm; fi
   sleep 0.2 2>/dev/null || sleep 1
 done
 EOS
   cat >$D/subw.sh <<'EOS'
 D=/tmp/wp; sleep 3; n=0
-while [ $n -lt 90 ] && [ "$(uci -q get passwall.@global[0].enabled)" = 1 ] && { ps w 2>/dev/null|grep -q '[i]nit.d/passwall' || ! pidof xray >/dev/null || ! nft list tables 2>/dev/null|grep -qx 'table inet passwall'; }; do sleep 1; n=$((n+1)); done
+while [ $n -lt 90 ] && [ "$(uci -q get passwall.@global[0].enabled)" = 1 ] && { ps w 2>/dev/null|grep -q '[i]nit.d/passwall' || ! pidof xray >/dev/null || ! /usr/bin/wp-ks up; }; do sleep 1; n=$((n+1)); done
 rm -f $D/subg
 EOS
   bgs "touch $D/subl; sh $D/subg.sh & $1; rm -f $D/subl; sh $D/subw.sh; QUERY_STRING='a=subfix&sid=$SID' /www/cgi-bin/passwallpro-api >/dev/null; sleep 6; /usr/bin/wp-collect"; }
@@ -448,13 +448,30 @@ lksave(){ [ -f /etc/passwallpro-links ] || return 0; cat >/etc/passwallpro-links
 if [ -n "$CLI" ]; then $CLI; exit 0; fi
 
 A=$(q a)
+# v1.3 flood guard: repeated taps must not pile up work (RAM / CPU).
+# 1) actions that change settings or start expensive work run ONE at a time (a second one waits up to 5 s, then "busy")
+# 2) the most expensive ones also have a short pause before they can be started again
+guard(){ w=0
+  until mkdir $D/act 2>/dev/null; do
+    gp=$(cat $D/act/pid 2>/dev/null)
+    if [ -n "$gp" ]; then kill -0 "$gp" 2>/dev/null || { rm -rf $D/act; continue; }
+    elif [ -n "$(find $D/act -mmin +1 2>/dev/null)" ]; then rm -rf $D/act; continue; fi
+    w=$((w+1)); [ $w -gt 5 ] && { echo '{"err":"busy"}'; exit; }; sleep 1
+  done
+  echo $$ >$D/act/pid; trap 'rm -rf $D/act' EXIT; }
+cooldown(){ now=$(cut -d. -f1 /proc/uptime); last=$(cat $D/cd_$A 2>/dev/null); [ -n "$last" ] && [ $((now-last)) -lt $1 ] && { echo '{"err":"busy"}'; exit; }; echo $now >$D/cd_$A; }
+if [ -z "$CLI" ]; then
+case "$A" in toggle|setnode|delnode|delsub|import|subupd|restartpw|heal|irsave|irset|irupd|opt|v6|game|udpset|upnpset|fragset|dnsset|ddset|wifiset|wconnect|wdisc|devlimit|qos|speedstart|selfupd|report|restore|factoryreset|comps|dropcache) guard;; esac
+[ "$A" = jsubs ] && [ "$(q probe)" = 1 ] && guard
+case "$A" in restartpw) cooldown 20;; irupd) cooldown 30;; dropcache|report) cooldown 10;; speedstart) cooldown 5;; esac
+fi
 case "$A" in nodes|traffic|devices|subinfo|nping|site|myip|diag|dnsall|dnsping|wscan|backup) heavy;; esac
 case "$A" in
 status)
   pw=0; pidof xray >/dev/null && pw=1
   # Fast "connected" detection: as soon as Passwall's log says the start finished ("Execution complete" / "运行完成") and xray runs, verify the tunnel
   # right here (same 204 check as the collector) instead of waiting for the next cron run; on success mark it up and release the kill switch.
-  if [ $pw = 1 ] && [ ! -f $D/tun_ok ] && [ "$(uci -q get $G.enabled)" = 1 ] && nft list tables 2>/dev/null|grep -qx 'table inet passwall' && [ -f /tmp/log/passwall.log ] && tail -n 80 /tmp/log/passwall.log 2>/dev/null|grep -qE 'Execution complete|运行完成' && ! /usr/bin/wp-ks busy; then   # v2.20: "! wp-ks busy": during a restart the old Xray, the old table and the old log line still look "connected" and released the kill switch while Passwall was about to be stopped
+  if [ $pw = 1 ] && [ ! -f $D/tun_ok ] && [ "$(uci -q get $G.enabled)" = 1 ] && /usr/bin/wp-ks up && [ -f /tmp/log/passwall.log ] && tail -n 80 /tmp/log/passwall.log 2>/dev/null|grep -qE 'Execution complete|运行完成' && ! /usr/bin/wp-ks busy; then   # v2.20: "! wp-ks busy": during a restart the old Xray, the old table and the old log line still look "connected" and released the kill switch while Passwall was about to be stopped
     qn=$(date +%s); qt=$(cat $D/qchk 2>/dev/null); case "$qt" in ""|*[!0-9]*) qt=0;; esac
     if [ $((qn-qt)) -ge 2 ]; then   # v2.54: was 4 s - the "connected" check is repeated sooner while the tunnel is not verified yet
       echo $qn >$D/qchk
@@ -598,7 +615,7 @@ subfix)
   else heal; ch=0; fi
   rm -f $D/subcur
   if [ "$(uci -q get $G.enabled)" = 1 ]; then
-    if [ $ch = 1 ] || ! pidof xray >/dev/null || ! nft list tables 2>/dev/null|grep -qx 'table inet passwall'; then
+    if [ $ch = 1 ] || ! pidof xray >/dev/null || ! /usr/bin/wp-ks up; then
       kspend; ksarm; bgs '/usr/bin/wp-pw restart'
     fi
   fi
@@ -1084,8 +1101,10 @@ dnsping)
   # the test always goes direct, never through the tunnel: a temporary "return" rule for exactly this address + port
   # sits on top of Passwall's output chains while the test runs (no table = filter off = nothing to do)
   bpch(){ nft list table inet passwall 2>/dev/null|awk '/^[ \t]*chain /{c=$2} /hook output/{if(c!="")print c; c=""} /^[ \t]*}/{c=""}'; }
-  bpdel(){ for c in $(bpch); do for h in $(nft -a list chain inet passwall $c 2>/dev/null|grep "wpdns$$\"" |sed -n 's/.*# handle \([0-9]*\).*/\1/p'); do nft delete rule inet passwall $c handle $h 2>/dev/null; done; done; }
+  BPL=; bpdel(){ for e in $BPL; do o=$IFS; IFS=,; set -- $e; IFS=$o; ipt -D $1 $2 $3; done; for c in $(bpch); do for h in $(nft -a list chain inet passwall $c 2>/dev/null|grep "wpdns$$\"" |sed -n 's/.*# handle \([0-9]*\).*/\1/p'); do nft delete rule inet passwall $c handle $h 2>/dev/null; done; done; }
+  ipt(){ c=iptables; case "$2" in *:*) c=ip6tables;; esac; for t in nat mangle; do $c -t $t $1 OUTPUT -d $2 -p $3 --dport $4 -m comment --comment wpdns$$ -j ACCEPT >/dev/null 2>&1; done; }
   bpadd(){ fam=ip; case "$1" in *:*) fam=ip6;; esac
+    if [ -z "$(bpch)" ] && /usr/bin/wp-ks up; then ipt -I "$1" $2 $3; BPL="$BPL $1,$2,$3"; return 0; fi
     for c in $(bpch); do nft insert rule inet passwall $c $fam daddr $1 $2 dport $3 counter return comment "wpdns$$" >/dev/null 2>&1 || bad; done; }
   trap bpdel EXIT; trap 'exit 1' INT TERM HUP PIPE
   if [ "$p" = doh ]; then

@@ -371,6 +371,14 @@ for p in luci-app-passwall kmod-nft-socket kmod-nft-tproxy iw; do
   pm_add $p || die "package $p could not be installed (probably no space left or no internet)."
 done
 [ -f /etc/init.d/passwall ] || die "Passwall install failed."
+# v1.3: dnsmasq without nftset (OpenWrt 22.03): Passwall must run on iptables. Newer releases stay on nftables.
+if ! dnsmasq -v 2>/dev/null | grep -qE '(^| )nftset( |$)'; then
+  echo "dnsmasq has no nftset support: installing the iptables packages for Passwall..."
+  for p in iptables-nft ip6tables-nft iptables-mod-tproxy iptables-mod-socket iptables-mod-iprange iptables-mod-conntrack-extra kmod-ipt-nat kmod-ipt-nat6 ipset; do
+    pm_add $p || die "package $p could not be installed (needed for iptables mode on this OpenWrt version)."
+  done
+  uci -q set passwall.@global_forwarding[0].prefer_nft=0; uci -q set passwall.@global_forwarding[0].use_nft=0; uci commit passwall
+fi
 pm_add relayd >/dev/null 2>&1 || warn "relayd could not be installed: the relay bridge will not be created"
 pm_add luci-proto-relay >/dev/null 2>&1 || true   # optional; iptables packages are NOT installed (nftables mode, saves RAM and space)
 # sing-box core (optional, kept for later use): only where the storage is large enough (USB extroot); a failure never stops the installation
