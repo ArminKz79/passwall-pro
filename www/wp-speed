@@ -1,0 +1,169 @@
+#!/bin/sh
+# Passwall Pro speed test v1.0 (Speedtest.net servers): ping, jitter, download, upload. Run in the background by the panel.
+# Result goes to /tmp/wp/speed as key=value lines. Traffic leaves the router, so with the filter ON it goes through the tunnel.
+D=/tmp/wp; mkdir -p $D; O=$D/speed; T=$D/spt; mkdir -p $T
+W=15   # seconds per phase (download / upload); v2.7: longer, so TCP slow start no longer drags the average down
+MA=$(awk '/^MemAvailable/{print $2}' /proc/meminfo); MA=${MA:-0}
+NDL=3; NUL=2; [ "$MA" -ge 25000 ] && { NDL=4; NUL=3; }   # parallel streams; v2.8: at most 4 / 3 (6 / 4 in v2.7 may have overloaded the router: WiFi dropped)
+st(){ printf 'st=%s\nphase=%s\nsrv=%s\nping=%s\njit=%s\ndl=%s\nul=%s\n' "$1" "$2" "$SRV" "${PING:-0}" "${JIT:-0}" "${DL:-0}" "${UL:-0}" >$O.n; mv $O.n $O; }
+fail(){ st fail "$1"; rm -rf $T; exit 1; }
+now(){ cut -d' ' -f1 /proc/uptime; }
+SRV=; PING=0; JIT=0; DL=0; UL=0
+# v1.62: not with little free RAM; 3 download / 2 upload streams instead of 4 / 3 (every stream passes through Xray when the filter is on)
+[ "$(awk '/^MemAvailable/{a=$2}/^MemFree/{f=$2}/^Buffers/{b=$2}/^Cached/{c=$2}END{print (a?a:f+b+c)+0}' /proc/meminfo)" -ge 12000 ] || fail lowmem
+# v2.4: with the filter ON the test must travel the same path as the person's traffic. Passwall only redirects a few TCP ports (80, 443 ...), but Speedtest.net servers
+# mostly listen on 8080, so a plain curl left the router DIRECTLY (blocked / slow -> every server failed -> Cloudflare fallback, tiny numbers). Through Xray's local SOCKS port
+# (socks5h, remote DNS) every port goes through the tunnel, exactly like the Speedtest app on a phone behind the VPN.
+PXY=
+if [ "$(uci -q get passwall.@global[0].enabled)" = 1 ]; then
+  SK=$(cat /tmp/etc/passwall_tmp/var/GLOBAL_TCP_SOCKS_server /tmp/etc/passwall/var/GLOBAL_TCP_SOCKS_server 2>/dev/null|head -n1)
+  SP=$(uci -q get passwall.@global[0].tcp_node_socks_port); SP=${SP:-1070}
+  AP=$(netstat -lnt 2>/dev/null|awk '$4 ~ /^127\.0\.0\.1:/{print $4}'|head -n 8)
+  tried=
+  for sv in $(cat $D/socks 2>/dev/null) $SK 127.0.0.1:$SP $AP; do
+    echo "$sv"|grep -qE '^127\.0\.0\.1:[0-9]+$' || continue
+    case " $tried " in *" $sv "*) continue;; esac; tried="$tried $sv"
+    c=$(curl -skI -o /dev/null --connect-timeout 2 -m 4 -x socks5h://$sv -w '%{http_code}' https://www.google.com/generate_204 2>/dev/null)
+    [ "$c" = 204 ] && { PXY="-x socks5h://$sv"; echo "$sv" >$D/socks; break; }
+  done
+fi
+st run list
+# 1) nearest servers from speedtest.net (list is sorted by distance for this connection's IP).
+#    Certificate check is skipped only if the router has no CA bundle (the test just moves random bytes); if speedtest.net cannot be used at all,
+#    Cloudflare's speed endpoints are used instead (same measurement, much more reachable).
+CK=$PXY; WHY=
+# v2.5: the list may come back pretty-printed over several lines (the old code then found no server and fell back to Cloudflare): join everything first.
+# Several ways are tried one after the other: through the tunnel, then directly, each with and without certificate check.
+# v2.6: the answer code of every attempt is kept (shown in the panel when nothing works), and a second, older list (XML) is tried when the JSON one fails.
+DBG=
+UA='Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36'
+tryjs(){ c=$(curl -sk $1 -m 10 -A "$UA" -o $T/raw -w '%{http_code}' 'https://www.speedtest.net/api/js/servers?engine=js&limit=20' 2>/dev/null); DBG="$DBG js$2=$c"
+  tr -d '\r\n' <$T/raw 2>/dev/null | sed 's/}[ ]*,[ ]*{/}\n{/g' >$T/list; grep -q '"url"' $T/list; }
+# old XML list (all servers): the client position comes from speedtest-config.php, the 20 nearest servers are picked here and written in the same JSON-like lines
+tryxml(){ c=$(curl -sk $1 -m 8 -A "$UA" -o $T/cfg -w '%{http_code}' 'http://www.speedtest.net/speedtest-config.php' 2>/dev/null)
+  la=$(tr '>' '\n' <$T/cfg 2>/dev/null|sed -n 's/.*<client .*[ ]lat="\([-0-9.]*\)".*/\1/p'|head -n1); lo=$(tr '>' '\n' <$T/cfg 2>/dev/null|sed -n 's/.*<client .*[ ]lon="\([-0-9.]*\)".*/\1/p'|head -n1)
+  DBG="$DBG cfg$2=$c${la:+ok}"; [ -n "$la" ] && [ -n "$lo" ] || return 1
+  curl -sk $1 -m 15 -A "$UA" -w '\n' 'http://c.speedtest.net/speedtest-servers-static.php' 2>/dev/null | awk -v la="$la" -v lo="$lo" -v RS='<' '
+    function g(s,k,  m){ if(match(s,"[ ]" k "=\"[^\"]*\"")){ m=substr(s,RSTART+length(k)+3,RLENGTH-length(k)-4); return m } return "" }
+    $0 ~ /^server / { x=g($0,"lat")+0; y=g($0,"lon")+0; d=(x-la)^2+((y-lo)*0.7)^2; u=g($0,"url"); if(u!="") printf "%.6f|{\"url\":\"%s\",\"name\":\"%s\",\"cc\":\"%s\",\"sponsor\":\"%s\"}\n", d,u,g($0,"name"),g($0,"cc"),g($0,"sponsor") }' | sort -n | head -n 20 | cut -d'|' -f2- >$T/list
+  DBG="$DBG xml$2=$(wc -l <$T/list)"; grep -q '"url"' $T/list; }
+MODE=ookla
+CK=$PXY
+{ tryjs "$PXY" p; } || { [ -n "$PXY" ] && { CK=; tryjs "" d; }; } || { CK=$PXY; tryxml "$PXY" p; } || { [ -n "$PXY" ] && { CK=; tryxml "" d; }; } || { MODE=cf; WHY="list $DBG"; }
+CK="$CK -k"
+best=; UPU=; DLU=; PU=
+if [ $MODE = ookla ]; then
+  # 2) the list is sorted by distance from the IP the router uses right now: Iranian IP (filter off) -> Iranian servers, German exit (filter on) -> German servers.
+  #    Only servers of that same country are tried (the first entry tells which), the one with the lowest response time wins.
+  #    v2.5: every server is tried over http first and then https (same port), because some servers only answer one of them.
+  st run server
+  cc0=$(sed -n 's/.*"cc":"\([A-Za-z]*\)".*/\1/p' $T/list|head -n1); bt=99999; tn=0
+  while IFS= read -r l || [ -n "$l" ]; do
+    u=$(echo "$l"|sed -n 's/.*"url":"\([^"]*\)".*/\1/p'|sed 's#\\/#/#g'); [ -n "$u" ] || continue
+    cc=$(echo "$l"|sed -n 's/.*"cc":"\([A-Za-z]*\)".*/\1/p'); [ -n "$cc0" ] && [ "$cc" != "$cc0" ] && continue
+    tn=$((tn+1)); [ $tn -gt 8 ] && break
+    ct=$(echo "$l"|sed -n 's/.*"name":"\([^"]*\)".*/\1/p'|tr -d '\\')
+    r=${u#*://}; r=${r%/upload.php}
+    for sch in http https; do
+      b=$sch://$r
+      up=$sch://${u#*://}
+      t=$(curl -sk $CK -m 4 -o /dev/null -w '%{time_total} %{http_code} %{redirect_url}' "$b/latency.txt" 2>/dev/null)
+      set -- $t
+      # many Ookla servers answer 307 and point to server-<id>.prod.hosts.ooklaserver.net: use that address for the whole test
+      case "$2 $3" in 30[1278]" "*/latency.txt)
+        b=${3%/latency.txt}; up=$b/upload.php
+        t=$(curl -sk $CK -m 4 -o /dev/null -w '%{time_total} %{http_code}' "$b/latency.txt" 2>/dev/null); set -- $t;; esac
+      hc=$2; ms=$(awk -v t="${1:-9}" 'BEGIN{printf "%d",t*1000}')
+      [ "$hc" = 200 ] && [ "$ms" -gt 0 ] && [ "$ms" -lt 3000 ] && [ "$ms" -lt "$bt" ] && { bt=$ms; best=$b; SRV="Speedtest.net${ct:+ - $ct}${cc:+, $cc}"; UPU=$up; break; }
+    done
+  done <$T/list
+  [ -n "$best" ] || { MODE=cf; WHY=latency; }
+fi
+if [ $MODE = cf ]; then
+  SRV=Cloudflare; echo "no Speedtest.net server: $WHY" >$D/speed.why; best=https://speed.cloudflare.com; PU="$best/__down?bytes=0"; DLU="$best/__down?bytes=25000000"; UPU="$best/__up"
+  curl -s $CK -m 6 -o /dev/null -w '%{http_code}' "$PU" 2>/dev/null|grep -q '^200$' || fail server
+  # show where the Cloudflare server is: "colo" is the airport code of the data center that answers
+  co=$(curl -s $CK -m 5 https://speed.cloudflare.com/cdn-cgi/trace 2>/dev/null|sed -n 's/^colo=\([A-Z]\{3\}\).*/\1/p'|head -n1)
+  case "$co" in
+    FRA) pl='Frankfurt, DE';; DUS) pl='Dusseldorf, DE';; HAM) pl='Hamburg, DE';; MUC) pl='Munich, DE';; TXL|BER) pl='Berlin, DE';;
+    AMS) pl='Amsterdam, NL';; LHR) pl='London, GB';; MAN) pl='Manchester, GB';; CDG) pl='Paris, FR';; MRS) pl='Marseille, FR';;
+    HEL) pl='Helsinki, FI';; ARN) pl='Stockholm, SE';; CPH) pl='Copenhagen, DK';; OSL) pl='Oslo, NO';; WAW) pl='Warsaw, PL';;
+    VIE) pl='Vienna, AT';; ZRH) pl='Zurich, CH';; MXP) pl='Milan, IT';; MAD) pl='Madrid, ES';; PRG) pl='Prague, CZ';;
+    OTP) pl='Bucharest, RO';; SOF) pl='Sofia, BG';; IST) pl='Istanbul, TR';; DXB) pl='Dubai, AE';; BAH) pl='Manama, BH';;
+    DOH) pl='Doha, QA';; EVN) pl='Yerevan, AM';; TBS) pl='Tbilisi, GE';; GYD) pl='Baku, AZ';; IKA) pl='Tehran, IR';;
+    SIN) pl='Singapore, SG';; HKG) pl='Hong Kong, HK';; NRT) pl='Tokyo, JP';; EWR) pl='Newark, US';; IAD) pl='Ashburn, US';;
+    LAX) pl='Los Angeles, US';; YYZ) pl='Toronto, CA';; *) pl=$co;;
+  esac
+  [ -n "$pl" ] && SRV="Cloudflare - $pl"
+else
+  PU="$best/latency.txt"; DLU="$best/random4000x4000.jpg"
+fi
+# 3) ping and jitter: 10 small requests, one round trip each (request -> first byte, after connect / TLS)
+st run ping
+: >$T/p; i=0
+while [ $i -lt 10 ]; do
+  # v2.4: the same URL twice on ONE connection; the second answer comes over the already open connection, so its first-byte time is a pure round trip (like the Speedtest app)
+  curl -sk $CK -m 5 -o /dev/null -o /dev/null -w '%{time_starttransfer}\n' "$PU" "$PU" 2>/dev/null|awk 'NR==2&&$1>0{printf "%.2f\n",$1*1000}' >>$T/p; i=$((i+1))
+done
+[ -s $T/p ] || fail ping
+set -- $(awk '{v[NR]=$1; if(NR==1||$1<m)m=$1}END{for(i=2;i<=NR;i++){d=v[i]-v[i-1]; s+=(d<0?-d:d)}; printf "%.1f %.1f",m,(NR>1?s/(NR-1):0)}' $T/p); PING=$1; JIT=$2
+# 4) + 5) v2.8: how the speed is calculated (this is what the Speedtest app does, in simple terms)
+# - many parallel streams; every stream asks for ONE piece after the other (pieces grow 64 KB -> 4 MB while the line is fast)
+# - only pieces that were COMPLETELY received / acknowledged by the server are counted (the old upload counted bytes that were only handed to the local proxy's
+#   buffer, which made a 0.8 Mbps line look like 1.7 Mbps)
+# - the speed of a piece = bytes / time of the data phase only (without connection set-up through the tunnel); the first 3 seconds (TCP slow start) are skipped
+# - total = sum of the streams
+NI=; command -v nice >/dev/null 2>&1 && NI="nice -n 10"
+WARM=3; MAXL=3; [ "$MA" -ge 25000 ] && MAXL=4
+lvlsize(){ case $1 in 1) echo 65536;; 2) echo 262144;; 3) echo 1048576;; *) echo 4194304;; esac; }
+strm(){   # $1 = d (download) | u (upload), $2 = stream number, $3 = URL; appends "bytes datatime end" for every completed piece to $T/$1.$2
+  K=$1; N=$2; U=$3; lvl=1; bad=0
+  while awk -v c=$(now) -v e=$end 'BEGIN{exit !(c<e)}'; do
+    sz=$(lvlsize $lvl); rm_=$(awk -v c=$(now) -v e=$end 'BEGIN{r=e-c+4; printf "%d",(r<2?2:r)}')
+    if [ $K = d ]; then
+      o=$($NI curl -s $CK -m $rm_ -r 0-$((sz-1)) -o /dev/null -w '%{size_download} %{http_code} %{time_total} %{time_starttransfer} %{time_pretransfer}' "$U" 2>/dev/null)
+    else
+      o=$($NI curl -s $CK -m $rm_ -o /dev/null -w '%{size_upload} %{http_code} %{time_total} %{time_starttransfer} %{time_pretransfer}' $UH -H 'Expect:' -H 'Content-Type: application/octet-stream' --data-binary @$T/blk$lvl "$U" 2>/dev/null)
+    fi
+    set -- $o; b=${1:-0}; hc=${2:-000}; tt=${3:-0}; ts=${4:-0}; pt=${5:-0}
+    good=0; case $hc in 2*|3*) awk -v b=$b -v s=$sz 'BEGIN{exit !(b>=s*0.95)}' && good=1;; esac
+    if [ $good = 1 ]; then
+      if [ $K = d ]; then dt=$(awk -v a=$tt -v b=$ts 'BEGIN{d=a-b; if(d<0.02)d=0.02; print d}'); else dt=$(awk -v a=$tt -v b=$pt 'BEGIN{d=a-b; if(d<0.02)d=0.02; print d}'); fi
+      echo "$b $dt $(now)" >>$T/$K.$N; bad=0
+      if awk -v t=$tt 'BEGIN{exit !(t<1.5)}'; then [ $lvl -lt $MAXL ] && lvl=$((lvl+1)); elif awk -v t=$tt 'BEGIN{exit !(t>6)}'; then [ $lvl -gt 1 ] && lvl=$((lvl-1)); fi
+    else
+      bad=$((bad+1)); [ $bad -ge 4 ] && break; sleep 1
+    fi
+  done
+}
+# Mbps from the piece files of one direction: per stream = bytes / data time of the pieces finished after the warm-up (all pieces if there are none), then summed
+rate(){ ls $T/$1.* >/dev/null 2>&1 || { echo 0; return; }
+  awk -v lim=$(awk -v a=$a -v w=$WARM 'BEGIN{print a+w}') '{f=FILENAME; B[f]+=$1; D[f]+=$2; if($3>=lim){B2[f]+=$1; D2[f]+=$2}}END{t=0; for(f in B){ if(D2[f]>0) r=B2[f]/D2[f]; else if(D[f]>0) r=B[f]/D[f]; else r=0; t+=r } printf "%.1f",t*8/1e6}' $T/$1.* 2>/dev/null; }
+st run download
+a=$(now); rm -f $T/d.*; end=$(awk -v a=$a -v w=$W 'BEGIN{print a+w}')
+for n in $(seq 1 $NDL); do ( strm d $n "$DLU" ) & done; wait
+DL=$(rate d)
+# the server does not answer partial requests (Range): plain download of one big file per stream, counted until the time is up (less exact, but always works)
+if ! awk -v d="$DL" 'BEGIN{exit !(d>0)}'; then
+  a=$(now); rm -f $T/d.*
+  for n in $(seq 1 $NDL); do ( curl -s $CK -m $W -o /dev/null -w '%{size_download}\n' "$DLU" >$T/d.$n 2>/dev/null ) & done; wait
+  b=$(now); DL=$(cat $T/d.* 2>/dev/null|awk -v a=$a -v b=$b '{n+=$1}END{s=b-a; printf "%.1f",(s>0?n*8/s/1e6:0)}')
+fi
+st run upload
+head -c 65536 /dev/urandom >$T/blk1 2>/dev/null
+cat $T/blk1 $T/blk1 $T/blk1 $T/blk1 >$T/blk2; cat $T/blk2 $T/blk2 $T/blk2 $T/blk2 >$T/blk3; [ $MAXL -ge 4 ] && cat $T/blk3 $T/blk3 $T/blk3 $T/blk3 >$T/blk4
+# Cloudflare answers differently from Ookla; the data is thrown away either way
+UH=; [ $MODE = cf ] && UH='-H Origin:https://speed.cloudflare.com -e https://speed.cloudflare.com/'
+upl(){   # $1 = upload URL
+  a=$(now); rm -f $T/u.*; end=$(awk -v a=$a -v w=$W 'BEGIN{print a+w}')
+  for n in $(seq 1 $NUL); do ( strm u $n "$1" ) & done; wait
+  UL=$(rate u)
+}
+upl "$UPU"
+# nothing got through: try the other service once (Cloudflare <-> the Speedtest.net server)
+if ! awk -v u="$UL" 'BEGIN{exit !(u>0)}'; then
+  if [ $MODE = cf ]; then UH=; upl "$UPU"; else UH='-H Origin:https://speed.cloudflare.com -e https://speed.cloudflare.com/'; upl "https://speed.cloudflare.com/__up"; fi
+fi
+awk -v d="$DL" 'BEGIN{exit !(d>0)}' || fail xfer
+rm -rf $T
+st done end

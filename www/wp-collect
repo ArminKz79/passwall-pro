@@ -1,0 +1,108 @@
+#!/bin/sh
+# Passwall Pro collector (v1.0) - run by cron every minute (no daemon). State lives in /tmp/wp (a few KB).
+D=/tmp/wp; mkdir -p $D
+# single instance: a run that is still busy (e.g. restarting passwall) blocks the next cron run
+L=$D/lock
+if ! mkdir $L 2>/dev/null; then kill -0 "$(cat $L/pid 2>/dev/null)" 2>/dev/null && exit 0; rm -rf $L; mkdir $L 2>/dev/null || exit 0; fi
+echo $$ >$L/pid; trap 'rm -rf $L' EXIT
+[ -x /usr/bin/wp-ks ] && /usr/bin/wp-ks cfgsave
+ P=passwallpro.main; G='passwall.@global[0]'
+nodeok(){ [ -n "$1" ] && [ "$(uci -q get passwall.$1)" = nodes ]; }
+cur(){ n=$(uci -q get $G.node); nodeok "$n" && { echo "$n"; return; }; uci -q get $G.tcp_node; }
+setn(){ uci set $G.node=$1; uci set $G.tcp_node=$1; uci set $G.udp_node=tcp; }
+ping1(){ ping -c2 -W1 -q "$1" 2>/dev/null|awk '/packet loss/{for(i=1;i<=NF;i++)if($i~/%/)l=$i+0}/min\/avg\/max/{split($4,a,"/");m=a[2]}END{printf "%d %d",m+0.5,(l==""?100:l)}'; }
+gwip(){ ip -4 route show default 2>/dev/null|awk '/ via /&&!/ dev (tun|tap|wg|utun)/{for(i=1;i<NF;i++)if($i=="via"){print $(i+1);exit}}'; }
+EH=$(uci -q get $P.ext_host); EH=${EH:-1.1.1.1}; NH=$(uci -q get $P.nat_host); NH=${NH:-217.218.155.155}
+# router = the router's own LAN address
+RH=$(gwip); [ -n "$RH" ] || { RH=$(uci -q get network.lan.ipaddr); RH=${RH%%/*}; }  # v1.60: "router" chip = ping to the modem (default gateway), falls back to the LAN address
+set -- $(ping1 ${RH:-127.0.0.1}); gm=$1; gl=$2
+set -- $(ping1 $NH); nm=$1; nl=$2
+set -- $(ping1 $EH); em=$1; el=$2
+echo "$em $el $nm $nl $gm $gl" >$D/last
+# history sample every 5 minutes, capped at 7 days
+mi=$(date +%M); mi=${mi#0}; [ $(( ${mi:-0} % 5 )) = 0 ] && { echo "$(date +%s) $em $el $nm $nl" >>$D/hist; tail -n 2016 $D/hist >$D/hist.t && mv $D/hist.t $D/hist; }
+# busy = Passwall is being restarted, a speed test runs, or the CPU is saturated: a slow answer is then NOT a dead tunnel,
+# so the tunnel is not judged (no failure counting, no restart). Restarting a router that is already overloaded only makes it worse.
+busy(){
+  [ -d $D/pwlock ] && kill -0 "$(cat $D/pwlock/pid 2>/dev/null)" 2>/dev/null && return 0
+  [ -f $D/subg ] && [ -z "$(find $D/subg -mmin +5 2>/dev/null)" ] && return 0   # v2.19: a subscription update is running (Passwall restarts itself inside it): the state is left exactly as it is
+  ps w 2>/dev/null | grep -q '[i]nit.d/passwall' && return 0   # v2.20: Passwall is being started / stopped / restarted right now (by anything)
+  [ "$(sed -n 's/^st=//p' $D/speed 2>/dev/null)" = run ] && [ -n "$(find $D/speed -mmin -3 2>/dev/null)" ] && return 0
+  read -r l1 _ </proc/loadavg; l1=${l1%%.*}; cr=$(grep -c ^processor /proc/cpuinfo); [ "${cr:-1}" -ge 1 ] 2>/dev/null || cr=1
+  [ "${l1:-0}" -ge $((cr*4)) ] 2>/dev/null && return 0
+  return 1; }
+# v2.19 self-heal: the Iran bypass list must be the list Passwall really uses (/etc/passwall/rules/direct_*). If something put Passwall's own
+# default (Chinese) list back, the Iranian sites went through the tunnel (403 / NXDOMAIN). Re-applied here (at most once per 30 min, never while busy).
+IRD=/usr/share/passwallpro; RU=/etc/passwall/rules; [ -d $RU ] || RU=/usr/share/passwall/rules; CUF=/etc/passwallpro-custom
+if [ "$(uci -q get $P.ir)" != 0 ] && [ -s $IRD/iran_host ] && [ -s $IRD/iran_ip ] && [ -d $RU ] && ! busy && [ -z "$(find $D/irfix -mmin -30 2>/dev/null)" ]; then
+  if [ "$(head -n1 $IRD/iran_host)" != "$(head -n1 $RU/direct_host 2>/dev/null)" ] || [ "$(head -n1 $IRD/iran_ip)" != "$(head -n1 $RU/direct_ip 2>/dev/null)" ]; then
+    touch $D/irfix
+    for t in ip host; do { cat $IRD/iran_$t; cat $CUF.$t 2>/dev/null; } >$RU/direct_$t.new && mv $RU/direct_$t.new $RU/direct_$t; done
+    logger -t passwallpro "Iran bypass list was not active in Passwall: applied again"
+    /usr/bin/wp-pw restart auto
+  fi
+fi
+# usable Xray nodes in ONE pass over the config (the old loop started 3 uci processes per node, every minute while hunting)
+swids(){ uci -q show passwall|awk -v q="'" '
+  function uv(v){if(substr(v,1,1)==q)v=substr(v,2,length(v)-2);return v}
+  /^passwall\.[^.=]+=nodes$/{split($0,a,/[.=]/);o[++n]=a[2];next}
+  /^passwall\.[^.=]+\.(type|protocol|remarks|address|port)=/{split($0,a,/[.=]/);i=a[2];k=a[3];v=uv(substr($0,index($0,"=")+1));if(k=="type")t[i]=v;else if(k=="protocol")p[i]=v;else if(k=="address")ad[i]=v;else if(k=="port")pt[i]=v;else r[i]=v}
+  function inf(i,  m,x,y,t){m=r[i];if(m ~ /اعتبار|xpire|emaining|raffic|⌛|⏳|📊|حجم|ترافیک|باقی/)return 1;if(m ~ /[0-9] ?(GB|MB|TB)/){t=m;gsub(/[0-9.,\/]*[0-9] ?(GB|MB|TB)/,"",t);if(t ~ /[A-Za-z]/)return 0;x=ad[i];y=pt[i];return (x==""||x=="0.0.0.0"||x=="localhost"||index(x,"127.")==1||y==""||y==0||y==1)}return 0}
+  END{for(j=1;j<=n;j++){i=o[j];if(t[i]=="Xray"&&p[i]!=""&&substr(p[i],1,1)!="_"&&inf(i)==0)print i}}'; }
+# auto switch: move to the next Xray node (wraps around), real HTTP test decides if it works
+swnode(){
+  cur=$(cur); ids=$(swids)   # traffic/expiry info entries are not nodes (skipped by swids)
+  set -- $ids; tried=$(cat $D/swn 2>/dev/null || echo 0)
+  mx=$#; [ $mx -gt 5 ] && mx=5
+  if [ $# -lt 2 ] || [ $tried -ge $mx ]; then
+    rm -f $D/hunt; echo 0 >$D/swn; date +%s >$D/hstop
+    logger -t passwallpro "autoswitch: no working node found, pausing 10 min"; return
+  fi
+  nxt=; f=0; for i in "$@"; do [ $f = 1 ] && { nxt=$i; break; }; [ "$i" = "$cur" ] && f=1; done; [ -n "$nxt" ] || nxt=$1
+  setn $nxt; uci commit passwall
+  echo $((tried+1)) >$D/swn; touch $D/hunt; echo 0 >$D/tfail; echo 0 >$D/rn; echo 0 >$D/xdown; rm -f $D/tun_since
+  nn=$(uci -q get passwall.$nxt.remarks); echo "$(date +%H:%M) $nn" >$D/aslast
+  logger -t passwallpro "autoswitch: node down, switching to $nn"
+  /usr/bin/wp-pw restart   # node hunting has its own limit (5 nodes, then a 10 min pause)
+}
+# tunnel health
+bad=0
+# auto switch allowed? (switched on, and not in the 10 min pause after no node worked)
+AS=0; [ "$(uci -q get $P.as)" = 1 ] && AS=1
+hs=$(cat $D/hstop 2>/dev/null || echo 0); [ $(( $(date +%s) - hs )) -lt 600 ] && AS=0
+if [ "$(uci -q get $G.enabled)" = 1 ] && busy; then :   # restart / speed test / saturated CPU: leave the state as it is this minute
+elif [ "$(uci -q get $G.enabled)" = 1 ]; then
+  if pidof xray >/dev/null; then
+    echo 0 >$D/xdown
+    # v1.35: two tries (the tunnel sometimes stalls 3-8 s and then recovers by itself); one failed minute no longer drops the "connected" state, two failed minutes in a row do
+    if /usr/bin/wp-ks up && { wget -q -T6 -O /dev/null http://connectivitycheck.gstatic.com/generate_204 2>/dev/null || { sleep 2; wget -q -T6 -O /dev/null http://connectivitycheck.gstatic.com/generate_204 2>/dev/null; }; }; then echo 0 >$D/tfail; echo 0 >$D/rn; echo 0 >$D/swn; rm -f $D/hunt; [ -f $D/tun_since ] || date +%s >$D/tun_since; touch $D/tun_ok
+    else n=$(( $(cat $D/tfail 2>/dev/null || echo 0) + 1 )); echo $n >$D/tfail; [ $n -ge 2 ] && { bad=1; rm -f $D/tun_ok $D/tun_since; }
+      if [ $nl -lt 100 ]; then
+        # tunnel failing while the domestic network works
+        if [ $AS = 1 ] && [ -f $D/hunt ]; then swnode      # already hunting: test next node right away
+        elif [ $n -ge 3 ] || { [ $AS = 1 ] && [ $n -ge 2 ] && [ "$(cat $D/rn 2>/dev/null || echo 0)" -ge 1 ]; }; then
+          rn=$(cat $D/rn 2>/dev/null || echo 0)
+          if [ $AS = 1 ] && { [ $rn -ge 1 ] || [ "$(uci -q get $P.wd)" != 1 ]; }; then swnode   # restart did not help: switch node
+          elif [ "$(uci -q get $P.wd)" = 1 ]; then logger -t passwallpro "watchdog: restarting passwall"; /usr/bin/wp-pw restart auto && { echo 0 >$D/tfail; echo $((rn+1)) >$D/rn; }; fi
+        fi
+      fi
+    fi
+  else
+    rm -f $D/tun_ok $D/tun_since; bad=1; n=$(( $(cat $D/xdown 2>/dev/null || echo 0) + 1 )); echo $n >$D/xdown
+    # a broken node can keep Xray from starting at all: then switch node too (after one restart, if the watchdog is on)
+    rn=$(cat $D/rn 2>/dev/null || echo 0); wd=$(uci -q get $P.wd)
+    if [ $AS = 1 ] && [ $nl -lt 100 ] && { [ -f $D/hunt ] || { [ $n -ge 2 ] && { [ $rn -ge 1 ] || [ "$wd" != 1 ]; }; }; }; then swnode
+    elif [ $n -ge 2 ] && [ "$wd" = 1 ]; then logger -t passwallpro "watchdog: xray down, restarting"; /usr/bin/wp-pw restart auto && { echo 0 >$D/xdown; echo $((rn+1)) >$D/rn; }; fi
+  fi
+else rm -f $D/tun_ok $D/tun_since; fi
+# kill switch (default ON): armed at boot and whenever the tunnel is down, released only once the tunnel is verified
+# v2.20: fail closed. Xray or Passwall's table missing = armed, even when the health check above was skipped (busy); the release itself is guarded inside wp-ks
+if [ "$(uci -q get $P.ks)" != 0 ] && [ "$(uci -q get $G.enabled)" = 1 ]; then
+  if ! { pidof xray >/dev/null && /usr/bin/wp-ks up; }; then rm -f $D/tun_ok; /usr/bin/wp-ks arm
+  elif [ -f $D/tun_ok ]; then /usr/bin/wp-ks disarm   # refuses by itself while a restart / subscription update is running
+  elif [ $bad = 1 ]; then /usr/bin/wp-ks arm; fi
+else /usr/bin/wp-ks disarm; fi
+/usr/bin/wp-ks v6
+# v1.5: modem WiFi watchdog
+[ -x /www/cgi-bin/passwallpro-api ] && REQUEST_METHOD= /www/cgi-bin/passwallpro-api wwatch >/dev/null 2>&1
+/usr/bin/wp-ks patch   # v1.5: keeps the kill-switch hook in /etc/init.d/passwall (a Passwall update replaces that file)
