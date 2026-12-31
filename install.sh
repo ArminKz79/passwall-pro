@@ -1,12 +1,12 @@
 #!/bin/sh
-# Passwall Pro v1.3 installer / uninstaller (OpenWrt 22.03 / 24.10 = opkg, OpenWrt 25.12+ = apk).
+# Passwall Pro v1.0 installer / uninstaller (OpenWrt 22.03 / 24.10 = opkg, OpenWrt 25.12+ = apk).
 # Usage: sh install.sh        -> asks what to do
 #        sh install.sh 1      -> install      |  sh install.sh 2 -> quick update (panel files only)
 #        sh install.sh 3      -> USB extra memory (extroot)
 #        sh install.sh 4      -> remove completely
 REPO="https://raw.githubusercontent.com/ArminKz79/passwall-pro/main"
 IRD=/usr/share/passwallpro
-VER=1.3
+VER=1.0
 VF=/etc/passwallpro-version
 # OpenWrt 22.03 has no "timeout" command: without it subscription fetch and several checks fail silently
 if ! command -v timeout >/dev/null 2>&1; then
@@ -374,7 +374,7 @@ done
 # v1.3: dnsmasq without nftset (OpenWrt 22.03): Passwall must run on iptables. Newer releases stay on nftables.
 if ! dnsmasq -v 2>/dev/null | grep -qE '(^| )nftset( |$)'; then
   echo "dnsmasq has no nftset support: installing the iptables packages for Passwall..."
-  for p in iptables-nft ip6tables-nft iptables-mod-tproxy iptables-mod-socket iptables-mod-iprange iptables-mod-conntrack-extra kmod-ipt-nat kmod-ipt-nat6 ipset; do
+  for p in iptables-nft ip6tables-nft iptables-mod-tproxy iptables-mod-socket iptables-mod-iprange iptables-mod-conntrack-extra iptables-mod-extra kmod-ipt-nat kmod-ipt-nat6 ipset; do
     pm_add $p || die "package $p could not be installed (needed for iptables mode on this OpenWrt version)."
   done
   uci -q set passwall.@global_forwarding[0].prefer_nft=0; uci -q set passwall.@global_forwarding[0].use_nft=0; uci commit passwall

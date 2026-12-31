@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro black box (v1.3): one short line per minute, kept across reboots, to find out what happened before a crash.
+# Passwall Pro black box (v1.0): one short line per minute, kept across reboots, to find out what happened before a crash.
 # wp-black show = read it | wp-black off / on = stop / start recording
 # Written to the INTERNAL flash (/rwm) when extroot is active, so it survives a damaged USB drive.
 D=/tmp/wp; mkdir -p $D

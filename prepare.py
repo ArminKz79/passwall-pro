@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run ONCE on a computer with internet: python3 prepare.py Passwall_Pro_v1_3.zip"""
+"""Run ONCE on a computer with internet: python3 prepare.py Passwall_Pro_v1.0.zip"""
 import sys, re, io, gzip, json, hashlib, tarfile, zipfile, urllib.request, pathlib
 
 TARGET, ARCH = "ath79/generic", "mips_24kc"
@@ -39,9 +39,12 @@ def index(rel):
 # missing on a release = skipped with a message (the installer treats them as optional)
 OPTIONAL = "sing-box miniupnpd-nftables tcpdump geoview v2ray-geoip v2ray-geosite".split()
 
-def resolve(pkgs, provides):
+# 22.03 only (its dnsmasq has no nftset): Passwall runs on iptables there; same list as install.sh
+IPT = "iptables-nft ip6tables-nft iptables-mod-tproxy iptables-mod-socket iptables-mod-iprange iptables-mod-conntrack-extra iptables-mod-extra kmod-ipt-nat kmod-ipt-nat6 ipset".split()
+
+def resolve(pkgs, provides, ver):
     done = set()
-    for want in WANT:
+    for want in WANT + (IPT if ver.startswith("22.03") else []):
         todo, new, missing = [want], set(), None
         while todo:
             n = todo.pop().split("(")[0].split("|")[0].strip()
@@ -266,7 +269,7 @@ def main():
     for ver in RELEASES:
         print("=== OpenWrt", ver)
         pkgs, provides = index(ver)
-        names = resolve(pkgs, provides)
+        names = resolve(pkgs, provides, ver)
         buf = io.BytesIO(); idx = []
         with tarfile.open(fileobj=buf, mode="w:gz") as tar:
             for i, n in enumerate(names, 1):

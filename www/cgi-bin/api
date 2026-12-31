@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passwall Pro API (v1.3) - no daemon, one short-lived shell per request (low RAM)
+# Passwall Pro API (v1.0) - no daemon, one short-lived shell per request (low RAM)
 echo "Content-Type: application/json"; echo
 D=/tmp/wp; mkdir -p $D
 q(){ echo "$QUERY_STRING"|tr '&' '\n'|sed -n "s/^$1=//p"|head -n1|sed 's/+/ /g;s/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g'|while IFS= read -r x;do printf '%b' "$x";done; }
@@ -1102,7 +1102,7 @@ dnsping)
   # sits on top of Passwall's output chains while the test runs (no table = filter off = nothing to do)
   bpch(){ nft list table inet passwall 2>/dev/null|awk '/^[ \t]*chain /{c=$2} /hook output/{if(c!="")print c; c=""} /^[ \t]*}/{c=""}'; }
   BPL=; bpdel(){ for e in $BPL; do o=$IFS; IFS=,; set -- $e; IFS=$o; ipt -D $1 $2 $3; done; for c in $(bpch); do for h in $(nft -a list chain inet passwall $c 2>/dev/null|grep "wpdns$$\"" |sed -n 's/.*# handle \([0-9]*\).*/\1/p'); do nft delete rule inet passwall $c handle $h 2>/dev/null; done; done; }
-  ipt(){ c=iptables; case "$2" in *:*) c=ip6tables;; esac; for t in nat mangle; do $c -t $t $1 OUTPUT -d $2 -p $3 --dport $4 -m comment --comment wpdns$$ -j ACCEPT >/dev/null 2>&1; done; }
+  ipt(){ c=iptables; case "$2" in *:*) c=ip6tables;; esac; iptables-legacy-save 2>/dev/null|grep -q '^:PSW' && c=$c-legacy; for t in nat mangle; do $c -t $t $1 OUTPUT -d $2 -p $3 --dport $4 -m comment --comment wpdns$$ -j ACCEPT >/dev/null 2>&1; done; }
   bpadd(){ fam=ip; case "$1" in *:*) fam=ip6;; esac
     if [ -z "$(bpch)" ] && /usr/bin/wp-ks up; then ipt -I "$1" $2 $3; BPL="$BPL $1,$2,$3"; return 0; fi
     for c in $(bpch); do nft insert rule inet passwall $c $fam daddr $1 $2 dport $3 counter return comment "wpdns$$" >/dev/null 2>&1 || bad; done; }

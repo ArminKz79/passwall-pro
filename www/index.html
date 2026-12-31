@@ -145,9 +145,26 @@ html[data-pg=home] .tile b{flex:1;display:flex;align-items:center;justify-conten
 /* v1.3: computer only - download/upload centred exactly above the international chip (same width as one chip) */@media(min-width:781px){html[data-pg=home] .hero .spd{flex:none;width:calc((100% - 24px)/3);justify-content:center;margin-inline-start:auto}}@media(min-width:781px) and (max-height:700px){html[data-pg=home] .hero .spd{width:calc((100% - 16px)/3)}}
 /* v1.3: connection time a bit bigger and lower, always on one line (smaller when it has a days part) */html[data-pg=home] .tile b#cu{font-size:min(24px,6.4vw);white-space:nowrap;transform:translateY(5px)}html[data-pg=home] #pg>.grid>.tile:first-child>b{transform:translateY(3px)}html[data-pg=home] .tile b#cu:has(.dd){font-size:min(21px,5.5vw)}
 </style>
-<style>#login .brand{padding-bottom:20px}</style>
+<style id=lgx>/* login screen: static gradients only - no images, blur, filters or animation */
+#login{background:radial-gradient(circle at 8% 6%,rgba(99,102,241,.30),transparent 38%),radial-gradient(circle at 92% 94%,rgba(20,184,166,.28),transparent 40%),radial-gradient(circle at 88% 22%,rgba(56,189,248,.20),transparent 30%),radial-gradient(circle at 14% 82%,rgba(168,85,247,.16),transparent 30%),var(--bg)}
+#login>.card{max-width:390px;border-radius:24px;box-shadow:0 14px 40px rgba(40,50,110,.13)}
+#login .cb{padding:30px 30px 14px}
+#login .brand{flex-direction:column;text-align:center;gap:0;padding:0 0 22px}
+#login .logo{width:60px;height:60px;border-radius:18px;background:linear-gradient(135deg,#4f5df0,#0ea5a4);margin-bottom:12px}
+#login .logo svg.i{width:30px;height:30px}
+#login .brand b{direction:ltr;font-size:25px;line-height:1.3;color:var(--a)}
+@supports ((-webkit-background-clip:text) or (background-clip:text)){#login .brand b{background:linear-gradient(90deg,#5a54e8,#0d9b9a);-webkit-background-clip:text;background-clip:text;color:transparent}}
+#login .brand b:after{content:"";display:block;width:44px;height:3px;border-radius:3px;margin:7px auto 0;background:linear-gradient(90deg,#5a54e8,#0d9b9a)}
+#login .brand h2{margin:12px 0 0;font-size:22px;line-height:1.5}
+#login .brand span{font-size:13px;margin-top:2px}
+#login #pw{height:48px;border-radius:13px}
+#login #pw:focus{outline:0;border-color:var(--a);box-shadow:0 0 0 3px var(--as)}
+#login button.p{height:48px;border-radius:13px;font-weight:700;background:linear-gradient(90deg,#4652e0,#0b8584)}
+#login #err{text-align:center;margin:10px 0 0;min-height:22px;color:var(--r)}
+#lgt{position:absolute;top:14px;left:14px;width:42px;height:42px;padding:0;border-radius:50%;display:grid;place-items:center;background:var(--c);border:1px solid var(--ln)}
+</style>
 <style>.spd svg{width:30px!important;height:30px!important;padding:6.2px;box-sizing:border-box;border-radius:50%;stroke-width:3.5!important;margin:0 auto 4px;display:block}.spd>div:first-child svg{color:#3ecf8e;background:rgba(62,207,142,.16)}.spd>div:last-child svg{color:#5b96f7;background:rgba(91,150,247,.16)}</style>
-<div id=login><div class=card><div class=cb><div class=brand><div class=logo id=lg></div><div><b>Passwall Pro</b><span>پنل مدیریت فیلترشکن</span></div></div>
+<div id=login><button id=lgt type=button onclick=theme() aria-label="تیره/روشن"></button><div class=card><div class=cb><div class=brand><div class=logo id=lg></div><div><b>Passwall Pro</b><h2>خوش آمدید</h2><span>پنل مدیریت فیلترشکن</span></div></div>
 <div class=fld><label>رمز عبور روتر (root)</label><input autocomplete=username value=root readonly tabindex=-1 aria-hidden=true style="position:absolute;opacity:0;width:1px;height:1px;pointer-events:none"><div class=wkbox style="margin-bottom:12px"><input id=pw name=password autocomplete=current-password type=password class=l oninput="if(!event.inputType&&this.value)login()" onkeydown="event.key=='Enter'&&login()"><button type=button onclick=eyeT(this) aria-label="نمایش رمز"><svg class=i viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/></svg></button></div></div><button class=p style="width:100%" onclick=login()>ورود</button><p id=err class=bad></p></div></div></div>
 <div id=app hidden><aside><div class=brand><div class=logo id=lg2></div><div><b>Passwall Pro</b><span>پنل مدیریت فیلترشکن</span></div></div><div id=nav style="display:contents"></div><div class=sp></div><div class=foot><button onclick=logout() title=خروج id=bo></button><button onclick=theme() title="تیره/روشن" id=bt></button></div></aside>
 <div id=main><main id=v></main></div></div><div id=toast></div>
@@ -160,7 +177,7 @@ const shd=()=>`<svg class=i viewBox="0 0 24 24"><path class=shp d="${IC.shield}"
 // show / hide the typed Wi-Fi password
 function eyeT(b){const i=b.previousElementSibling,show=i.type=='password';i.type=show?'text':'password';b.classList.toggle('on',show)}
 const ic=n=>`<svg class=i viewBox="0 0 24 24"><path d="${IC[n]||''}"/></svg>`;
-$('#lg').innerHTML=$('#lg2').innerHTML=ic('shield');$('#bo').innerHTML=ic('out');$('#bt').innerHTML=ic('moon');
+$('#lg').innerHTML=$('#lg2').innerHTML=ic('shield');$('#bo').innerHTML=ic('out');$('#bt').innerHTML=$('#lgt').innerHTML=ic('moon');
 const NAV=[['home','خانه','نمای کلی و وضعیت','home'],['wifi','وای‌فای','روتر و مودم','wifi'],['net','اینترنت','کیفیت خط، سرعت و بازی','globe'],['vpn','فیلترشکن','کانفیگ، اشتراک، دی‌ان‌اس، حفاظت','shield'],['dev','دستگاه‌ها','کنترل و مسدودسازی','dev'],['sys','سیستم','RAM، لاگ، ریبوت','cog']];
 $('#nav').innerHTML=NAV.map(n=>`<button class=nv data-p=${n[0]} onclick="go('${n[0]}')"><span class=ic>${ic(n[3])}</span><span>${n[1]}<small>${n[2]}</small></span></button>`).join('');
 let S='',T,PG,toastT;try{S=sessionStorage.sid||''}catch(e){}
@@ -179,7 +196,7 @@ function theme(){const d=document.documentElement.dataset.t=='dark'?'light':'dar
 if(MQ){const f=()=>applyT();MQ.addEventListener?MQ.addEventListener('change',f):MQ.addListener&&MQ.addListener(f)}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)applyT()});
 applyT();
-const PV='2.0';
+const PV='1.0';
 /* v2.15: Gregorian YYYY-MM-DD -> Jalali (Shamsi) YYYY/MM/DD with Persian digits */
 const jal=d=>{const m=/^(\d{4})-(\d{2})-(\d{2})(?: (\d{2}):(\d{2}))?$/.exec(d||'');if(!m)return d||'';let gy=+m[1],gm=+m[2],gd=+m[3];const g=[0,31,59,90,120,151,181,212,243,273,304,334];let gy2=gm>2?gy+1:gy,days=355666+365*gy+Math.floor((gy2+3)/4)-Math.floor((gy2+99)/100)+Math.floor((gy2+399)/400)+gd+g[gm-1],jy=-1595+33*Math.floor(days/12053);days%=12053;jy+=4*Math.floor(days/1461);days%=1461;if(days>365){jy+=Math.floor((days-1)/365);days=(days-1)%365}const jm=days<186?1+Math.floor(days/31):7+Math.floor((days-186)/30),jd=1+(days<186?days%31:(days-186)%30);return fa(jy+'/'+String(jm).padStart(2,'0')+'/'+String(jd).padStart(2,'0'))+(m[4]?' - '+fa(m[4]+':'+m[5]):'')};
 /* v1.83: the "powered on since" time on the System page counts every second */setInterval(()=>{const e=document.getElementById('upt');if(PG=='sys'&&e&&window.UPB&&!document.hidden)e.innerHTML=dur(window.UPB.v+(Date.now()-window.UPB.t)/1000)},1000);
