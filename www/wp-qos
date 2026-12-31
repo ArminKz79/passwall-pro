@@ -1,0 +1,65 @@
+#!/bin/sh
+# Passwall Pro per-device speed limit (v1.0). No daemon: tc rules live in the kernel, cron (added only while a limit exists) re-checks once a minute.
+# Download = htb class per device on the LAN bridge (egress). Upload = ingress police on the LAN bridge. Limits: /etc/passwallpro-limits  ("mac down_kbit up_kbit", 0 = no limit)
+# Usage: wp-qos apply | tick | clear
+LF=/etc/passwallpro-limits; D=/tmp/wp; SIG=$D/qos.sig; ERR=$D/qos.err; mkdir -p $D
+DEV=br-lan; ip link show br-lan >/dev/null 2>&1 || { d=$(uci -q get network.lan.device); [ -n "$d" ] && DEV=$d; }
+
+clear_all(){ tc qdisc del dev $DEV root >/dev/null 2>&1; tc qdisc del dev $DEV ingress >/dev/null 2>&1; rm -f $SIG; }
+active(){ tc qdisc show dev $DEV 2>/dev/null | grep -q htb; }
+
+# MAC -> addresses of the LAN device: "mac ip" lines (IPv4 and global IPv6, link-local ignored)
+maps(){ { ip -4 neigh show 2>/dev/null; ip -6 neigh show 2>/dev/null; } | awk -v d="$DEV" '
+  {ip=$1;m="";dv="";for(i=2;i<=NF;i++){if($i=="lladdr")m=tolower($(i+1));if($i=="dev")dv=$(i+1)}
+   if(m==""||dv!=d||$NF=="FAILED"||$NF=="INCOMPLETE"||ip~/^fe80/)next; print m,ip}' | sort; }
+
+# tc / kernel modules present? (installed once on demand: tc-tiny ~100 KB + kmod-sched-core, only when the first limit is set and storage allows)
+tc_ok(){ command -v tc >/dev/null 2>&1 || return 1
+  tc qdisc replace dev $DEV root handle 1: htb default 0 >/dev/null 2>&1 || return 1
+  tc qdisc replace dev $DEV handle ffff: ingress >/dev/null 2>&1 || { tc qdisc del dev $DEV root >/dev/null 2>&1; return 1; }
+  return 0; }
+pm_inst(){ [ "$(df -k /overlay 2>/dev/null | awk 'END{print $4+0}')" -ge 1500 ] 2>/dev/null || return 2
+  if command -v apk >/dev/null 2>&1; then apk add tc-tiny kmod-sched-core >/dev/null 2>&1
+  else opkg update >/dev/null 2>&1; opkg install tc-tiny kmod-sched-core >/dev/null 2>&1; fi; }
+ensure(){ tc_ok && return 0
+  [ -f $D/qos.pmtry ] && [ -z "$(find $D/qos.pmtry -mmin +30 2>/dev/null)" ] && return 1
+  touch $D/qos.pmtry; pm_inst; r=$?; [ $r = 2 ] && { echo space >$ERR; return 1; }
+  tc_ok && return 0; echo pkg >$ERR; return 1; }
+
+do_apply(){
+  mkdir $D/qos.lk 2>/dev/null || { [ -n "$(find $D/qos.lk -mmin +2 2>/dev/null)" ] && rmdir $D/qos.lk; mkdir $D/qos.lk 2>/dev/null || return 0; }
+  trap 'rmdir $D/qos.lk 2>/dev/null' EXIT
+  [ -s $LF ] || { clear_all; rm -f $ERR; return 0; }
+  M=$(maps); S=$(printf '%s\n%s\n%s' "$DEV" "$(cat $LF)" "$M" | md5sum | cut -c1-32)
+  [ "$1" = tick ] && [ "$S" = "$(cat $SIG 2>/dev/null)" ] && active && return 0
+  rm -f $ERR; ensure || { [ -s $ERR ] || echo tc >$ERR; return 1; }
+  tc qdisc replace dev $DEV root handle 1: htb default 0; tc qdisc replace dev $DEV handle ffff: ingress
+  tc filter del dev $DEV parent 1: >/dev/null 2>&1; tc filter del dev $DEV parent ffff: >/dev/null 2>&1
+  n=10; bad=0
+  while read -r mac dn up; do
+    case "$mac" in *[!0-9a-f:]*|"") continue;; esac
+    case "$dn$up" in *[!0-9]*) continue;; esac
+    ips=$(printf '%s\n' "$M" | awk -v m="$mac" '$1==m{print $2}'); [ -n "$ips" ] || continue
+    [ "$n" -lt 99 ] || break
+    if [ "${dn:-0}" -gt 0 ]; then
+      tc class replace dev $DEV parent 1: classid 1:$n htb rate ${dn}kbit ceil ${dn}kbit || bad=1
+      tc qdisc replace dev $DEV parent 1:$n handle $n: fq_codel >/dev/null 2>&1
+    fi
+    bu=$(( ${up:-0} / 80 )); [ $bu -ge 16 ] || bu=16
+    for ip in $ips; do
+      case "$ip" in *:*) pr=ipv6; mt="ip6"; msk=128;; *) pr=ip; mt="ip"; msk=32;; esac
+      [ "${dn:-0}" -gt 0 ] && { tc filter add dev $DEV parent 1: protocol $pr prio 1 u32 match $mt dst $ip/$msk flowid 1:$n || bad=1; }
+      [ "${up:-0}" -gt 0 ] && { tc filter add dev $DEV parent ffff: protocol $pr prio 1 u32 match $mt src $ip/$msk police rate ${up}kbit burst ${bu}k drop flowid :1 || bad=1; }
+    done
+    n=$((n+1))
+  done <$LF
+  [ $bad = 1 ] && echo tc >$ERR
+  echo "$S" >$SIG
+}
+
+case "$1" in
+  apply|tick) do_apply "$1";;
+  clear) clear_all; rm -f $ERR;;
+  *) echo "usage: wp-qos apply|tick|clear"; exit 1;;
+esac
+exit 0
