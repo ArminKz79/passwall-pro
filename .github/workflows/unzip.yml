@@ -45,5 +45,13 @@ jobs:
             echo "::warning::nothing changed"
             exit 0
           fi
-          git commit -q -m "Update ${VER:-from zip}"
+
+          # remove and re-add every file (except .github) so all of them get the same message
+          git ls-files -z -- . ':(exclude).github' > /tmp/files
+          xargs -0 git rm -q --cached -- < /tmp/files
+          git commit -q -m "Prepare upload"
+          xargs -0 git add -f -- < /tmp/files
+          git commit -q -m "Add files via upload"
+          # empty commit: only this message shows next to your name
+          git commit -q --allow-empty -m "Update ${VER:-from zip}"
           git push
